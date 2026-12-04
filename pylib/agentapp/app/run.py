@@ -8,8 +8,10 @@ steps from the state after the run).
 
 It knows nothing of Django's vocabulary. The caller resolves the command and
 its arguments (steps 1 and 2) into a ``Call``: either a ready executor, or an
-error found before the lock was taken. Running the command and turning what it
-did into an ``Outcome`` is the executor's job (``management/adapt.py``).
+error found before the lock was taken. Running the command and saying what it
+did (``Done``, ``FailedRun`` or ``UnusableRun``) is the executor's job
+(``management/adapt.py``); refusing it, changing a subject's state and building
+the ``Outcome`` are ``run``'s.
 
 Not recorded, because there is nothing to write them to or about: a run whose
 ledger is missing or broken, and a run whose actor setting is malformed.
@@ -18,7 +20,7 @@ ledger is missing or broken, and a run whose actor setting is malformed.
 from __future__ import annotations
 
 import threading
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Callable, Protocol, assert_never
 
 from agentapp.app.ports import (
@@ -32,7 +34,18 @@ from agentapp.app.ports import (
 )
 from agentapp.domain.actor import Actor
 from agentapp.domain.machine import Machine, fold, judge, next_steps
-from agentapp.domain.outcome import ErrorInfo, Outcome, StateChange, Status
+from agentapp.domain.outcome import (
+    Done,
+    ErrorInfo,
+    FailedRun,
+    OkRun,
+    Outcome,
+    RefusedRun,
+    RunResult,
+    StateChange,
+    Status,
+    UnusableRun,
+)
 from agentapp.domain.record import (
     Fields,
     Invocation,
@@ -45,9 +58,10 @@ from agentapp.domain.record import (
 from agentapp.domain.refusal import Allowed, NeedsHuman, NotForActor, StateDiffers
 
 # What the executor gets: the actor, the subject's state before the run, and the
-# ledger so far. It returns an Outcome (status, text, data, error, returncode);
-# ``run`` fills in the command, actor, state change, next steps and record.
-Executor = Callable[[Actor, str | None, tuple[Record, ...]], Outcome]
+# ledger so far. It returns only what the command did: ``Done``, ``FailedRun`` or
+# ``UnusableRun``. A refusal and a state change are ``run``'s to make, and so are
+# the command, actor, next steps and record of the ``Outcome``.
+Executor = Callable[[Actor, str | None, tuple[Record, ...]], Done | FailedRun | UnusableRun]
 
 INVALID_ACTOR = "invalid"
 
@@ -100,7 +114,7 @@ class Call:
 
 @dataclass(frozen=True)
 class _Decision:
-    outcome: Outcome
+    result: RunResult
     ref: TransitionRef | None = None
     subject: str | None = None
     state: str | None = None  # the subject's state after the run
@@ -115,7 +129,7 @@ _owner: int | None = None
 
 
 def unusable(command: str, actor: str, error: ErrorInfo) -> Outcome:
-    return Outcome(Status.UNUSABLE, command, actor, error=error)
+    return Outcome(command, actor, UnusableRun(error))
 
 
 def run(call: Call, machine: Machine, ports: Ports) -> Outcome:
@@ -185,14 +199,14 @@ def _locked(
             f"record {check.broken_seq} does not match its hash chain"
         ))
     decision = _decide(call, machine, actor, tuple(records))
-    outcome = decision.outcome
     if not check.ok:
-        return outcome  # a broken ledger is read, never appended to
+        # A broken ledger is read, never appended to: no record, no next steps.
+        return Outcome(call.command, str(actor), decision.result)
     seq = _append(handle, records, call, actor, ports, decision)
     steps = ()
     if decision.subject is not None:
         steps = next_steps(machine, decision.state, actor, decision.subject)
-    return replace(outcome, record=seq, next=steps)
+    return Outcome(call.command, str(actor), decision.result, steps, seq)
 
 
 def _unreadable(call: Call, actor: Actor, exc: LedgerBroken) -> Outcome:
@@ -203,43 +217,52 @@ def _unreadable(call: Call, actor: Actor, exc: LedgerBroken) -> Outcome:
         ("do not delete or edit the ledger to get past this",),
     )
     data = {"ok": False, "broken_line": exc.line}
-    return Outcome(Status.FAILED, call.command, str(actor), data=data, error=error)
+    return Outcome(call.command, str(actor), FailedRun(error, data=data))
 
 
 def _decide(
     call: Call, machine: Machine, actor: Actor, records: tuple[Record, ...]
 ) -> _Decision:
-    name, who = call.command, str(actor)
     if call.problem is not None or call.execute is None:
-        return _Decision(unusable(name, who, call.problem or _no_executor()))
+        return _Decision(UnusableRun(call.problem or _no_executor()))
     state = fold(records, call.subject) if call.subject else None
-    base = _Decision(Outcome(Status.OK, name, who), subject=call.subject, state=state)
     if call.transition is not None:
-        gate = _gate(call, machine, actor, state)
-        if gate is not None:
-            return replace(base, outcome=gate)
-    result = replace(call.execute(actor, state, records), command=name, actor=who)
-    if result.status is not Status.OK or call.transition is None:
-        return replace(base, outcome=result)
-    return _apply(call, machine, actor, records, result, base)
+        refused = _gate(call, machine, actor, state)
+        if refused is not None:
+            return _Decision(refused, subject=call.subject, state=state)
+    executed = call.execute(actor, state, records)
+    match executed:
+        case Done(text=text, data=data):
+            if call.transition is None:
+                return _Decision(OkRun(text, data, None), subject=call.subject, state=state)
+            return _apply(call, machine, actor, records, executed, state)
+        case FailedRun() | UnusableRun():
+            return _Decision(executed, subject=call.subject, state=state)
+        case unknown:
+            assert_never(unknown)
 
 
 def _no_executor() -> ErrorInfo:
     return ErrorInfo("the command has nothing to run", "no executor", "report this as a bug")
 
 
-def _gate(call: Call, machine: Machine, actor: Actor, state: str | None) -> Outcome | None:
-    """Step 6 before ``handle``: an Outcome when the run must not go on, else ``None``."""
-    name, who = call.command, str(actor)
+def _gate(
+    call: Call, machine: Machine, actor: Actor, state: str | None
+) -> RefusedRun | UnusableRun | None:
+    """Step 6 before ``handle``: the result when the run must not go on, else ``None``.
+
+    This is the one place a ``RefusedRun`` is made.
+    """
+    name = call.command
     transition = machine.find(call.transition or "")
     if transition is None:
-        return unusable(name, who, ErrorInfo(
+        return UnusableRun(ErrorInfo(
             f"'{name}' is tied to the transition '{call.transition}', which the machine lacks",
             "the app's machine and its commands disagree",
             f"add '{call.transition}' to the machine, or tie '{name}' to a transition it has",
         ))
     if call.subject is None and not transition.creates:
-        return unusable(name, who, ErrorInfo(
+        return UnusableRun(ErrorInfo(
             f"'{name}' changes '{transition.name}' but names no subject",
             "a transition that does not create a subject needs one",
             f"tie '{name}' to the argument that holds the subject's id",
@@ -256,43 +279,43 @@ def _gate(call: Call, machine: Machine, actor: Actor, state: str | None) -> Outc
             fix = "this step is for another kind of actor; " + fix
         case unknown:
             assert_never(unknown)
-    return Outcome(
-        Status.REFUSED, name, who,
-        error=ErrorInfo.refused(f"'{name}' is refused", message, fix),
-    )
+    return RefusedRun(ErrorInfo.refused(f"'{name}' is refused", message, fix))
 
 
 def _apply(
     call: Call, machine: Machine, actor: Actor, records: tuple[Record, ...],
-    result: Outcome, base: _Decision,
+    done: Done, before: str | None,
 ) -> _Decision:
     """A successful run with a transition: find the subject, write the transition.
 
-    A subject the command named only after it ran (one it created) is judged
+    ``before`` is the state of the subject the call named, if it named one. A
+    subject the command named only after it ran (one it created) is judged
     then: creating a subject that already exists would overwrite its state.
+    This is the one place an ``OkRun`` with a state change is made.
     """
     transition = machine.find(call.transition or "")
-    subject = call.subject or result.data.get("subject")
+    subject = call.subject or done.data.get("subject")
     if transition is None or not isinstance(subject, str) or not subject:
-        return replace(base, outcome=unusable(result.command, result.actor, ErrorInfo(
+        return _Decision(UnusableRun(ErrorInfo(
             f"'{call.command}' ran but did not say which subject it created",
             "a command that creates a subject must name it in its data under 'subject'",
             "put the new subject's id under 'subject' in the data the command returns",
-        )))
-    state = base.state if call.subject else fold(records, subject)
+        )), subject=call.subject, state=before)
+    state = before if call.subject else fold(records, subject)
     match judge(machine, state, transition, actor):
         case Allowed():
             change = StateChange(subject, state, transition.to_state)
             ref = TransitionRef(
                 subject, transition.name, state, transition.to_state, call.fields
             )
-            return _Decision(replace(result, state=change), ref, subject, transition.to_state)
+            ok = OkRun(done.text, done.data, change)
+            return _Decision(ok, ref, subject, transition.to_state)
         case StateDiffers(message) | NeedsHuman(message) | NotForActor(message):
-            return replace(base, outcome=unusable(result.command, result.actor, ErrorInfo(
+            return _Decision(UnusableRun(ErrorInfo(
                 f"'{call.command}' named the subject '{subject}', which already exists",
                 message,
                 "give each new subject an id that no record names yet",
-            )))
+            )), subject=call.subject, state=before)
         case unknown:
             assert_never(unknown)
 
@@ -315,7 +338,7 @@ def _append(
         _add(handle, chain, make_record(chain, RecordKind.APP_CHANGED, changed, Status.OK))
     invocation = Invocation(str(actor), call.command, call.args, now, version)
     record = make_record(
-        chain, RecordKind.CALL, invocation, decision.outcome.status, decision.ref
+        chain, RecordKind.CALL, invocation, decision.result.STATUS, decision.ref
     )
     _add(handle, chain, record)
     return record.seq

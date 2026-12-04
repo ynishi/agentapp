@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Mapping
+from typing import Any, ClassVar, Mapping, assert_never
 
 from agentapp.domain.actor import ActorKind
 from agentapp.domain.refusal import Allowed, StepVerdict
@@ -76,29 +76,95 @@ class StateChange:
 
 
 @dataclass(frozen=True)
-class Outcome:
-    status: Status
-    command: str
-    actor: str
+class Done:
+    """What an executor returns when the command succeeded.
+
+    It carries no state change: ``run`` turns it into an ``OkRun`` and decides
+    the state change itself, when it applies a transition.
+    """
+
     text: str = ""
     data: Mapping[str, Any] = field(default_factory=dict)
-    state: StateChange | None = None
+
+
+@dataclass(frozen=True)
+class OkRun:
+    """The run succeeded. ``state`` is set when it applied a transition.
+
+    Built by ``run`` only, from an executor's ``Done``.
+    """
+
+    STATUS: ClassVar[Status] = Status.OK
+    text: str
+    data: Mapping[str, Any]
+    state: StateChange | None
+
+
+@dataclass(frozen=True)
+class RefusedRun:
+    """The machine refused the transition for this actor; ``handle`` did not run.
+
+    Built by ``run`` only, when it judges the transition.
+    """
+
+    STATUS: ClassVar[Status] = Status.REFUSED
+    error: ErrorInfo
+
+
+@dataclass(frozen=True)
+class FailedRun:
+    """The command ran and failed. ``returncode`` is the exit code it asked for."""
+
+    STATUS: ClassVar[Status] = Status.FAILED
+    error: ErrorInfo
+    returncode: int = 1
+    data: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class UnusableRun:
+    """The command could not be run as it is: resolving, the ledger or the app is wrong."""
+
+    STATUS: ClassVar[Status] = Status.UNUSABLE
+    error: ErrorInfo
+
+
+RunResult = OkRun | RefusedRun | FailedRun | UnusableRun
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """One run: what every kind of result has, and the result itself.
+
+    ``next`` is set when the run has a subject, and ``record`` when the run was
+    appended to the ledger; either may be missing whatever the result.
+    """
+
+    command: str
+    actor: str
+    result: RunResult
     next: tuple[NextStep, ...] = ()
-    error: ErrorInfo | None = None
     record: int | None = None
-    returncode: int = 1  # used only when status is FAILED
+
+    @property
+    def status(self) -> Status:
+        return self.result.STATUS
 
 
-def exit_code(outcome: Outcome) -> int:
+def exit_code(result: RunResult) -> int:
     """R8: ok 0, refused 1, failed its own returncode (default 1), unusable 2.
 
     A failed run never exits 0: a returncode of 0 would read as success, so it
     becomes 1.
     """
-    if outcome.status is Status.OK:
-        return 0
-    if outcome.status is Status.REFUSED:
-        return 1
-    if outcome.status is Status.FAILED:
-        return outcome.returncode or 1
-    return 2
+    match result:
+        case OkRun():
+            return 0
+        case RefusedRun():
+            return 1
+        case FailedRun(returncode=code):
+            return code or 1
+        case UnusableRun():
+            return 2
+        case unknown:
+            assert_never(unknown)

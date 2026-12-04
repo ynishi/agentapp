@@ -6,7 +6,16 @@ import unittest
 from pathlib import Path
 
 from agentapp.domain.actor import ActorKind
-from agentapp.domain.outcome import ErrorInfo, NextStep, Outcome, StateChange, Status
+from agentapp.domain.outcome import (
+    ErrorInfo,
+    FailedRun,
+    NextStep,
+    OkRun,
+    Outcome,
+    RefusedRun,
+    StateChange,
+    UnusableRun,
+)
 from agentapp.domain.refusal import Allowed, NeedsHuman, NotForActor, StepVerdict
 from agentapp.infra.actor_env import ENV_VAR
 from agentapp.management.contract import (
@@ -172,13 +181,16 @@ class StepWireTest(unittest.TestCase):
         self.assertEqual(step_view(step(Allowed(), actors=BOTH), SPECS, LAUNCH).access, MayTake())
 
 
+def ok(text: str = "", data: dict | None = None, state: StateChange | None = None) -> OkRun:  # type: ignore[type-arg]
+    return OkRun(text, {} if data is None else data, state)
+
+
 class EnvelopeTest(unittest.TestCase):
     def outcome(self) -> Outcome:
         return Outcome(
-            Status.REFUSED, "approve", "ai:bot", "text", {"b": 1, "a": 2},
-            StateChange("P-1", "proposed", "approved"),
-            (step(NEEDS_HUMAN), step(Allowed(), actors=BOTH)),
-            ErrorInfo.refused("what", "why", "fix"), 12,
+            "approve", "ai:bot",
+            ok("text", {"b": 1, "a": 2}, StateChange("P-1", "proposed", "approved")),
+            (step(NEEDS_HUMAN), step(Allowed(), actors=BOTH)), 12,
         )
 
     def test_r9_dumps_is_one_sorted_deterministic_object(self) -> None:
@@ -193,21 +205,32 @@ class EnvelopeTest(unittest.TestCase):
         )
         self.assertEqual(parsed["state"], {"from": "proposed", "subject": "P-1", "to": "approved"})
         self.assertEqual([s["actor"] for s in parsed["next"]], ["human", "any"])
-        self.assertEqual(parsed["record"], 12)
-        self.assertEqual(parsed["error"]["dont"], list(ErrorInfo.refused("", "", "").dont))
+        self.assertEqual((parsed["record"], parsed["error"]), (12, None))
 
     def test_a_bare_outcome_has_null_state_and_error_and_no_steps(self) -> None:
-        wire = to_wire(envelope(Outcome(Status.OK, "c", "ai:bot"), {}, None))
+        wire = to_wire(envelope(Outcome("c", "ai:bot", ok()), {}, None))
         self.assertEqual(
             wire,
             {"status": "ok", "command": "c", "actor": "ai:bot", "text": "", "data": {},
              "state": None, "next": [], "error": None, "record": None},
         )
 
+    def test_each_kind_of_result_fills_the_keys_it_lacks_with_empty_values(self) -> None:
+        error = ErrorInfo.refused("what", "why", "fix")
+        for result, data in (
+            (RefusedRun(error), {}), (FailedRun(error, 3, {"ok": False}), {"ok": False}),
+            (UnusableRun(error), {}),
+        ):
+            with self.subTest(result=type(result).__name__):
+                wire = to_wire(envelope(Outcome("c", "ai:bot", result), {}, None))
+                self.assertEqual(wire["status"], result.STATUS.value)
+                self.assertEqual((wire["text"], wire["data"], wire["state"]), ("", data, None))
+                self.assertEqual(wire["error"]["dont"], list(error.dont))
+
     def test_non_ascii_text_is_kept_and_nan_is_refused(self) -> None:
-        text = dumps(envelope(Outcome(Status.OK, "c", "ai:bot", text="é"), {}, None))
+        text = dumps(envelope(Outcome("c", "ai:bot", ok("é")), {}, None))
         self.assertIn("é", text)
-        bad = Outcome(Status.OK, "c", "ai:bot", data={"x": float("nan")})
+        bad = Outcome("c", "ai:bot", ok(data={"x": float("nan")}))
         with self.assertRaises(ValueError):
             dumps(envelope(bad, {}, None))
 

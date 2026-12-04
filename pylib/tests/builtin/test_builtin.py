@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from agentapp.domain.outcome import Status
+from agentapp.domain.outcome import OkRun, Status
 from agentapp.infra.runtime import default_runtime, ledger_path
 from agentapp.management import run_command, use_app
 from agentapp.testing import MemoryLedger, make_test_runtime
@@ -67,14 +67,32 @@ class EnvelopeSchemaTest(BuiltinCase):
         self.assertIsNone(created["state"]["from"])
         self.assertEqual(jsonschema_subset.errors(created, schema), [])
 
-    def test_the_full_sample_sets_every_outcome_field_away_from_its_default(self) -> None:
-        from agentapp.domain.outcome import Outcome
-        from agentapp.management.commands.schema import full_sample
+    def test_the_samples_have_every_kind_of_result_and_every_field_away_from_its_default(
+        self,
+    ) -> None:
+        from typing import get_args
 
-        sample, bare = full_sample(), Outcome(Status.OK, "", "")
+        from agentapp.domain.outcome import Outcome, RunResult
+        from agentapp.management.commands.schema import schema_samples
+
+        def away(item: dataclasses.Field, value: object) -> bool:  # type: ignore[type-arg]
+            if value in ("", {}, (), None):
+                return False
+            return item.default is dataclasses.MISSING or value != item.default
+
+        samples = schema_samples()
         for item in dataclasses.fields(Outcome):
+            if item.name in ("command", "actor", "result"):
+                continue
             with self.subTest(field=item.name):
-                self.assertNotEqual(getattr(sample, item.name), getattr(bare, item.name))
+                self.assertTrue(any(away(item, getattr(s, item.name)) for s in samples))
+        for kind in get_args(RunResult):
+            results = [s.result for s in samples if isinstance(s.result, kind)]
+            with self.subTest(kind=kind.__name__):
+                self.assertTrue(results)
+            for item in dataclasses.fields(kind):
+                with self.subTest(kind=kind.__name__, field=item.name):
+                    self.assertTrue(any(away(item, getattr(r, item.name)) for r in results))
 
     def test_the_schema_has_the_envelope_keys_and_the_status_values(self) -> None:
         schema = self.schema()
@@ -259,8 +277,8 @@ class EmitTest(BuiltinCase):
             for target in ("skill", "agents", "hook"):
                 with self.subTest(target=target):
                     outcome = run_command("emit", target)
-                    self.assertEqual(outcome.status, Status.OK)
-                    self.assertEqual(outcome.data["target"], target)
+                    self.assertIsInstance(outcome.result, OkRun)
+                    self.assertEqual(outcome.result.data["target"], target)  # type: ignore[union-attr]
                     self.assertIsNotNone(outcome.record)
         self.assertEqual(len(self.ledger.stored), 3)
 

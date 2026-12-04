@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Iterator
 
 from agentapp.app.ports import LedgerHandle
-from agentapp.domain.outcome import Status
+from agentapp.domain.outcome import OkRun, Status
 from agentapp.domain.record import Record, RecordKind, verify
 from agentapp.infra.actor_env import EnvActor
 from agentapp.infra.ledger_file import FileLedger
@@ -136,7 +136,7 @@ class RecordTest(RunAppCase):
         sink = io.StringIO()
         with use_app(self.package, runtime=self.runtime):
             outcome = run_command("hello", stdout=sink)
-        self.assertEqual((outcome.status, outcome.record, outcome.text), (Status.OK, 1, "hello\n"))
+        self.assertEqual((outcome.result, outcome.record), (OkRun("hello\n", {}, None), 1))
         self.assertEqual(sink.getvalue(), "hello\n")
 
     def test_call_command_outside_a_binding_is_an_error(self) -> None:
@@ -154,7 +154,7 @@ class RecordTest(RunAppCase):
         ))
         with use_app(self.package, runtime=self.runtime):
             outcome = run_command("nested")
-        self.assertEqual(outcome.data, {"inner": "unusable"})
+        self.assertEqual(outcome.result, OkRun("", {"inner": "unusable"}, None))
         self.assertEqual(len(self.ledger.stored), 1)
 
 

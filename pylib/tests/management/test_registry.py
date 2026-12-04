@@ -1,4 +1,10 @@
+import ast
+import subprocess
+import sys
+import tempfile
 import unittest
+import zipfile
+from pathlib import Path
 
 from agentapp.management.base import BaseCommand, for_ai
 from agentapp.management.registry import (
@@ -220,6 +226,36 @@ class DiscoverTest(AppTestCase):
         self.keeping("two", "('b', 'a')", args)
         found = discover(self.package, self.commands_dir)
         self.assertEqual((sorted(found.specs), found.problems), (["one", "two"], ()))
+
+
+class BuiltinNamesFromZipTest(unittest.TestCase):
+    def test_builtin_names_are_found_when_the_package_is_imported_from_a_zip(self) -> None:
+        """Zip up the agentapp package (its .py files only), import the registry from
+        that zip alone in a fresh interpreter, and check it still lists every built-in
+        command: the modules of ``management/commands/`` with no leading underscore."""
+        package_dir = Path(__file__).resolve().parents[2] / "agentapp"
+        expected = sorted(
+            p.stem for p in (package_dir / "management" / "commands").glob("*.py")
+            if not p.name.startswith("_")
+        )
+        code = (
+            "import sys\n"
+            "sys.path.insert(0, sys.argv[1])\n"
+            "import agentapp.management.registry as registry\n"
+            "assert registry.__file__.startswith(sys.argv[1]), registry.__file__\n"
+            "print(sorted(registry.BUILTIN_NAMES))\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "agentapp.zip"
+            with zipfile.ZipFile(archive, "w") as zf:
+                for path in sorted(package_dir.rglob("*.py")):
+                    zf.write(path, path.relative_to(package_dir.parent).as_posix())
+            result = subprocess.run(
+                [sys.executable, "-I", "-c", code, str(archive)],
+                capture_output=True, text=True, check=False, timeout=30,
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(ast.literal_eval(result.stdout.strip()), expected)
 
 
 class SpecTest(unittest.TestCase):

@@ -8,7 +8,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from agentapp.app.ports import LedgerBroken
 from agentapp.domain.actor import Actor, ActorKind
 from agentapp.domain.machine import project
-from agentapp.domain.outcome import Status
+from agentapp.domain.outcome import OkRun, Status
 from agentapp.domain.record import Record, RecordKind, TransitionRef, make_record, verify
 from agentapp.infra.ledger_file import encode_record, parse_ledger
 from agentapp.management import run_command, run_from_argv, use_app
@@ -238,7 +238,7 @@ class SampleAppsTest(unittest.TestCase):
         runtime = make_test_runtime(actor=actor, ledger=self.ledger)
         with use_app(app, runtime=runtime):
             outcome = run_command(name, *args, **options)
-        self.assertEqual(outcome.status, Status.OK, outcome.error)
+        self.assertIsInstance(outcome.result, OkRun, outcome.result)
 
     def test_viewpoint_keeps_title_and_check_on_propose_and_check_on_revise(self) -> None:
         self.run_as(AI, "viewpoint", "propose", "Errors documented", check="first")

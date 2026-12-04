@@ -1,12 +1,14 @@
-"""The one place where Django's vocabulary becomes an ``Outcome``.
+"""The one place where Django's vocabulary becomes a domain result.
 
 Everything a command can do in the documented vocabulary is translated here:
 what ``handle()`` returns, what was written to ``self.stdout``, a
 ``CommandError`` and its ``returncode``, an argparse error, any other
-exception. The domain and the execution path never see those words.
+exception. The domain and the execution path never see those words. The
+executor says only what the command did (``Done``, ``FailedRun`` or
+``UnusableRun``); ``run`` makes the ``Outcome``.
 
 The other direction, for ``call_command``, also lives here: ``caller_error``
-turns an Outcome that is not ``ok`` back into the exception Django would raise.
+turns a result that is not ``ok`` back into the exception Django would raise.
 """
 
 from __future__ import annotations
@@ -17,9 +19,17 @@ import io
 import json
 import traceback
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any, Sequence, assert_never
 
-from agentapp.domain.outcome import ErrorInfo, Outcome, Status, exit_code
+from agentapp.domain.outcome import (
+    Done,
+    ErrorInfo,
+    FailedRun,
+    Outcome,
+    RefusedRun,
+    UnusableRun,
+    exit_code,
+)
 from agentapp.domain.record import FieldError
 from agentapp.management.base import AiContext, BaseCommand, CommandError, Refused
 from agentapp.management.registry import (
@@ -46,7 +56,7 @@ def execute(
     context: AiContext,
     box: Box,
     echo_errors: bool,
-) -> Outcome:
+) -> Done | FailedRun | UnusableRun:
     """Call ``handle`` and translate the result. Never raises.
 
     Anything the command ``print``s is taken into ``text`` as well, so that
@@ -74,35 +84,29 @@ def execute(
     return _returned(spec, command, value, printed.getvalue(), box)
 
 
-def _failed(spec: CommandSpec, exc: CommandError) -> Outcome:
+def _failed(spec: CommandSpec, exc: CommandError) -> FailedRun:
     error = ErrorInfo(
         str(exc) or f"'{spec.name}' failed",
         f"'{spec.name}' raised CommandError",
         "read what and correct the input or the state it names",
     )
-    return Outcome(
-        Status.FAILED, spec.name, "", error=error, returncode=exc.returncode
-    )
+    return FailedRun(error, exc.returncode)
 
 
-def _raised(spec: CommandSpec, exc: BaseException) -> Outcome:
+def _raised(spec: CommandSpec, exc: BaseException) -> UnusableRun:
     detail = f"{type(exc).__name__}: {exc}"
-    return _unusable(spec.name, ErrorInfo(
+    return UnusableRun(ErrorInfo(
         f"'{spec.name}' raised an unexpected exception", detail,
         f"fix the error in management/commands/{spec.name}.py; the traceback is on stderr",
     ))
 
 
-def _unusable(name: str, error: ErrorInfo) -> Outcome:
-    return Outcome(Status.UNUSABLE, name, "", error=error)
-
-
 def _returned(
     spec: CommandSpec, command: BaseCommand, value: Any, printed: str, box: Box
-) -> Outcome:
+) -> Done | UnusableRun:
     problem = return_problem(spec, value)
     if problem is not None:
-        return _unusable(spec.name, ErrorInfo(
+        return UnusableRun(ErrorInfo(
             f"'{spec.name}' returned a value it may not", problem[0], problem[1]
         ))
     if return_text(value):
@@ -111,12 +115,12 @@ def _returned(
     try:
         json.dumps(data, allow_nan=False)
     except (TypeError, ValueError) as exc:
-        return _unusable(spec.name, ErrorInfo(
+        return UnusableRun(ErrorInfo(
             f"'{spec.name}' returned data that is not JSON", str(exc),
             "return only dicts, lists, strings, finite numbers, booleans and None",
         ))
     box.value = value
-    return Outcome(Status.OK, spec.name, "", text=command.stdout.getvalue() + printed, data=data)
+    return Done(command.stdout.getvalue() + printed, data)
 
 
 # Errors found before the lock is taken (steps 1 and 2).
@@ -172,22 +176,24 @@ def app_error(detail: str) -> ErrorInfo:
 
 def bare_outcome(command: str, error: ErrorInfo) -> Outcome:
     """An unusable Outcome for a run that never reached the execution path."""
-    return Outcome(Status.UNUSABLE, command, "unknown", error=error)
+    return Outcome(command, "unknown", UnusableRun(error))
 
 
 # The other direction, for call_command.
 
-def caller_error(outcome: Outcome, box: Box) -> BaseException:
-    """The exception ``call_command`` raises for an Outcome that is not ``ok``."""
-    message, code = _message(outcome.error), exit_code(outcome)
-    if outcome.status is Status.REFUSED:
-        return Refused(message, returncode=code)
-    if box.error is not None:
-        return box.error
-    return CommandError(message, returncode=code)
+def caller_error(result: RefusedRun | FailedRun | UnusableRun, box: Box) -> BaseException:
+    """The exception ``call_command`` raises for a result that is not ``ok``."""
+    message, code = _message(result.error), exit_code(result)
+    match result:
+        case RefusedRun():
+            return Refused(message, returncode=code)
+        case FailedRun() | UnusableRun():
+            if box.error is not None:
+                return box.error
+            return CommandError(message, returncode=code)
+        case unknown:
+            assert_never(unknown)
 
 
-def _message(error: ErrorInfo | None) -> str:
-    if error is None:
-        return "the command did not succeed"
+def _message(error: ErrorInfo) -> str:
     return f"{error.what}: {error.why}. {error.fix}"

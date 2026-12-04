@@ -75,21 +75,31 @@ def find_commands(commands_dir: Path | str) -> list[str]:
     path = Path(commands_dir)
     if not path.is_dir():
         return []
+    return _command_modules(str(path))
+
+
+def _command_modules(location: str) -> list[str]:
+    """The rule for a command module: no packages, none starting with ``_``.
+
+    ``pkgutil`` lists a directory on disk and a directory inside a zip alike.
+    """
     return sorted(
         info.name
-        for info in pkgutil.iter_modules([str(path)])
+        for info in pkgutil.iter_modules([location])
         if not info.ispkg and not info.name.startswith("_")
     )
 
 
 # The built-in commands are the modules of ``management/commands/``, found by
 # the same rule as an app's commands. The directory is the only list of them;
-# this package does not import ``commands`` (which imports this module).
+# this package does not import ``commands`` (which imports this module). It is
+# listed through ``pkgutil`` without ``find_commands``' directory check, so an
+# install inside a zip finds them too.
 BUILTIN_DIR = Path(__file__).with_name("commands")
-BUILTIN_NAMES: frozenset[str] = frozenset(find_commands(BUILTIN_DIR))
+BUILTIN_NAMES: frozenset[str] = frozenset(_command_modules(str(BUILTIN_DIR)))
 if not BUILTIN_NAMES:
-    # find_commands answers [] for a directory it cannot list (a zip or frozen
-    # install). Going on would drop every built-in and let an app command take a
+    # Nothing could be listed (a frozen install whose importer cannot list
+    # modules). Going on would drop every built-in and let an app command take a
     # built-in's name (DEC-5), so stop here instead.
     raise ImportError(f"no built-in commands found in {BUILTIN_DIR}")
 

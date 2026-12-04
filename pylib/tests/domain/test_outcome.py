@@ -1,24 +1,42 @@
 import unittest
 
 from agentapp.domain.actor import ActorKind
-from agentapp.domain.outcome import ErrorInfo, NextStep, Outcome, Status, exit_code
+from agentapp.domain.outcome import (
+    ErrorInfo,
+    FailedRun,
+    NextStep,
+    OkRun,
+    Outcome,
+    RefusedRun,
+    Status,
+    UnusableRun,
+    exit_code,
+)
 from agentapp.domain.refusal import Allowed, NeedsHuman, NotForActor, StepVerdict
 
-
-def outcome(status: Status, **kwargs: object) -> Outcome:
-    return Outcome(status, "approve", "human:alice", **kwargs)  # type: ignore[arg-type]
+ERROR = ErrorInfo("what", "why", "fix")
 
 
 class ExitCodeTest(unittest.TestCase):
-    def test_r8_exit_codes_follow_status(self) -> None:
-        self.assertEqual(exit_code(outcome(Status.OK)), 0)
-        self.assertEqual(exit_code(outcome(Status.REFUSED)), 1)
-        self.assertEqual(exit_code(outcome(Status.FAILED)), 1)
-        self.assertEqual(exit_code(outcome(Status.UNUSABLE)), 2)
+    def test_r8_exit_codes_follow_the_kind_of_result(self) -> None:
+        self.assertEqual(exit_code(OkRun("", {}, None)), 0)
+        self.assertEqual(exit_code(RefusedRun(ERROR)), 1)
+        self.assertEqual(exit_code(FailedRun(ERROR)), 1)
+        self.assertEqual(exit_code(UnusableRun(ERROR)), 2)
 
     def test_r8_failed_uses_given_returncode(self) -> None:
-        self.assertEqual(exit_code(outcome(Status.FAILED, returncode=7)), 7)
-        self.assertEqual(exit_code(outcome(Status.FAILED, returncode=0)), 1)  # never reads as ok
+        self.assertEqual(exit_code(FailedRun(ERROR, 7)), 7)
+        self.assertEqual(exit_code(FailedRun(ERROR, 0)), 1)  # never reads as ok
+
+
+class OutcomeTest(unittest.TestCase):
+    def test_the_status_is_the_kind_of_result(self) -> None:
+        for result, status in (
+            (OkRun("", {}, None), Status.OK), (RefusedRun(ERROR), Status.REFUSED),
+            (FailedRun(ERROR), Status.FAILED), (UnusableRun(ERROR), Status.UNUSABLE),
+        ):
+            with self.subTest(status=status):
+                self.assertEqual(Outcome("approve", "human:alice", result).status, status)
 
 
 class ErrorInfoTest(unittest.TestCase):

@@ -14,7 +14,17 @@ import json
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, assert_never
 
-from agentapp.domain.outcome import ErrorInfo, NextStep, Outcome, StateChange, Status
+from agentapp.domain.outcome import (
+    ErrorInfo,
+    FailedRun,
+    NextStep,
+    OkRun,
+    Outcome,
+    RefusedRun,
+    RunResult,
+    StateChange,
+    UnusableRun,
+)
 from agentapp.domain.refusal import Allowed, NeedsHuman, NotForActor
 from agentapp.management.contract import (
     AppContract,
@@ -83,14 +93,12 @@ class StepView:
 
 @dataclass(frozen=True)
 class Envelope:
-    status: Status
+    """An Outcome with each next step as a view. ``result`` is the run's own."""
+
     command: str
     actor: str
-    text: str
-    data: Mapping[str, Any]
-    state: StateChange | None
+    result: RunResult
     next: tuple[StepView, ...]
-    error: ErrorInfo | None
     record: int | None
 
 
@@ -133,14 +141,10 @@ def envelope(
     outcome: Outcome, specs: Mapping[str, CommandSpec], launch: Launch | None
 ) -> Envelope:
     return Envelope(
-        status=outcome.status,
         command=outcome.command,
         actor=outcome.actor,
-        text=outcome.text,
-        data=outcome.data,
-        state=outcome.state,
+        result=outcome.result,
         next=tuple(step_view(step, specs, launch) for step in outcome.next),
-        error=outcome.error,
         record=outcome.record,
     )
 
@@ -275,16 +279,36 @@ def contract_data(contract: AppContract) -> dict[str, Any]:
     }
 
 
+def _result_wire(
+    result: RunResult,
+) -> tuple[str, Mapping[str, Any], StateChange | None, ErrorInfo | None]:
+    """The text, data, state change and error every envelope has, from the result.
+
+    A kind of result that has no such field writes its empty value (``""``,
+    ``{}``, ``null``), so the envelope keeps one form whatever the result.
+    """
+    match result:
+        case OkRun(text=text, data=data, state=state):
+            return text, data, state, None
+        case FailedRun(error=error, data=data):
+            return "", data, None, error
+        case RefusedRun(error=error) | UnusableRun(error=error):
+            return "", {}, None, error
+        case unknown:
+            assert_never(unknown)
+
+
 def to_wire(env: Envelope) -> dict[str, Any]:
+    text, data, state, error = _result_wire(env.result)
     return {
-        "status": env.status.value,
+        "status": env.result.STATUS.value,
         "command": env.command,
         "actor": env.actor,
-        "text": env.text,
-        "data": dict(env.data),
-        "state": env.state.to_dict() if env.state else None,
+        "text": text,
+        "data": dict(data),
+        "state": state.to_dict() if state else None,
         "next": [step_wire(view) for view in env.next],
-        "error": env.error.to_dict() if env.error else None,
+        "error": error.to_dict() if error else None,
         "record": env.record,
     }
 

@@ -33,12 +33,21 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import ModuleType
-from typing import Any, Callable, Iterator, Mapping, TextIO
+from typing import Any, Callable, Iterator, Mapping, TextIO, assert_never
 
 from agentapp.app.run import Call, run
 from agentapp.domain.actor import Actor
 from agentapp.domain.machine import Machine
-from agentapp.domain.outcome import ErrorInfo, Outcome, Status, exit_code
+from agentapp.domain.outcome import (
+    Done,
+    ErrorInfo,
+    FailedRun,
+    OkRun,
+    Outcome,
+    RefusedRun,
+    UnusableRun,
+    exit_code,
+)
 from agentapp.domain.record import FieldError, Fields, Record
 from agentapp.infra.runtime import Runtime, default_runtime
 from agentapp.management import adapt
@@ -267,7 +276,9 @@ def _prepare_resolved(
     except FieldError as exc:  # whether a value may be kept is Fields.of's call, not ours
         return _Prepared(Call(name, record_args, problem=adapt.fields_error(name, exc)), box)
 
-    def execute(actor: Actor, state: str | None, records: tuple[Record, ...]) -> Outcome:
+    def execute(
+        actor: Actor, state: str | None, records: tuple[Record, ...]
+    ) -> Done | FailedRun | UnusableRun:
         context = AiContext(actor, state, records)
         return adapt.execute(spec, command, parsed, context, box, echo_errors)
 
@@ -391,7 +402,7 @@ def run_from_argv(
 def _emit(outcome: Outcome, specs: Mapping[str, CommandSpec], launch: Launch | None) -> int:
     print(dumps(envelope(outcome, specs, launch)))
     sys.stdout.flush()
-    return exit_code(outcome)
+    return exit_code(outcome.result)
 
 
 def execute_from_command_line(
@@ -430,11 +441,16 @@ def _api_call(
 def run_command(name: str, *args: Any, **options: Any) -> Outcome:
     """Run a command through the one path and return its Outcome (never raises for a status).
 
-    ``--help`` or ``--version`` in ``args`` runs nothing and leaves no record;
-    the Outcome is then ``ok`` with no record number.
+    What the run did is ``outcome.result``: match on it (``OkRun``,
+    ``RefusedRun``, ``FailedRun``, ``UnusableRun``) to read its text, data,
+    state change or error. ``--help`` or ``--version`` in ``args`` runs nothing
+    and leaves no record; the result is then an empty ``OkRun`` with no record
+    number.
     """
     outcome, _ = _api_call(name, args, options)
-    return outcome if outcome is not None else Outcome(Status.OK, name, "unknown")
+    if outcome is not None:
+        return outcome
+    return Outcome(name, "unknown", OkRun("", {}, None))
 
 
 def call_command(name: str, *args: Any, **options: Any) -> Any:
@@ -445,6 +461,12 @@ def call_command(name: str, *args: Any, **options: Any) -> Any:
     another exception from ``handle()`` is raised again as it was.
     """
     outcome, box = _api_call(name, args, options)
-    if outcome is None or outcome.status is Status.OK:
+    if outcome is None:
         return box.value
-    raise adapt.caller_error(outcome, box)
+    match outcome.result:
+        case OkRun():
+            return box.value
+        case RefusedRun() | FailedRun() | UnusableRun() as failed:
+            raise adapt.caller_error(failed, box)
+        case unknown:
+            assert_never(unknown)

@@ -11,7 +11,7 @@ from typing import Any, assert_never
 
 from agentapp.domain.actor import Actor
 from agentapp.domain.machine import next_steps, project
-from agentapp.domain.outcome import ErrorInfo, Outcome, Status
+from agentapp.domain.outcome import Done, ErrorInfo, FailedRun
 from agentapp.domain.record import Record
 from agentapp.management.base import BaseCommand, CommandParser
 from agentapp.management.builtin import BuiltinContext, Plan
@@ -68,11 +68,13 @@ class Command(BaseCommand):
     def plan(self, ctx: BuiltinContext, parsed: dict[str, Any]) -> Plan:
         wanted: str | None = parsed.get("subject")
 
-        def execute(actor: Actor, state: str | None, records: tuple[Record, ...]) -> Outcome:
+        def execute(
+            actor: Actor, state: str | None, records: tuple[Record, ...]
+        ) -> Done | FailedRun:
             states = {s.id: s.state for s in project(records)}  # one fold for every subject
             known = tuple(states)
             if wanted is not None and wanted not in known:
-                return Outcome(Status.FAILED, "status", "", error=ErrorInfo(
+                return FailedRun(ErrorInfo(
                     f"no subject named '{wanted}'", "no applied transition names it",
                     "run status without a subject to list the subjects that exist",
                 ))
@@ -86,6 +88,6 @@ class Command(BaseCommand):
             # The steps that make a new subject, as the actor may take them now.
             new = [step_wire(v) for v in _views(ctx, actor, None, None)]
             text = "\n".join(lines) or "no subjects yet"
-            return Outcome(Status.OK, "status", "", text=text, data={"subjects": entries, "new": new})
+            return Done(text, {"subjects": entries, "new": new})
 
         return Plan(execute)

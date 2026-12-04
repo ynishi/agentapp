@@ -4,7 +4,7 @@ import unittest
 from typing import Any
 
 from agentapp.domain.actor import Actor, ActorKind
-from agentapp.domain.outcome import Outcome, Status
+from agentapp.domain.outcome import ErrorInfo, FailedRun, OkRun, Outcome, Status
 from agentapp.domain.record import RecordKind, TransitionRef, make_record
 from agentapp.management import run_command, use_app
 from agentapp.testing import MemoryLedger, make_test_runtime
@@ -24,10 +24,17 @@ class ViewpointCase(unittest.TestCase):
         with use_app("viewpoint", runtime=runtime):
             return run_command(name, *args, **options)
 
-    def ok(self, actor: Actor, name: str, *args: str, **options: str) -> Outcome:
-        outcome = self.run_as(actor, name, *args, **options)
-        self.assertEqual(outcome.status, Status.OK, outcome.error)
-        return outcome
+    def ok(self, actor: Actor, name: str, *args: str, **options: str) -> OkRun:
+        result = self.run_as(actor, name, *args, **options).result
+        if not isinstance(result, OkRun):
+            self.fail(f"{name} did not succeed: {result}")
+        return result
+
+    def failed(self, name: str, *args: str) -> ErrorInfo:
+        result = self.run_as(AI, name, *args).result
+        if not isinstance(result, FailedRun):
+            self.fail(f"{name} did not fail: {result}")
+        return result.error
 
     def data(self, name: str, *args: str, **options: str) -> dict[str, Any]:
         return dict(self.ok(AI, name, *args, **options).data)
@@ -105,9 +112,7 @@ class ReadCommandsTest(ViewpointCase):
         )
 
     def test_show_an_unknown_viewpoint_fails(self) -> None:
-        outcome = self.run_as(AI, "show", "V-9")
-        self.assertEqual(outcome.status, Status.FAILED)
-        self.assertIn("V-9", outcome.error.what)  # type: ignore[union-attr]
+        self.assertIn("V-9", self.failed("show", "V-9").what)
 
     def test_checklist_still_lists_a_viewpoint_while_it_is_revising(self) -> None:
         self.assertEqual(
@@ -232,9 +237,7 @@ class UnreadableTest(ViewpointCase):
 
     def test_show_an_unreadable_viewpoint_fails_with_what_to_do(self) -> None:
         self.old_viewpoint()
-        outcome = self.run_as(AI, "show", "V-1")
-        self.assertEqual(outcome.status, Status.FAILED)
-        what = outcome.error.what  # type: ignore[union-attr]
+        what = self.failed("show", "V-1").what
         self.assertIn("V-1", what)
         self.assertIn("propose it again", what)
 

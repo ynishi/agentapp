@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 from agentapp.domain.actor import Actor
-from agentapp.domain.outcome import Outcome, Status
+from agentapp.domain.outcome import Done
 from agentapp.domain.record import Record
 from agentapp.management.base import BaseCommand
 from agentapp.management.builtin import BuiltinContext, Plan
@@ -42,12 +42,12 @@ class Command(BaseCommand):
     help = "Show the states and transitions, their commands and who may take them."
 
     def plan(self, ctx: BuiltinContext, parsed: dict[str, Any]) -> Plan:
-        def execute(actor: Actor, state: str | None, records: tuple[Record, ...]) -> Outcome:
+        def execute(actor: Actor, state: str | None, records: tuple[Record, ...]) -> Done:
             contract = app_contract(ctx.package, ctx.summary, ctx.machine, ctx.specs, ctx.launch)
             lines = [
                 line for entry in contract.transitions for line in _text_lines(entry)
             ]
             text = "\n".join(["states: " + ", ".join(contract.states), *lines])
-            return Outcome(Status.OK, "guide", "", text=text, data=contract_data(contract))
+            return Done(text, contract_data(contract))
 
         return Plan(execute)

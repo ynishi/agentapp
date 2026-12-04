@@ -1,15 +1,16 @@
 """schema: the JSON Schema of the envelope, and each command's arguments.
 
 The envelope schema is not written by hand. It is inferred from what
-``to_wire`` produces for sample Outcomes: one bare, one that created a
-subject (so ``state.from`` may be null), and one with every field set away from
-its default: a key present in all samples is required, the types seen are the
-types allowed, and the status enum comes from ``Status``. Adding a field to
-``Outcome`` (and so to the envelope) therefore shows up here without a change.
+``to_wire`` produces for sample Outcomes (``schema_samples``): each kind of
+result, an ok run that created a subject (so ``state.from`` may be null), and
+every field set away from its default at least once. A key present in all
+samples is required, the types seen are the types allowed, and the status enum
+comes from ``Status``. Adding a field to ``Outcome`` or to a result (and so to
+the envelope) therefore shows up here without a change.
 The only fixed choices are that ``data`` is any object and that ``status`` is one
 of the ``Status`` values.
 
-The full sample goes through a sample command (``sample_specs``) and a sample
+The samples go through a sample command (``sample_specs``) and a sample
 launch, so that every form a step can take (a slot, a subject word, a positional
 and an option param, a hand-off line) is in the schema.
 
@@ -24,11 +25,16 @@ from typing import Any, Mapping
 
 from agentapp.domain.actor import Actor, ActorKind
 from agentapp.domain.outcome import (
+    Done,
     ErrorInfo,
+    FailedRun,
     NextStep,
+    OkRun,
     Outcome,
+    RefusedRun,
     StateChange,
     Status,
+    UnusableRun,
 )
 from agentapp.domain.record import Record
 from agentapp.domain.refusal import NeedsHuman
@@ -42,19 +48,29 @@ from agentapp.management.registry import ArgumentSpec, CommandSpec
 JSON_SCHEMA = "https://json-schema.org/draft/2020-12/schema"
 
 
-def full_sample() -> Outcome:
-    """An Outcome with every field set to a value other than its default.
+def schema_samples() -> tuple[Outcome, ...]:
+    """Sample Outcomes: each kind of result, and each field away from its default once.
 
-    A test holds that this stays so, which is what lets a field added to
-    ``Outcome`` reach the schema without a change here.
+    An ok run bare, one that created a subject (``from`` is null), one with
+    text, data, a state change, next steps (one with a hand-off) and a record;
+    then a refused run with ``dont`` entries, a failed run with its own
+    returncode and data, and an unusable run. A test holds that every kind and
+    every field stays covered, which is what lets a field added to a result
+    reach the schema without a change here.
     """
     plain = NextStep("t", "s", (ActorKind.AI,), "a -> b")
     gated = NextStep(
         "t", None, (ActorKind.HUMAN,), "a -> b", NeedsHuman("'t' needs a human decision")
     )
-    return Outcome(
-        Status.REFUSED, "c", "ai:a", "text", {"k": 1}, StateChange("s", "a", "b"),
-        (plain, gated), ErrorInfo("what", "why", "fix", ("dont",)), 1, 3,
+    return (
+        Outcome("c", "ai:a", OkRun("", {}, None)),
+        Outcome("c", "ai:a", OkRun("", {}, StateChange("s", None, "b"))),
+        Outcome(
+            "c", "ai:a", OkRun("text", {"k": 1}, StateChange("s", "a", "b")), (plain, gated), 1
+        ),
+        Outcome("c", "ai:a", RefusedRun(ErrorInfo("what", "why", "fix", ("dont",)))),
+        Outcome("c", "ai:a", FailedRun(ErrorInfo("what", "why", "fix"), 3, {"k": 1})),
+        Outcome("c", "ai:a", UnusableRun(ErrorInfo("what", "why", "fix"))),
     )
 
 
@@ -74,10 +90,8 @@ def sample_launch() -> Launch:
 
 
 def _samples() -> list[dict[str, Any]]:
-    bare = Outcome(Status.OK, "c", "ai:a")
-    created = Outcome(Status.OK, "c", "ai:a", state=StateChange("s", None, "b"))
     specs, launch = sample_specs(), sample_launch()
-    return [to_wire(envelope(o, specs, launch)) for o in (bare, created, full_sample())]
+    return [to_wire(envelope(o, specs, launch)) for o in schema_samples()]
 
 
 def _type_of(value: Any) -> str:
@@ -135,11 +149,11 @@ class Command(BaseCommand):
     help = "Show the JSON Schema of the envelope and the arguments of each command."
 
     def plan(self, ctx: BuiltinContext, parsed: dict[str, Any]) -> Plan:
-        def execute(actor: Actor, state: str | None, records: tuple[Record, ...]) -> Outcome:
+        def execute(actor: Actor, state: str | None, records: tuple[Record, ...]) -> Done:
             commands = {n: arguments_schema(s) for n, s in sorted(ctx.specs.items())}
             builtins = {n: arguments_schema(s) for n, s in builtin_specs().items()}
             data = {"envelope": envelope_schema(), "commands": commands, "builtins": builtins}
             text = f"envelope schema; {len(commands)} app commands, {len(builtins)} built-in"
-            return Outcome(Status.OK, "schema", "", text=text, data=data)
+            return Done(text, data)
 
         return Plan(execute)

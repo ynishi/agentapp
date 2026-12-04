@@ -12,7 +12,7 @@ from typing import Any
 
 from agentapp.app import audit
 from agentapp.domain.actor import Actor
-from agentapp.domain.outcome import ErrorInfo, Outcome, Status
+from agentapp.domain.outcome import Done, ErrorInfo, FailedRun
 from agentapp.domain.record import Record
 from agentapp.management.base import BaseCommand, CommandError, CommandParser
 from agentapp.management.builtin import BuiltinContext, Plan
@@ -20,7 +20,7 @@ from agentapp.management.builtin import BuiltinContext, Plan
 ACTIONS = ("log", "why", "verify")
 
 
-def _log(records: tuple[Record, ...], parsed: dict[str, Any]) -> Outcome:
+def _log(records: tuple[Record, ...], parsed: dict[str, Any]) -> Done:
     chosen = audit.log(records, parsed["subject"], parsed["tail"])
     lines = [
         " ".join([str(r.seq), r.invocation.time, r.invocation.actor, r.invocation.command,
@@ -28,16 +28,16 @@ def _log(records: tuple[Record, ...], parsed: dict[str, Any]) -> Outcome:
         for r in chosen
     ]
     data = {"records": [r.to_dict() for r in chosen], "total": len(records)}
-    return Outcome(Status.OK, "audit", "", text="\n".join(lines) or "no records", data=data)
+    return Done("\n".join(lines) or "no records", data)
 
 
 def _why(
     records: tuple[Record, ...], parsed: dict[str, Any], current_version: str
-) -> Outcome:
+) -> Done | FailedRun:
     subject = parsed["target"]
     entries = audit.why(records, subject, current_version)
     if not entries:
-        return Outcome(Status.FAILED, "audit", "", error=ErrorInfo(
+        return FailedRun(ErrorInfo(
             f"no history for '{subject}'", "no applied transition names it",
             "run status to list the subjects that exist",
         ))
@@ -47,16 +47,15 @@ def _why(
         for e in entries
     ]
     data = {"subject": subject, "history": [e.to_dict() for e in entries]}
-    return Outcome(Status.OK, "audit", "", text="\n".join(lines), data=data)
+    return Done("\n".join(lines), data)
 
 
-def _verify(records: tuple[Record, ...]) -> Outcome:
+def _verify(records: tuple[Record, ...]) -> Done | FailedRun:
     result = audit.check_chain(records)
     data: dict[str, Any] = {"ok": result.ok, "records": result.records}
     if result.ok:
         data["head"] = result.head
-        text = f"chain holds: {result.records} records"
-        return Outcome(Status.OK, "audit", "", text=text, data=data)
+        return Done(f"chain holds: {result.records} records", data)
     data["broken_record"] = result.broken_seq
     error = ErrorInfo(
         f"the chain breaks at record {result.broken_seq}",
@@ -64,7 +63,7 @@ def _verify(records: tuple[Record, ...]) -> Outcome:
         "repair the ledger from a copy you trust before anything else",
         ("do not delete or edit the ledger to get past this",),
     )
-    return Outcome(Status.FAILED, "audit", "", data=data, error=error)
+    return FailedRun(error, data=data)
 
 
 class Command(BaseCommand):
@@ -83,7 +82,9 @@ class Command(BaseCommand):
         if parsed["tail"] is not None and parsed["tail"] < 0:
             raise CommandError("Error: --tail must not be negative")
 
-        def execute(actor: Actor, state: str | None, records: tuple[Record, ...]) -> Outcome:
+        def execute(
+            actor: Actor, state: str | None, records: tuple[Record, ...]
+        ) -> Done | FailedRun:
             if action == "log":
                 return _log(records, parsed)
             if action == "why":
