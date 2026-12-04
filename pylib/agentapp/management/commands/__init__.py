@@ -1,8 +1,8 @@
-"""The built-in commands: init, status, guide, emit, schema, audit.
+"""The built-in commands: one module per command in this directory.
 
 They are not discovered like an app's commands (an app may not replace them,
 R12); ``builtin_class`` loads one by name. The names are
-``agentapp.management.registry.BUILTIN_NAMES``.
+``agentapp.management.registry.BUILTIN_NAMES``, read from the files here.
 """
 
 from __future__ import annotations

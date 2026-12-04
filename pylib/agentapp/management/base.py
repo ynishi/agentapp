@@ -20,9 +20,29 @@ from agentapp.domain.machine import Subject, project
 from agentapp.domain.record import Record
 
 # Options of the documented form that this framework does not define. The
-# execution path recognises them and answers "not supported".
+# execution path recognises them and answers "not supported". This tuple is the
+# only list of them; the flag spellings below are derived from it.
 UNSUPPORTED_OPTIONS: tuple[str, ...] = ("settings", "pythonpath", "skip_checks")
-UNSUPPORTED_FLAGS: tuple[str, ...] = ("--settings", "--pythonpath", "--skip-checks")
+
+
+def unsupported_flag(name: str) -> str:
+    """The command-line flag of an option name: ``skip_checks`` -> ``--skip-checks``."""
+    return "--" + name.replace("_", "-")
+
+
+# Derived, never written by hand. A command-line token is refused when the part
+# before any ``=`` equals one of these exactly, so a positional value that
+# happens to read ``settings`` is not refused.
+UNSUPPORTED_FLAGS: frozenset[str] = frozenset(unsupported_flag(n) for n in UNSUPPORTED_OPTIONS)
+
+
+def unsupported_error(shown: str) -> CommandError:
+    """The error for an unsupported option; ``shown`` is what the caller wrote.
+
+    It is a flag on the command line (``--settings``) and a keyword name from
+    code (``settings``). This is the only place that words the message.
+    """
+    return CommandError(f"Error: {shown} is not supported by this framework")
 
 # Options every command accepts, by dest. ``--no-color`` does nothing.
 DEFAULT_OPTION_DESTS: tuple[str, ...] = (

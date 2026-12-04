@@ -3,6 +3,8 @@
 import json
 import unittest
 
+from agentapp.management import call_command, use_app
+from agentapp.management.base import UNSUPPORTED_OPTIONS, CommandError, unsupported_flag
 from tests.runapps import RunAppCase
 
 KEYS = {"status", "command", "actor", "text", "data", "state", "next", "error", "record"}
@@ -99,6 +101,50 @@ class UnsupportedTest(RunAppCase):
         result = self.cli("hello", "--settings=x")
         self.assertEqual(result.envelope["status"], "unusable")
         self.assertIn("not supported", result.envelope["error"]["why"])
+
+    def test_every_unsupported_option_is_refused_on_the_command_line_with_its_flag(self) -> None:
+        for option in UNSUPPORTED_OPTIONS:
+            flag = unsupported_flag(option)
+            for token in (flag, f"{flag}=x"):
+                with self.subTest(token=token):
+                    error = self.cli("hello", token).envelope["error"]
+                    self.assertEqual(error["why"], f"{flag} is not supported by this framework")
+
+    def test_every_unsupported_option_is_refused_from_code_with_its_name(self) -> None:
+        with use_app(self.package, runtime=self.runtime):
+            for option in UNSUPPORTED_OPTIONS:
+                with self.subTest(option=option):
+                    with self.assertRaises(CommandError) as raised:
+                        call_command("hello", **{option: "x"})
+                    self.assertEqual(
+                        str(raised.exception), f"Error: {option} is not supported by this framework"
+                    )
+
+    def test_an_unsupported_option_from_code_is_refused_in_its_dash_and_flag_forms(self) -> None:
+        with use_app(self.package, runtime=self.runtime):
+            for option in UNSUPPORTED_OPTIONS:
+                flag = unsupported_flag(option)
+                dashed = option.replace("_", "-")
+                for args, options, shown in (((), {dashed: "x"}, dashed), ((flag,), {}, flag)):
+                    with self.subTest(shown=shown):
+                        with self.assertRaises(CommandError) as raised:
+                            call_command("hello", *args, **options)
+                        self.assertEqual(
+                            str(raised.exception), f"Error: {shown} is not supported by this framework"
+                        )
+
+    def test_a_flag_after_the_double_dash_is_a_positional_value_not_refused(self) -> None:
+        result = self.cli("echo", "--", "--settings")
+        self.assertEqual((result.code, result.envelope["status"]), (0, "ok"))
+        self.assertEqual(result.envelope["text"], "--settings\n--settings\n")
+
+    def test_a_positional_value_that_reads_like_an_option_name_is_not_refused(self) -> None:
+        for value in ("settings", "pythonpath", "skip_checks", "skip-checks"):
+            with self.subTest(value=value):
+                result = self.cli("echo", value)
+                self.assertEqual((result.code, result.envelope["status"]), (0, "ok"))
+                self.assertEqual(result.envelope["data"], {})
+                self.assertEqual(result.envelope["text"], f"{value}\n{value}\n")
 
     def test_help_lists_the_four_sentences_then_the_commands(self) -> None:
         out = self.cli("--help").out

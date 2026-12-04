@@ -18,6 +18,8 @@ from agentapp.management.base import (
     for_ai,
     marker_of,
     parse_call_arguments,
+    unsupported_error,
+    unsupported_flag,
 )
 from tests.domain.samples import invocation
 
@@ -85,8 +87,21 @@ class DjangoFormTest(unittest.TestCase):
         known = {a.dest for a in parser._actions}
         for dest in UNSUPPORTED_OPTIONS:
             self.assertNotIn(dest, known)
+
+    def test_the_unsupported_flags_come_from_the_options(self) -> None:
+        self.assertEqual(unsupported_flag("skip_checks"), "--skip-checks")
+        self.assertEqual(unsupported_flag("settings"), "--settings")
         self.assertEqual(
-            UNSUPPORTED_FLAGS, tuple("--" + d.replace("_", "-") for d in UNSUPPORTED_OPTIONS)
+            UNSUPPORTED_FLAGS, frozenset(unsupported_flag(d) for d in UNSUPPORTED_OPTIONS)
+        )
+        self.assertEqual(len(UNSUPPORTED_FLAGS), len(UNSUPPORTED_OPTIONS))
+
+    def test_one_function_words_the_unsupported_error(self) -> None:
+        error = unsupported_error("--settings")
+        self.assertIsInstance(error, CommandError)
+        self.assertEqual(str(error), "Error: --settings is not supported by this framework")
+        self.assertEqual(
+            str(unsupported_error("settings")), "Error: settings is not supported by this framework"
         )
 
     def test_stdout_write_adds_a_newline_unless_present_or_ending_empty(self) -> None:

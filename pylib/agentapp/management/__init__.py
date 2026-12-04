@@ -4,8 +4,8 @@ The entry holds no decisions. It resolves a command and its arguments, hands a
 ``Call`` to ``agentapp.app.run.run`` (the one execution path), and prints or
 returns what comes back.
 
-The built-in commands (``init``, ``status``, ``guide``, ``emit``, ``schema``, ``audit``)
-live in ``management/commands/``. Each is a ``Command(BaseCommand)`` whose
+The built-in commands are the modules of ``management/commands/`` (their
+names are ``registry.BUILTIN_NAMES``, read from that directory). Each is a ``Command(BaseCommand)`` whose
 ``plan`` gives the executor and the opt-ins of a ``Call`` (see ``builtin.py``);
 ``_prepare_builtin`` turns it into a ``Call`` that goes through ``run`` like any
 other.
@@ -52,6 +52,7 @@ from agentapp.management.base import (
     Refused,
     Parsed,
     parse_call,
+    unsupported_error,
 )
 from agentapp.management.builtin import BuiltinContext
 from agentapp.management.commands import builtin_class
@@ -334,8 +335,11 @@ def _prepare_builtin(
 def _cli_parser(rest: list[str]) -> Callable[[CommandParser], Parsed]:
     def parse(parser: CommandParser) -> Parsed:
         for token in rest:
-            if token.split("=")[0] in UNSUPPORTED_FLAGS:
-                raise CommandError(f"Error: {token.split('=')[0]} is not supported by this framework")
+            if token == "--":
+                break  # what follows is positional, as argparse reads it
+            flag = token.split("=")[0]
+            if flag in UNSUPPORTED_FLAGS:
+                raise unsupported_error(flag)
         return Parsed.same(vars(parser.parse_args(rest)))
 
     return parse
@@ -416,9 +420,15 @@ def _api_call(
     )
 
     def parse(parser: CommandParser) -> Parsed:
-        unsupported = [k for k in options if k in UNSUPPORTED_OPTIONS]
+        unsupported = [k for k in options if k.replace("-", "_") in UNSUPPORTED_OPTIONS]
         if unsupported:
-            raise CommandError(f"Error: {unsupported[0]} is not supported by this framework")
+            raise unsupported_error(unsupported[0])
+        for token in (str(a) for a in args):
+            if token == "--":
+                break
+            flag = token.split("=")[0]
+            if flag in UNSUPPORTED_FLAGS:
+                raise unsupported_error(flag)
         return parse_call(parser, args, options)
 
     prepared = _prepare(binding, name, record_args, parse, stdout, stderr, False)

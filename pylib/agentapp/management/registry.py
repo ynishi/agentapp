@@ -21,9 +21,6 @@ from agentapp.management.base import (
     marker_of,
 )
 
-BUILTIN_NAMES: frozenset[str] = frozenset(
-    {"init", "status", "guide", "emit", "schema", "audit"}
-)
 BASE_IMPORT = "agentapp.management.base"
 
 
@@ -83,6 +80,18 @@ def find_commands(commands_dir: Path | str) -> list[str]:
         for info in pkgutil.iter_modules([str(path)])
         if not info.ispkg and not info.name.startswith("_")
     )
+
+
+# The built-in commands are the modules of ``management/commands/``, found by
+# the same rule as an app's commands. The directory is the only list of them;
+# this package does not import ``commands`` (which imports this module).
+BUILTIN_DIR = Path(__file__).with_name("commands")
+BUILTIN_NAMES: frozenset[str] = frozenset(find_commands(BUILTIN_DIR))
+if not BUILTIN_NAMES:
+    # find_commands answers [] for a directory it cannot list (a zip or frozen
+    # install). Going on would drop every built-in and let an app command take a
+    # built-in's name (DEC-5), so stop here instead.
+    raise ImportError(f"no built-in commands found in {BUILTIN_DIR}")
 
 
 def load_command_class(app_package: str, name: str) -> type[BaseCommand]:

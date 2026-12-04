@@ -2,6 +2,7 @@ import unittest
 
 from agentapp.management.base import BaseCommand, for_ai
 from agentapp.management.registry import (
+    BUILTIN_DIR,
     BUILTIN_NAMES,
     CommandSpec,
     commands_for,
@@ -44,8 +45,26 @@ class FindCommandsTest(AppTestCase):
 
 
 class DiscoverTest(AppTestCase):
-    def test_builtin_names_are_the_six(self) -> None:
-        self.assertEqual(BUILTIN_NAMES, {"init", "status", "guide", "emit", "schema", "audit"})
+    def test_builtin_names_are_the_files_of_the_commands_directory(self) -> None:
+        self.assertEqual(BUILTIN_NAMES, frozenset(find_commands(BUILTIN_DIR)))
+        self.assertEqual(
+            BUILTIN_NAMES,
+            frozenset(p.stem for p in BUILTIN_DIR.glob("*.py") if not p.name.startswith("_")),
+        )
+
+    def test_the_six_commands_the_decision_promises_are_built_in(self) -> None:
+        self.assertLessEqual({"init", "status", "guide", "emit", "schema", "audit"}, BUILTIN_NAMES)
+
+    def test_every_module_of_the_builtin_directory_is_a_command(self) -> None:
+        # A helper module without an underscore would become a built-in name and
+        # crash --help, schema and the run itself, so each must define a Command.
+        from agentapp.management.commands import builtin_class
+
+        for name in BUILTIN_NAMES:
+            with self.subTest(name=name):
+                command = builtin_class(name)
+                self.assertTrue(issubclass(command, BaseCommand))
+                self.assertTrue(callable(getattr(command, "plan", None)))
 
     def test_builtin_name_clash_is_a_fatal_problem_not_a_crash(self) -> None:
         self.add_command("audit", BARE)
