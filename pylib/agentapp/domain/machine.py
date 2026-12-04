@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
-from typing import Callable, Iterable
+from typing import Iterable
 
 from agentapp.domain.actor import Actor, ActorKind
 from agentapp.domain.outcome import NextStep, Status
 from agentapp.domain.record import Record
+from agentapp.domain.refusal import RefusalReason
 
 
 @dataclass(frozen=True)
@@ -39,13 +39,6 @@ class Machine:
         return next((t for t in self.transitions if t.name == name), None)
 
 
-class RefusalReason(Enum):
-    UNKNOWN_TRANSITION = "unknown transition"
-    STATE_DIFFERS = "state differs"
-    NEEDS_HUMAN = "needs human"  # a human may take it, and the actor is not one
-    ACTOR_KIND = "actor kind not allowed"  # any other mismatch (an ai-only step for a human)
-
-
 @dataclass(frozen=True)
 class Verdict:
     allowed: bool
@@ -57,7 +50,7 @@ class Verdict:
 class AllowedTransition:
     transition: Transition
     allowed: bool
-    reason: RefusalReason | None = None
+    reason: RefusalReason | None = None  # None exactly when allowed
 
 
 def applied(record: Record) -> bool:
@@ -149,20 +142,23 @@ def next_steps(
     machine: Machine,
     state: str | None,
     actor: Actor,
-    command_for: Callable[[Transition], str],
+    subject: str | None,
 ) -> tuple[NextStep, ...]:
-    """R10: next steps derived from the state by R3, never written per command."""
+    """R10: next steps derived from the state by R3, never written per command.
+
+    ``subject`` is the subject the steps are for (``None`` when they create
+    one); each step carries it, and the reason it is not open to ``actor``.
+    """
     steps: list[NextStep] = []
     for entry in allowed(machine, state, actor):
         transition = entry.transition
         steps.append(
             NextStep(
-                command=command_for(transition),
                 transition=transition.name,
+                subject=subject,
                 actors=tuple(sorted(transition.actors, key=lambda k: k.value)),
-                allowed=entry.allowed,
                 effect=f"{state or 'none'} -> {transition.to_state}",
-                needs="human" if entry.reason is RefusalReason.NEEDS_HUMAN else None,
+                reason=entry.reason,
             )
         )
     return tuple(steps)

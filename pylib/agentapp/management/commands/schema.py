@@ -1,13 +1,17 @@
 """schema: the JSON Schema of the envelope, and each command's arguments.
 
 The envelope schema is not written by hand. It is inferred from what
-``to_envelope`` produces for sample Outcomes: one bare, one that created a
+``to_wire`` produces for sample Outcomes: one bare, one that created a
 subject (so ``state.from`` may be null), and one with every field set away from
 its default: a key present in all samples is required, the types seen are the
 types allowed, and the status enum comes from ``Status``. Adding a field to
-``Outcome`` (and so to ``to_envelope``) therefore shows up here without a change.
+``Outcome`` (and so to the envelope) therefore shows up here without a change.
 The only fixed choices are that ``data`` is any object and that ``status`` is one
 of the ``Status`` values.
+
+The full sample goes through a sample command (``sample_specs``) and a sample
+launch, so that every form a step can take (a slot, a subject word, a positional
+and an option param, a hand-off line) is in the schema.
 
 The schema uses only ``type``, ``required``, ``properties``, ``enum`` and
 ``items``.
@@ -15,7 +19,8 @@ The schema uses only ``type``, ``required``, ``properties``, ``enum`` and
 
 from __future__ import annotations
 
-from typing import Any
+from pathlib import Path
+from typing import Any, Mapping
 
 from agentapp.domain.actor import Actor, ActorKind
 from agentapp.domain.outcome import (
@@ -24,13 +29,15 @@ from agentapp.domain.outcome import (
     Outcome,
     StateChange,
     Status,
-    to_envelope,
 )
 from agentapp.domain.record import Record
+from agentapp.domain.refusal import RefusalReason
 from agentapp.management.base import BaseCommand
 from agentapp.management.builtin import BuiltinContext, Plan
 from agentapp.management.commands import builtin_specs
-from agentapp.management.registry import CommandSpec
+from agentapp.management.contract import Launch
+from agentapp.management.envelope import envelope, to_wire
+from agentapp.management.registry import ArgumentSpec, CommandSpec
 
 JSON_SCHEMA = "https://json-schema.org/draft/2020-12/schema"
 
@@ -41,18 +48,34 @@ def full_sample() -> Outcome:
     A test holds that this stays so, which is what lets a field added to
     ``Outcome`` reach the schema without a change here.
     """
-    plain = NextStep("c", "t", (ActorKind.AI,), True, "a -> b")
-    gated = NextStep("c", "t", (ActorKind.HUMAN,), False, "a -> b", needs="human")
+    plain = NextStep("t", "s", (ActorKind.AI,), "a -> b")
+    gated = NextStep("t", None, (ActorKind.HUMAN,), "a -> b", RefusalReason.NEEDS_HUMAN)
     return Outcome(
         Status.REFUSED, "c", "ai:a", "text", {"k": 1}, StateChange("s", "a", "b"),
         (plain, gated), ErrorInfo("what", "why", "fix", ("dont",)), 1, 3,
     )
 
 
+def sample_specs() -> Mapping[str, CommandSpec]:
+    """A command for the sample steps: a subject, a required option, and two optional ones."""
+    arguments = (
+        ArgumentSpec("plan_id", (), True, "the plan", True, None),
+        ArgumentSpec("reason", ("--reason",), True, "why", True, None),
+        ArgumentSpec("mode", ("--mode",), False, "how", True, ("fast", "slow")),
+        ArgumentSpec("force", ("--force",), False, "skip checks", False, None),
+    )
+    return {"c": CommandSpec("c", "a sample", arguments, True, "t", "plan_id")}
+
+
+def sample_launch() -> Launch:
+    return Launch(Path("/sample/manage.py"), Path("/sample"))
+
+
 def _samples() -> list[dict[str, Any]]:
     bare = Outcome(Status.OK, "c", "ai:a")
     created = Outcome(Status.OK, "c", "ai:a", state=StateChange("s", None, "b"))
-    return [to_envelope(bare), to_envelope(created), to_envelope(full_sample())]
+    specs, launch = sample_specs(), sample_launch()
+    return [to_wire(envelope(o, specs, launch)) for o in (bare, created, full_sample())]
 
 
 def _type_of(value: Any) -> str:

@@ -13,7 +13,7 @@ import pkgutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 from agentapp.management.base import (
     DEFAULT_OPTION_DESTS,
@@ -31,6 +31,8 @@ class ArgumentSpec:
     flags: tuple[str, ...]  # empty for a positional argument
     required: bool
     help: str
+    takes_value: bool  # False for a flag such as ``--loud`` (store_true)
+    choices: tuple[str, ...] | None  # the values the parser accepts, if it limits them
 
 
 @dataclass(frozen=True)
@@ -93,7 +95,11 @@ def spec_from_class(name: str, command: type[BaseCommand]) -> CommandSpec:
     """Read a CommandSpec off a command class (its parser and its ``for_ai`` mark)."""
     parser = command().create_parser("manage", name)
     arguments = tuple(
-        ArgumentSpec(a.dest, tuple(a.option_strings), bool(a.required), a.help or "")
+        ArgumentSpec(
+            a.dest, tuple(a.option_strings), bool(a.required), a.help or "",
+            a.nargs != 0,
+            None if a.choices is None else tuple(str(c) for c in a.choices),
+        )
         for a in parser._actions
         if a.dest not in DEFAULT_OPTION_DESTS
     )
@@ -106,6 +112,15 @@ def spec_from_class(name: str, command: type[BaseCommand]) -> CommandSpec:
         transition=mark.transition if mark else None,
         subject_arg=mark.subject if mark else None,
     )
+
+
+def commands_for(transition: str, specs: Mapping[str, CommandSpec]) -> tuple[CommandSpec, ...]:
+    """The commands tied to ``transition``, in the order of their names.
+
+    This is the one place that picks the command for a transition: the first of
+    them is the one a next step names, and a guide lists them all.
+    """
+    return tuple(specs[n] for n in sorted(specs) if specs[n].transition == transition)
 
 
 def return_problem(spec: CommandSpec, value: Any) -> tuple[str, str] | None:
@@ -214,6 +229,16 @@ def _build(name: str, app_package: str) -> tuple[CommandSpec | None, CommandProb
             f"command '{name}' names a subject argument it does not have",
             f"for_ai(subject={spec.subject_arg!r}) but add_arguments defines {sorted(arg_dests)}",
             "make subject the dest of one of the command's arguments",
+        )
+    subject = next((a for a in spec.arguments if a.dest == spec.subject_arg), None)
+    if subject is not None and not subject.takes_value:
+        # A subject is an id: a flag that takes no value cannot carry one, and a
+        # next step could not be written back as a command line for it.
+        return None, CommandProblem(
+            name,
+            f"command '{name}' names a subject argument that takes no value",
+            f"for_ai(subject={spec.subject_arg!r}) is a flag without a value",
+            "make subject an argument that takes the subject's id",
         )
     return spec, None
 

@@ -14,18 +14,20 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Mapping
 
-from agentapp.app.run import CommandFor, Executor
+from agentapp.app.run import Executor
 from agentapp.domain.machine import Machine
+from agentapp.management.contract import Launch
 from agentapp.management.registry import CommandSpec
 
 
 @dataclass(frozen=True)
 class BuiltinContext:
-    """What a built-in may look at: the app's machine and commands, and the app version."""
+    """What a built-in may look at: the app's machine and commands, where it was
+    started, and the app version."""
 
     machine: Machine
     specs: Mapping[str, CommandSpec]  # the app's commands, not the built-ins
-    command_for: CommandFor
+    launch: Launch | None  # None when the app was not started from its own entry script
     app_version: Callable[[], str]
     package: str
 

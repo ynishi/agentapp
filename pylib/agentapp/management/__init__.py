@@ -30,7 +30,7 @@ from __future__ import annotations
 import importlib
 import sys
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable, Iterator, Mapping, TextIO
@@ -38,7 +38,7 @@ from typing import Any, Callable, Iterator, Mapping, TextIO
 from agentapp.app.run import Call, run
 from agentapp.domain.actor import Actor
 from agentapp.domain.machine import Machine
-from agentapp.domain.outcome import ErrorInfo, Outcome, Status, exit_code, to_json
+from agentapp.domain.outcome import ErrorInfo, Outcome, Status, exit_code
 from agentapp.domain.record import Record
 from agentapp.infra.runtime import Runtime, default_runtime
 from agentapp.management import adapt
@@ -54,6 +54,8 @@ from agentapp.management.base import (
 )
 from agentapp.management.builtin import BuiltinContext
 from agentapp.management.commands import builtin_class
+from agentapp.management.contract import Launch
+from agentapp.management.envelope import dumps, envelope
 from agentapp.management.registry import (
     BUILTIN_NAMES,
     CommandSpec,
@@ -95,11 +97,18 @@ class App:
 
 @dataclass(frozen=True)
 class Binding:
-    """The app, how to reach its ledger and the clock, and the program name for usage text."""
+    """The app, how to reach its ledger and the clock, and the program name for usage text.
+
+    ``launch`` says where the app was started, so a next step can hand a human
+    a line that runs from the right place. It is set only when this binding
+    built the runtime itself, because only then is the ledger known to be under
+    the root the launch names.
+    """
 
     app: App
     runtime: Runtime
     prog: str = "manage.py"
+    launch: Launch | None = None
 
 
 def load_app(app: str | ModuleType | App, machine: Machine | None = None) -> App:
@@ -136,11 +145,17 @@ def _binding(
     machine: Machine | None,
     environ: Mapping[str, str] | None,
     prog: str = "manage.py",
+    argv0: str | None = None,
 ) -> Binding:
+    """Bind an app. ``argv0`` is how the process was started; a file there is the entry script."""
     loaded = load_app(app, machine)
+    launch = None
     if runtime is None:
-        runtime = default_runtime(root or Path.cwd(), loaded.package, loaded.directory, environ)
-    return Binding(loaded, runtime, prog)
+        where = root or Path.cwd()
+        runtime = default_runtime(where, loaded.package, loaded.directory, environ)
+        if argv0 is not None and Path(argv0).is_file():
+            launch = Launch(Path(argv0).resolve(), where.resolve())
+    return Binding(loaded, runtime, prog, launch)
 
 
 _current: Binding | None = None
@@ -172,6 +187,8 @@ class _Prepared:
     call: Call | None  # None: nothing to run (--help or --version of a command)
     box: adapt.Box
     exit_code: int = 0
+    # The app's commands, for the envelope's next steps; empty when none were found.
+    specs: Mapping[str, CommandSpec] = field(default_factory=dict)
 
 
 def _resolve(binding: Binding, name: str) -> tuple[Discovery, CommandSpec | None, ErrorInfo | None]:
@@ -189,22 +206,6 @@ def _resolve(binding: Binding, name: str) -> tuple[Discovery, CommandSpec | None
     return discovery, None, adapt.unknown_command(name, known)
 
 
-def _command_for(specs: Mapping[str, CommandSpec]) -> Callable[[str, str | None], str]:
-    by_transition: dict[str, CommandSpec] = {}
-    for name in sorted(specs):
-        spec = specs[name]
-        if spec.transition and spec.transition not in by_transition:
-            by_transition[spec.transition] = spec
-
-    def command_for(transition: str, subject: str | None) -> str:
-        spec = by_transition.get(transition)
-        if spec is None:
-            return transition
-        return f"{spec.name} {subject}" if spec.subject_arg and subject else spec.name
-
-    return command_for
-
-
 def _prepare(
     binding: Binding,
     name: str,
@@ -214,8 +215,26 @@ def _prepare(
     stderr: TextIO | None,
     echo_errors: bool,
 ) -> _Prepared:
-    box = adapt.Box()
     discovery, spec, error = _resolve(binding, name)
+    prepared = _prepare_resolved(
+        binding, discovery, spec, error, name, record_args, parse, stdout, stderr, echo_errors
+    )
+    return replace(prepared, specs=discovery.specs)
+
+
+def _prepare_resolved(
+    binding: Binding,
+    discovery: Discovery,
+    spec: CommandSpec | None,
+    error: ErrorInfo | None,
+    name: str,
+    record_args: tuple[str, ...],
+    parse: Callable[[CommandParser], dict[str, Any]],
+    stdout: TextIO | None,
+    stderr: TextIO | None,
+    echo_errors: bool,
+) -> _Prepared:
+    box = adapt.Box()
     if error is None and spec is None:
         return _prepare_builtin(binding, discovery, name, record_args, parse, box)
     if spec is None:
@@ -238,7 +257,7 @@ def _prepare(
 
     call = Call(
         name, record_args, execute, None, spec.transition,
-        None if subject is None else str(subject), _command_for(discovery.specs),
+        None if subject is None else str(subject),
     )
     return _Prepared(call, box)
 
@@ -279,7 +298,7 @@ def _prepare_builtin(
         return parsed
     hasher = binding.runtime.hasher
     context = BuiltinContext(
-        binding.app.machine, discovery.specs, _command_for(discovery.specs),
+        binding.app.machine, discovery.specs, binding.launch,
         hasher.app_version, binding.app.package,
     )
     try:
@@ -288,7 +307,7 @@ def _prepare_builtin(
         box.error = exc
         return _Prepared(Call(name, record_args, problem=adapt.argument_error(name, exc)), box)
     call = Call(
-        name, record_args, plan.execute, None, None, None, context.command_for,
+        name, record_args, plan.execute, None, None, None,
         plan.creates_ledger, plan.reads_raw,
     )
     return _Prepared(call, box)
@@ -333,9 +352,12 @@ def run_from_argv(
     args = list(sys.argv if argv is None else argv)
     rest = args[1:]
     try:
-        binding = _binding(app, root, runtime, machine, environ, Path(args[0]).name if args else "manage.py")
+        binding = _binding(
+            app, root, runtime, machine, environ,
+            Path(args[0]).name if args else "manage.py", args[0] if args else None,
+        )
     except AppError as exc:
-        return _emit(adapt.bare_outcome(rest[0] if rest else "", adapt.app_error(str(exc))))
+        return _emit(adapt.bare_outcome(rest[0] if rest else "", adapt.app_error(str(exc))), {}, None)
     if not rest or rest[0] in HELP_WORDS:
         print(help_text(binding))
         return 0
@@ -347,11 +369,12 @@ def run_from_argv(
     )
     if prepared.call is None:
         return prepared.exit_code
-    return _emit(run(prepared.call, binding.app.machine, binding.runtime))
+    outcome = run(prepared.call, binding.app.machine, binding.runtime)
+    return _emit(outcome, prepared.specs, binding.launch)
 
 
-def _emit(outcome: Outcome) -> int:
-    print(to_json(outcome))
+def _emit(outcome: Outcome, specs: Mapping[str, CommandSpec], launch: Launch | None) -> int:
+    print(dumps(envelope(outcome, specs, launch)))
     sys.stdout.flush()
     return exit_code(outcome)
 

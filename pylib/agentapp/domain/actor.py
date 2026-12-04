@@ -11,13 +11,22 @@ class ActorKind(Enum):
     HUMAN = "human"
 
 
+def actor_text(kind: ActorKind, name: str) -> str:
+    """How an actor is written, ``human:alice``; ``parse_actor`` reads it back.
+
+    An empty ``name`` gives the prefix alone (``human:``), for a caller that
+    fills the name in later.
+    """
+    return f"{kind.value}:{name}"
+
+
 @dataclass(frozen=True)
 class Actor:
     kind: ActorKind
     name: str
 
     def __str__(self) -> str:
-        return f"{self.kind.value}:{self.name}"
+        return actor_text(self.kind, self.name)
 
 
 # R13: an actor that is not stated is an AI. A human must be stated.

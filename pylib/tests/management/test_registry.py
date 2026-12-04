@@ -4,6 +4,7 @@ from agentapp.management.base import BaseCommand, for_ai
 from agentapp.management.registry import (
     BUILTIN_NAMES,
     CommandSpec,
+    commands_for,
     discover,
     find_commands,
     load_command_class,
@@ -98,6 +99,20 @@ class DiscoverTest(AppTestCase):
         found = discover(self.package, self.commands_dir)
         self.assertIn("missing", found.problems[0].why)
 
+    def test_subject_must_take_a_value(self) -> None:
+        self.add_command(
+            "go",
+            "from agentapp.management.base import BaseCommand, for_ai\n"
+            "@for_ai(transition='go', subject='force')\n"
+            "class Command(BaseCommand):\n"
+            "    def add_arguments(self, parser):\n"
+            "        parser.add_argument('--force', action='store_true')\n"
+            "    def handle(self, *a, **o):\n        return {}\n",
+        )
+        found = discover(self.package, self.commands_dir)
+        self.assertEqual(found.specs, {})
+        self.assertIn("takes no value", found.problems[0].what)
+
     def test_no_commands_package_means_no_commands(self) -> None:
         found = discover(self.package, self.root / "nowhere")
         self.assertEqual((found.specs, found.problems), ({}, ()))
@@ -127,6 +142,23 @@ class SpecTest(unittest.TestCase):
         self.assertTrue(by_dest["reason"].required)
         self.assertEqual(by_dest["reason"].flags, ("--reason",))
 
+    def test_spec_reads_whether_an_argument_takes_a_value_and_which_values_it_accepts(self) -> None:
+        class Command(BaseCommand):
+            def add_arguments(self, parser) -> None:
+                parser.add_argument("kind", choices=["a", "b"])
+                parser.add_argument("--mode", choices=["fast", "slow"])
+                parser.add_argument("--loud", action="store_true")
+                parser.add_argument("--count", type=int, default=1)
+
+            def handle(self, *args, **options):
+                return None
+
+        by_dest = {a.dest: a for a in spec_from_class("x", Command).arguments}
+        self.assertEqual((by_dest["kind"].takes_value, by_dest["kind"].choices), (True, ("a", "b")))
+        self.assertEqual((by_dest["mode"].takes_value, by_dest["mode"].choices), (True, ("fast", "slow")))
+        self.assertEqual((by_dest["loud"].takes_value, by_dest["loud"].choices), (False, None))
+        self.assertEqual((by_dest["count"].takes_value, by_dest["count"].choices), (True, None))
+
     def test_spec_from_an_unmarked_class(self) -> None:
         class Command(BaseCommand):
             def handle(self, *args, **options):
@@ -135,6 +167,23 @@ class SpecTest(unittest.TestCase):
         spec = spec_from_class("x", Command)
         self.assertEqual((spec.marked, spec.transition, spec.subject_arg), (False, None, None))
         self.assertEqual(spec.arguments, ())
+
+
+class CommandsForTest(unittest.TestCase):
+    def spec(self, name: str, transition: str | None) -> CommandSpec:
+        return CommandSpec(name, "", (), True, transition, None)
+
+    def test_the_commands_of_a_transition_in_the_order_of_their_names(self) -> None:
+        specs = {s.name: s for s in (
+            self.spec("zeta", "go"), self.spec("alpha", "go"), self.spec("mid", "stop"),
+            self.spec("plain", None),
+        )}
+        self.assertEqual([s.name for s in commands_for("go", specs)], ["alpha", "zeta"])
+        self.assertEqual([s.name for s in commands_for("stop", specs)], ["mid"])
+
+    def test_a_transition_no_command_takes_has_none(self) -> None:
+        self.assertEqual(commands_for("go", {"a": self.spec("a", "stop")}), ())
+        self.assertEqual(commands_for("go", {}), ())
 
 
 class ReturnValueTest(unittest.TestCase):

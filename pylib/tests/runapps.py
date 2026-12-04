@@ -6,9 +6,11 @@ import contextlib
 import importlib
 import io
 import json
+from pathlib import Path
 from typing import Any
 
 from agentapp.domain.actor import Actor, ActorKind
+from agentapp.infra.actor_env import ENV_VAR
 from agentapp.infra.runtime import Runtime
 from agentapp.management import run_from_argv
 from agentapp.testing import MemoryLedger, make_test_runtime
@@ -121,6 +123,33 @@ class RunAppCase(AppTestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = run_from_argv(
                 ["manage.py", *words], app=self.package, runtime=runtime or self.runtime
+            )
+        return Result(code, out.getvalue(), err.getvalue())
+
+    @property
+    def project(self) -> Path:
+        """The project root of a launched run: where its file ledger lives."""
+        return self.root / "project"
+
+    @property
+    def script(self) -> Path:
+        """The entry script of a launched run (a file; ``argv[0]``)."""
+        return self.root / "manage.py"
+
+    def launched(self, *words: str, actor: Actor = AI, script: bool = True) -> Result:
+        """Run as an app's own ``manage.py`` does: no injected runtime, a file ledger.
+
+        With ``script`` false, ``argv[0]`` names no file, as when the command
+        line was not started from an entry script.
+        """
+        self.project.mkdir(exist_ok=True)
+        if script:
+            self.script.write_text("")
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = run_from_argv(
+                [str(self.script), *words], app=self.package, root=self.project,
+                environ={ENV_VAR: str(actor)},
             )
         return Result(code, out.getvalue(), err.getvalue())
 

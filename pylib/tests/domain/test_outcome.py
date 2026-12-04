@@ -1,16 +1,8 @@
-import json
 import unittest
 
 from agentapp.domain.actor import ActorKind
-from agentapp.domain.outcome import (
-    ErrorInfo,
-    NextStep,
-    Outcome,
-    StateChange,
-    Status,
-    exit_code,
-    to_json,
-)
+from agentapp.domain.outcome import ErrorInfo, NextStep, Outcome, Status, exit_code
+from agentapp.domain.refusal import RefusalReason
 
 
 def outcome(status: Status, **kwargs: object) -> Outcome:
@@ -29,40 +21,33 @@ class ExitCodeTest(unittest.TestCase):
         self.assertEqual(exit_code(outcome(Status.FAILED, returncode=0)), 1)  # never reads as ok
 
 
-class EnvelopeTest(unittest.TestCase):
-    def test_r9_to_json_is_one_sorted_deterministic_object(self) -> None:
-        out = outcome(
-            Status.OK,
-            data={"plan": "P-1", "a": 1},
-            state=StateChange("P-1", "proposed", "approved"),
-            next=(NextStep("start P-1", "start", (ActorKind.AI, ActorKind.HUMAN),
-                           True, "approved -> doing"),),
-            record=12,
-        )
-        text = to_json(out)
-        self.assertEqual(text, to_json(out))
-        self.assertNotIn("\n", text)
-        parsed = json.loads(text)
-        self.assertEqual(list(parsed), sorted(parsed))
-        self.assertEqual(parsed["state"], {"from": "proposed", "subject": "P-1",
-                                           "to": "approved"})
-        self.assertEqual(parsed["next"][0]["actor"], "any")
-        self.assertIsNone(parsed["error"])
-        self.assertEqual(parsed["record"], 12)
-
+class ErrorInfoTest(unittest.TestCase):
     def test_r8_refused_error_carries_default_dont_entries(self) -> None:
         error = ErrorInfo.refused("approve", "needs human", "ask a human")
         self.assertIn("do not write the ledger directly", error.dont)
         self.assertIn("do not claim a different actor", error.dont)
-        parsed = json.loads(to_json(outcome(Status.REFUSED, error=error)))
-        self.assertEqual(parsed["error"]["dont"], list(error.dont))
-        self.assertEqual(parsed["status"], "refused")
+        self.assertEqual(error.to_dict()["dont"], list(error.dont))
 
-    def test_blocked_next_step_names_who_is_needed(self) -> None:
-        step = NextStep("approve P-1", "approve", (ActorKind.HUMAN,), False,
-                        "proposed -> approved", needs="human")
-        self.assertEqual(step.to_dict()["actor"], "human")
-        self.assertEqual(step.to_dict()["needs"], "human")
+
+class NextStepTest(unittest.TestCase):
+    def step(self, reason: RefusalReason | None) -> NextStep:
+        return NextStep("approve", "P-1", (ActorKind.HUMAN,), "proposed -> approved", reason)
+
+    def test_a_step_with_no_reason_is_allowed_and_needs_no_human(self) -> None:
+        step = self.step(None)
+        self.assertEqual((step.allowed, step.needs_human), (True, False))
+
+    def test_a_step_refused_for_a_human_needs_one(self) -> None:
+        step = self.step(RefusalReason.NEEDS_HUMAN)
+        self.assertEqual((step.allowed, step.needs_human), (False, True))
+
+    def test_a_step_refused_for_any_other_reason_does_not_say_it_needs_a_human(self) -> None:
+        others = [r for r in RefusalReason if r.name != "NEEDS_HUMAN"]
+        self.assertEqual(len(others), len(RefusalReason) - 1)
+        for reason in others:
+            with self.subTest(reason=reason):
+                step = self.step(reason)
+                self.assertEqual((step.allowed, step.needs_human), (False, False))
 
 
 if __name__ == "__main__":

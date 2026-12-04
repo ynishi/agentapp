@@ -31,7 +31,7 @@ from agentapp.app.ports import (
     SourceHasher,
 )
 from agentapp.domain.actor import Actor
-from agentapp.domain.machine import Machine, RefusalReason, fold, judge, next_steps
+from agentapp.domain.machine import Machine, fold, judge, next_steps
 from agentapp.domain.outcome import ErrorInfo, Outcome, StateChange, Status
 from agentapp.domain.record import (
     Invocation,
@@ -41,12 +41,12 @@ from agentapp.domain.record import (
     make_record,
     verify,
 )
+from agentapp.domain.refusal import RefusalReason
 
 # What the executor gets: the actor, the subject's state before the run, and the
 # ledger so far. It returns an Outcome (status, text, data, error, returncode);
 # ``run`` fills in the command, actor, state change, next steps and record.
 Executor = Callable[[Actor, str | None, tuple[Record, ...]], Outcome]
-CommandFor = Callable[[str, str | None], str]
 
 INVALID_ACTOR = "invalid"
 
@@ -58,10 +58,6 @@ class Ports(Protocol):
     clock: Clock
     hasher: SourceHasher
     actors: ActorSource
-
-
-def _bare_command(transition: str, subject: str | None) -> str:
-    return transition
 
 
 @dataclass(frozen=True)
@@ -92,7 +88,6 @@ class Call:
     problem: ErrorInfo | None = None
     transition: str | None = None
     subject: str | None = None
-    command_for: CommandFor = _bare_command
     creates_ledger: bool = False
     reads_raw: bool = False
 
@@ -190,10 +185,7 @@ def _locked(
     seq = _append(handle, records, call, actor, ports, decision)
     steps = ()
     if decision.subject is not None:
-        steps = next_steps(
-            machine, decision.state, actor,
-            lambda t: call.command_for(t.name, decision.subject),
-        )
+        steps = next_steps(machine, decision.state, actor, decision.subject)
     return replace(outcome, record=seq, next=steps)
 
 

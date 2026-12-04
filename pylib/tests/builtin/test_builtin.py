@@ -79,6 +79,35 @@ class EnvelopeSchemaTest(BuiltinCase):
         self.assertEqual(schema["properties"]["status"]["enum"], [s.value for s in Status])
         self.assertEqual(schema["properties"]["state"]["type"], ["object", "null"])
 
+    def test_the_schema_of_a_step_has_argv_params_and_hand_off(self) -> None:
+        step = self.schema()["properties"]["next"]["items"]
+        self.assertEqual(
+            set(step["required"]),
+            {"command", "transition", "actor", "allowed", "effect", "argv", "params"},
+        )
+        self.assertEqual(
+            set(step["properties"]),
+            {"command", "transition", "actor", "allowed", "effect", "argv", "params",
+             "needs", "hand_off"},
+        )
+        self.assertEqual(step["properties"]["argv"]["items"]["type"], ["object", "string"])
+        self.assertEqual(step["properties"]["argv"]["items"]["properties"]["slot"]["type"], "string")
+        params = step["properties"]["params"]["items"]
+        self.assertEqual(params["properties"]["kind"]["type"], "string")
+        self.assertEqual(set(params["required"]), {"kind", "name", "required", "help", "choices"})
+        self.assertEqual({"flag", "takes_value"} - set(params["properties"]), set())
+        self.assertEqual(params["properties"]["choices"]["type"], ["array", "null"])
+
+    def test_a_run_that_hands_a_step_to_a_human_validates_against_the_schema(self) -> None:
+        schema = self.schema()
+        for words in (("init",), ("new", "P-1"), ("propose", "P-1")):
+            self.assertEqual(self.launched(*words).code, 0)
+        refused = self.launched("approve", "P-1").envelope
+        self.assertIn("hand_off", refused["next"][0])
+        self.assertEqual(jsonschema_subset.errors(refused, schema), [])
+        status = self.launched("status").envelope
+        self.assertEqual(jsonschema_subset.errors(status, schema), [])
+
     def test_the_validator_rejects_what_does_not_fit(self) -> None:
         schema = self.schema()
         good = self.cli("status").envelope
@@ -89,12 +118,13 @@ class EnvelopeSchemaTest(BuiltinCase):
         self.assertTrue(jsonschema_subset.errors({**good, "next": [{"command": 1}]}, schema))
 
     def test_a_field_added_to_the_envelope_shows_up_in_the_schema(self) -> None:
-        from agentapp.domain.outcome import to_envelope
+        from agentapp.management.envelope import to_wire
 
-        def with_warnings(outcome):  # type: ignore[no-untyped-def]
-            return {**to_envelope(outcome), "warnings": ["w"]}
+        def with_warnings(env):  # type: ignore[no-untyped-def]
+            return {**to_wire(env), "warnings": ["w"]}
 
-        with mock.patch("agentapp.management.commands.schema.to_envelope", with_warnings):
+        self.assertNotIn("warnings", self.schema()["properties"])
+        with mock.patch("agentapp.management.commands.schema.to_wire", with_warnings):
             schema = self.schema()
         self.assertEqual(schema["properties"]["warnings"]["type"], "array")
         self.assertIn("warnings", schema["required"])

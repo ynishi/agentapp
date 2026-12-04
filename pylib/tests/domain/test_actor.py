@@ -1,6 +1,6 @@
 import unittest
 
-from agentapp.domain.actor import DEFAULT_ACTOR, Actor, ActorKind, parse_actor
+from agentapp.domain.actor import DEFAULT_ACTOR, Actor, ActorKind, actor_text, parse_actor
 
 
 class ActorTest(unittest.TestCase):
@@ -20,6 +20,12 @@ class ActorTest(unittest.TestCase):
 
     def test_actor_renders_as_it_parses(self) -> None:
         self.assertEqual(str(parse_actor("human:alice")), "human:alice")
+
+    def test_actor_text_is_what_str_gives(self) -> None:
+        for kind, name in ((ActorKind.HUMAN, "alice"), (ActorKind.AI, "bot")):
+            self.assertEqual(actor_text(kind, name), str(Actor(kind, name)))
+        self.assertEqual(actor_text(ActorKind.HUMAN, "alice"), "human:alice")
+        self.assertEqual(actor_text(ActorKind.HUMAN, ""), "human:")
 
 
 if __name__ == "__main__":

@@ -15,29 +15,25 @@ from agentapp.domain.outcome import ErrorInfo, Outcome, Status
 from agentapp.domain.record import Record
 from agentapp.management.base import BaseCommand, CommandParser
 from agentapp.management.builtin import BuiltinContext, Plan
+from agentapp.management.envelope import StepView, step_view, step_wire
 
 
-def _entry(
-    ctx: BuiltinContext, actor: Actor, records: tuple[Record, ...], subject: str
-) -> dict[str, Any]:
-    state = fold(records, subject)
-    steps = next_steps(ctx.machine, state, actor, lambda t: ctx.command_for(t.name, subject))
-    return {"subject": subject, "state": state, "next": [s.to_dict() for s in steps]}
+def _views(
+    ctx: BuiltinContext, actor: Actor, state: str | None, subject: str | None
+) -> list[StepView]:
+    steps = next_steps(ctx.machine, state, actor, subject)
+    return [step_view(step, ctx.specs, ctx.launch) for step in steps]
 
 
-def _creating(ctx: BuiltinContext, actor: Actor) -> list[dict[str, Any]]:
-    """The steps that make a new subject, as the actor may take them now."""
-    steps = next_steps(ctx.machine, None, actor, lambda t: ctx.command_for(t.name, None))
-    return [s.to_dict() for s in steps]
+def _entry(subject: str, state: str | None, views: list[StepView]) -> dict[str, Any]:
+    return {"subject": subject, "state": state, "next": [step_wire(v) for v in views]}
 
 
-def _line(entry: dict[str, Any]) -> str:
-    allowed = [s["command"] for s in entry["next"] if s["allowed"]]
-    needs = [s["command"] for s in entry["next"] if s.get("needs") == "human"]
-    other = [
-        s["command"] for s in entry["next"] if not s["allowed"] and s.get("needs") != "human"
-    ]
-    parts = [f"{entry['subject']}: {entry['state']}"]
+def _line(subject: str, state: str | None, views: list[StepView]) -> str:
+    allowed = [v.command for v in views if v.allowed]
+    needs = [v.command for v in views if v.needs_human]
+    other = [v.command for v in views if not v.allowed and not v.needs_human]
+    parts = [f"{subject}: {state}"]
     parts.append("allowed: " + (", ".join(allowed) or "nothing"))
     if needs:
         parts.append("needs a human: " + ", ".join(needs))
@@ -62,9 +58,16 @@ class Command(BaseCommand):
                     f"no subject named '{wanted}'", "no applied transition names it",
                     "run status without a subject to list the subjects that exist",
                 ))
-            entries = [_entry(ctx, actor, records, s) for s in ([wanted] if wanted else known)]
-            data = {"subjects": entries, "new": _creating(ctx, actor)}
-            text = "\n".join(_line(e) for e in entries) or "no subjects yet"
-            return Outcome(Status.OK, "status", "", text=text, data=data)
+            entries: list[dict[str, Any]] = []
+            lines: list[str] = []
+            for subject in [wanted] if wanted else known:
+                current = fold(records, subject)
+                views = _views(ctx, actor, current, subject)
+                entries.append(_entry(subject, current, views))
+                lines.append(_line(subject, current, views))
+            # The steps that make a new subject, as the actor may take them now.
+            new = [step_wire(v) for v in _views(ctx, actor, None, None)]
+            text = "\n".join(lines) or "no subjects yet"
+            return Outcome(Status.OK, "status", "", text=text, data={"subjects": entries, "new": new})
 
         return Plan(execute)

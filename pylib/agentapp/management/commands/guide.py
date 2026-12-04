@@ -14,7 +14,7 @@ from agentapp.domain.outcome import Outcome, Status
 from agentapp.domain.record import Record
 from agentapp.management.base import BaseCommand
 from agentapp.management.builtin import BuiltinContext, Plan
-from agentapp.management.registry import CommandSpec
+from agentapp.management.registry import CommandSpec, commands_for
 
 
 def work_order(machine: Machine) -> tuple[tuple[str, ...], tuple[Transition, ...]]:
@@ -37,7 +37,7 @@ def work_order(machine: Machine) -> tuple[tuple[str, ...], tuple[Transition, ...
 
 
 def _row(transition: Transition, specs: Mapping[str, CommandSpec]) -> dict[str, Any]:
-    commands = sorted(n for n, s in specs.items() if s.transition == transition.name)
+    commands = [s.name for s in commands_for(transition.name, specs)]
     kinds = sorted(k.value for k in transition.actors)
     return {
         "transition": transition.name,

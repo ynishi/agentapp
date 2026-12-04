@@ -1,13 +1,17 @@
-"""Outcome: the result of one run, its exit code and its JSON envelope."""
+"""Outcome: the result of one run and its exit code.
+
+Only domain values live here. The JSON envelope an outcome is printed as is
+made in ``management/envelope.py``.
+"""
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Mapping
 
 from agentapp.domain.actor import ActorKind
+from agentapp.domain.refusal import RefusalReason
 
 
 class Status(Enum):
@@ -25,28 +29,27 @@ REFUSED_DONT: tuple[str, ...] = (
 
 @dataclass(frozen=True)
 class NextStep:
-    """A transition reachable from the state after a run, and who may take it."""
+    """A transition reachable from the state after a run, and who may take it.
 
-    command: str
+    ``subject`` is the subject it would act on, ``None`` for a step that creates
+    one. ``reason`` is why the running actor may not take it, ``None`` when it
+    may. How a step is spelled as a command is not known here.
+    """
+
     transition: str
+    subject: str | None
     actors: tuple[ActorKind, ...]
-    allowed: bool
     effect: str
-    needs: str | None = None
+    reason: RefusalReason | None = None
 
-    def to_dict(self) -> dict[str, Any]:
-        kinds = sorted(kind.value for kind in self.actors)
-        actor = kinds[0] if len(kinds) == 1 else "any"
-        out: dict[str, Any] = {
-            "command": self.command,
-            "transition": self.transition,
-            "actor": actor,
-            "allowed": self.allowed,
-            "effect": self.effect,
-        }
-        if self.needs is not None:
-            out["needs"] = self.needs
-        return out
+    @property
+    def allowed(self) -> bool:
+        return self.reason is None
+
+    @property
+    def needs_human(self) -> bool:
+        """A human may take it and the running actor is not one."""
+        return self.reason is RefusalReason.NEEDS_HUMAN
 
 
 @dataclass(frozen=True)
@@ -107,25 +110,3 @@ def exit_code(outcome: Outcome) -> int:
     if outcome.status is Status.FAILED:
         return outcome.returncode or 1
     return 2
-
-
-def to_envelope(outcome: Outcome) -> dict[str, Any]:
-    return {
-        "status": outcome.status.value,
-        "command": outcome.command,
-        "actor": outcome.actor,
-        "text": outcome.text,
-        "data": dict(outcome.data),
-        "state": outcome.state.to_dict() if outcome.state else None,
-        "next": [step.to_dict() for step in outcome.next],
-        "error": outcome.error.to_dict() if outcome.error else None,
-        "record": outcome.record,
-    }
-
-
-def to_json(outcome: Outcome) -> str:
-    """R9 (domain part): the envelope as one deterministic JSON object."""
-    return json.dumps(
-        to_envelope(outcome), sort_keys=True, separators=(",", ":"), ensure_ascii=False,
-        allow_nan=False,
-    )
