@@ -1,0 +1,50 @@
+[
+  {
+    "case": "a human step, handed over as a line",
+    "steps": [
+      {"actor": "human", "allowed": false, "argv": ["approve", "P-1", "--reason", {"slot": "reason"}], "command": "approve P-1", "effect": "proposed -> approved", "hand_off": "cd /sample && AGENTAPP_ACTOR=human:<name> python3 -I /sample/manage.py approve P-1 --reason <reason>", "needs": "human", "params": [{"choices": null, "help": "", "kind": "positional", "name": "plan_id", "required": true}, {"choices": null, "flag": "--reason", "help": "", "kind": "option", "name": "reason", "required": true, "takes_value": true}], "transition": "approve"},
+      {"actor": "human", "allowed": false, "argv": ["reject", "P-1", "--reason", {"slot": "reason"}], "command": "reject P-1", "effect": "proposed -> draft", "hand_off": "cd /sample && AGENTAPP_ACTOR=human:<name> python3 -I /sample/manage.py reject P-1 --reason <reason>", "needs": "human", "params": [{"choices": null, "help": "", "kind": "positional", "name": "plan_id", "required": true}, {"choices": null, "flag": "--reason", "help": "", "kind": "option", "name": "reason", "required": true, "takes_value": true}], "transition": "reject"}
+    ]
+  },
+  {
+    "case": "a human step, no launch",
+    "steps": [
+      {"actor": "human", "allowed": false, "argv": ["approve", "P-1", "--reason", {"slot": "reason"}], "command": "approve P-1", "effect": "proposed -> approved", "needs": "human", "params": [{"choices": null, "help": "", "kind": "positional", "name": "plan_id", "required": true}, {"choices": null, "flag": "--reason", "help": "", "kind": "option", "name": "reason", "required": true, "takes_value": true}], "transition": "approve"},
+      {"actor": "human", "allowed": false, "argv": ["reject", "P-1", "--reason", {"slot": "reason"}], "command": "reject P-1", "effect": "proposed -> draft", "needs": "human", "params": [{"choices": null, "help": "", "kind": "positional", "name": "plan_id", "required": true}, {"choices": null, "flag": "--reason", "help": "", "kind": "option", "name": "reason", "required": true, "takes_value": true}], "transition": "reject"}
+    ]
+  },
+  {
+    "case": "a human step, no command takes it",
+    "steps": [
+      {"actor": "human", "allowed": false, "argv": ["approve"], "command": "approve", "effect": "proposed -> approved", "needs": "human", "params": [], "transition": "approve"},
+      {"actor": "human", "allowed": false, "argv": ["reject"], "command": "reject", "effect": "proposed -> draft", "needs": "human", "params": [], "transition": "reject"}
+    ]
+  },
+  {
+    "case": "a step the actor may take",
+    "steps": [
+      {"actor": "any", "allowed": true, "argv": ["propose", "P-2"], "command": "propose P-2", "effect": "draft -> proposed", "params": [{"choices": null, "help": "", "kind": "positional", "name": "plan_id", "required": true}], "transition": "propose"}
+    ]
+  },
+  {
+    "case": "a step that creates a subject",
+    "steps": [
+      {"actor": "any", "allowed": true, "argv": ["new", {"slot": "title"}], "command": "new", "effect": "none -> draft", "params": [{"choices": null, "help": "", "kind": "positional", "name": "title", "required": true}], "transition": "new"}
+    ]
+  },
+  {
+    "case": "human steps of the viewpoint machine",
+    "steps": [
+      {"actor": "human", "allowed": false, "argv": ["adopt", "V-1", "--reason", {"slot": "reason"}], "command": "adopt V-1", "effect": "revising -> active", "hand_off": "cd /sample && AGENTAPP_ACTOR=human:<name> python3 -I /sample/manage.py adopt V-1 --reason <reason>", "needs": "human", "params": [{"choices": null, "help": "", "kind": "positional", "name": "viewpoint_id", "required": true}, {"choices": null, "flag": "--reason", "help": "", "kind": "option", "name": "reason", "required": true, "takes_value": true}], "transition": "adopt"},
+      {"actor": "human", "allowed": false, "argv": ["decline", "V-1", "--reason", {"slot": "reason"}], "command": "decline V-1", "effect": "revising -> active", "hand_off": "cd /sample && AGENTAPP_ACTOR=human:<name> python3 -I /sample/manage.py decline V-1 --reason <reason>", "needs": "human", "params": [{"choices": null, "help": "", "kind": "positional", "name": "viewpoint_id", "required": true}, {"choices": null, "flag": "--reason", "help": "", "kind": "option", "name": "reason", "required": true, "takes_value": true}], "transition": "decline"},
+      {"actor": "human", "allowed": false, "argv": ["retire", "V-1", "--reason", {"slot": "reason"}], "command": "retire V-1", "effect": "revising -> retired", "hand_off": "cd /sample && AGENTAPP_ACTOR=human:<name> python3 -I /sample/manage.py retire V-1 --reason <reason>", "needs": "human", "params": [{"choices": null, "help": "", "kind": "positional", "name": "viewpoint_id", "required": true}, {"choices": null, "flag": "--reason", "help": "", "kind": "option", "name": "reason", "required": true, "takes_value": true}], "transition": "retire"}
+    ]
+  },
+  {
+    "case": "a step for another kind of actor",
+    "steps": [
+      {"actor": "ai", "allowed": false, "argv": ["auto"], "command": "auto", "effect": "a -> b", "params": [], "transition": "auto"},
+      {"actor": "any", "allowed": true, "argv": ["both"], "command": "both", "effect": "a -> b", "params": [], "transition": "both"}
+    ]
+  }
+]

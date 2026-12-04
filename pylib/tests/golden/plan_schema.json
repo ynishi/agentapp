@@ -1,0 +1,128 @@
+{
+  "actor": "ai:bot",
+  "argv": [
+    "schema"
+  ],
+  "envelope": {
+    "actor": "ai:bot",
+    "command": "schema",
+    "data": {
+      "builtins": {
+        "audit": {
+          "arguments": [{"flags": [], "help": "What to read.", "name": "action", "required": true}, {"flags": [], "help": "The subject, for why.", "name": "target", "required": false}, {"flags": ["--subject"], "help": "log: only this subject's transitions.", "name": "subject", "required": false}, {"flags": ["--tail"], "help": "log: only the last N records.", "name": "tail", "required": false}],
+          "help": "Read the ledger: log, why <subject>, verify.",
+          "subject_argument": null,
+          "transition": null
+        },
+        "emit": {
+          "arguments": [{"flags": [], "help": "What to emit.", "name": "target", "required": true}],
+          "help": "Write what the app offers for an agent: a skill, an AGENTS.md section or a hook.",
+          "subject_argument": null,
+          "transition": null
+        },
+        "guide": {
+          "arguments": [],
+          "help": "Show the states and transitions, their commands and who may take them.",
+          "subject_argument": null,
+          "transition": null
+        },
+        "init": {
+          "arguments": [],
+          "help": "Create the state directory of this app in the project root (safe to repeat).",
+          "subject_argument": null,
+          "transition": null
+        },
+        "schema": {
+          "arguments": [],
+          "help": "Show the JSON Schema of the envelope and the arguments of each command.",
+          "subject_argument": null,
+          "transition": null
+        },
+        "status": {
+          "arguments": [{"flags": [], "help": "Show only this subject.", "name": "subject", "required": false}],
+          "help": "Show each subject's current state and the commands allowed now.",
+          "subject_argument": null,
+          "transition": null
+        }
+      },
+      "commands": {
+        "approve": {
+          "arguments": [{"flags": [], "help": "", "name": "plan_id", "required": true}, {"flags": ["--reason"], "help": "", "name": "reason", "required": true}],
+          "help": "Approve a proposed plan (a human decides).",
+          "subject_argument": "plan_id",
+          "transition": "approve"
+        },
+        "done": {
+          "arguments": [{"flags": [], "help": "", "name": "plan_id", "required": true}],
+          "help": "Finish a plan that is being worked on.",
+          "subject_argument": "plan_id",
+          "transition": "done"
+        },
+        "hello": {
+          "arguments": [{"flags": [], "help": "", "name": "who", "required": false}],
+          "help": "Say hello.",
+          "subject_argument": null,
+          "transition": null
+        },
+        "new": {
+          "arguments": [{"flags": [], "help": "", "name": "title", "required": true}],
+          "help": "Create a plan in draft.",
+          "subject_argument": null,
+          "transition": "new"
+        },
+        "propose": {
+          "arguments": [{"flags": [], "help": "", "name": "plan_id", "required": true}],
+          "help": "Put a draft plan up for approval.",
+          "subject_argument": "plan_id",
+          "transition": "propose"
+        },
+        "reject": {
+          "arguments": [{"flags": [], "help": "", "name": "plan_id", "required": true}, {"flags": ["--reason"], "help": "", "name": "reason", "required": true}],
+          "help": "Send a proposed plan back to draft (a human decides).",
+          "subject_argument": "plan_id",
+          "transition": "reject"
+        },
+        "start": {
+          "arguments": [{"flags": [], "help": "", "name": "plan_id", "required": true}],
+          "help": "Start work on an approved plan.",
+          "subject_argument": "plan_id",
+          "transition": "start"
+        }
+      },
+      "envelope": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "actor": {"type": "string"},
+          "command": {"type": "string"},
+          "data": {"type": "object"},
+          "error": {"properties": {"dont": {"items": {"type": "string"}, "type": "array"}, "fix": {"type": "string"}, "what": {"type": "string"}, "why": {"type": "string"}}, "required": ["dont", "fix", "what", "why"], "type": ["object", "null"]},
+          "next": {"items": {"properties": {"actor": {"type": "string"}, "allowed": {"type": "boolean"}, "argv": {"items": {"properties": {"slot": {"type": "string"}}, "required": ["slot"], "type": ["object", "string"]}, "type": "array"}, "command": {"type": "string"}, "effect": {"type": "string"}, "hand_off": {"type": "string"}, "needs": {"type": "string"}, "params": {"items": {"properties": {"choices": {"items": {"type": "string"}, "type": ["array", "null"]}, "flag": {"type": "string"}, "help": {"type": "string"}, "kind": {"type": "string"}, "name": {"type": "string"}, "required": {"type": "boolean"}, "takes_value": {"type": "boolean"}}, "required": ["choices", "help", "kind", "name", "required"], "type": "object"}, "type": "array"}, "transition": {"type": "string"}}, "required": ["actor", "allowed", "argv", "command", "effect", "params", "transition"], "type": "object"}, "type": "array"},
+          "record": {"type": ["integer", "null"]},
+          "state": {"properties": {"from": {"type": ["string", "null"]}, "subject": {"type": "string"}, "to": {"type": "string"}}, "required": ["from", "subject", "to"], "type": ["object", "null"]},
+          "status": {"enum": ["ok", "refused", "failed", "unusable"], "type": "string"},
+          "text": {"type": "string"}
+        },
+        "required": [
+          "actor",
+          "command",
+          "data",
+          "error",
+          "next",
+          "record",
+          "state",
+          "status",
+          "text"
+        ],
+        "title": "agentapp envelope",
+        "type": "object"
+      }
+    },
+    "error": null,
+    "next": [],
+    "record": 1,
+    "state": null,
+    "status": "ok",
+    "text": "envelope schema; 7 app commands, 6 built-in"
+  },
+  "exit_code": 0
+}
