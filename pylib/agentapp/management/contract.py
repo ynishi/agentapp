@@ -13,6 +13,13 @@ A word is one of three things, because each is handled differently by a caller:
 - ``SubjectWord``: the id of the subject the step acts on, which is already known.
 
 ``hand_off`` writes the same words as one line for a person to paste.
+
+``AppContract`` is the one typed description of what an app offers: its states,
+its transitions (each with the command that takes it and ``Who`` may), its
+other commands and the rule for naming the actor. ``app_contract`` is the only
+builder; ``guide`` and the emitters (skill, agents, hook) read it and never
+look at the machine and the commands again. ``hand_off_for`` is the one place
+that decides whether a line can be handed to a person.
 """
 
 from __future__ import annotations
@@ -20,9 +27,10 @@ from __future__ import annotations
 import shlex
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping
+from typing import Iterable, Mapping
 
-from agentapp.domain.actor import ActorKind, actor_text
+from agentapp.domain.actor import ActorKind, actor_text, human_only
+from agentapp.domain.machine import Machine, work_order
 from agentapp.infra.actor_env import ENV_VAR
 from agentapp.management.registry import ArgumentSpec, CommandSpec, commands_for
 
@@ -145,7 +153,12 @@ def command_line(
     found = commands_for(transition, specs)
     if not found:
         return CommandLine(transition, None, (), ())
-    spec = found[0]
+    return _line_of(found[0], subject)
+
+
+def _line_of(spec: CommandSpec, subject: str | None) -> CommandLine:
+    """The command line of one command: used for the command a transition names,
+    and for a command that takes no transition."""
     # A command with no subject argument has nowhere to put a subject id.
     subject = subject if spec.subject_arg is not None else None
     given = [a for a in spec.arguments if _given(a, spec, subject)]
@@ -180,3 +193,139 @@ def hand_off(line: CommandLine, launch: Launch) -> str:
         *line.words,
     ]
     return f"cd {_text(Literal(str(launch.root)))} && {actor} " + " ".join(_text(w) for w in run)
+
+
+# Who may take a transition, and whether a person can be handed a line for it.
+
+@dataclass(frozen=True)
+class PersonLine:
+    """The line a person can run to take the transition."""
+
+    text: str
+
+
+@dataclass(frozen=True)
+class NoLaunch:
+    """No line: the app was not started from its own entry script, so where to run is unknown."""
+
+
+@dataclass(frozen=True)
+class NoCommand:
+    """No line: no command takes the transition."""
+
+
+HandOff = PersonLine | NoLaunch | NoCommand
+
+
+@dataclass(frozen=True)
+class HumanOnly:
+    """Only a person may take it; ``hand_off`` says whether a line can be given."""
+
+    hand_off: HandOff
+
+
+@dataclass(frozen=True)
+class Open:
+    """Not human only: these kinds of actor may take it."""
+
+    actors: frozenset[ActorKind]
+
+
+Who = HumanOnly | Open
+
+
+def hand_off_for(
+    actors: Iterable[ActorKind],
+    line: CommandLine,
+    specs: Mapping[str, CommandSpec],
+    launch: Launch | None,
+    transition: str,
+) -> Who:
+    """Who may take ``transition``, and for a person's step whether a line can be handed over.
+
+    This is the one place that decides it: the step in an envelope and the
+    contract of an app read the same answer. ``line`` is the command line of
+    the command that takes the transition.
+    """
+    kinds = frozenset(actors)
+    if not human_only(kinds):
+        return Open(kinds)
+    if not commands_for(transition, specs):
+        return HumanOnly(NoCommand())
+    if launch is None:
+        return HumanOnly(NoLaunch())
+    return HumanOnly(PersonLine(hand_off(line, launch)))
+
+
+# What an app offers.
+
+@dataclass(frozen=True)
+class TransitionEntry:
+    """A transition: its states, the command that takes it (``line``), all the commands
+    tied to it (``taken_by``, in the order of their names) and who may."""
+
+    name: str
+    from_states: tuple[str, ...]  # empty: the transition creates a subject
+    to_state: str
+    line: CommandLine
+    taken_by: tuple[str, ...]
+    who: Who
+
+
+@dataclass(frozen=True)
+class OtherCommand:
+    """A command of the app that takes no transition, such as one that only reads."""
+
+    name: str
+    help: str
+    line: CommandLine
+
+
+@dataclass(frozen=True)
+class ActorRule:
+    """How a caller names itself: the variable, and the two forms of its value."""
+
+    env_var: str
+    ai_form: str
+    human_form: str
+
+
+@dataclass(frozen=True)
+class AppContract:
+    package: str
+    summary: str
+    states: tuple[str, ...]
+    transitions: tuple[TransitionEntry, ...]
+    others: tuple[OtherCommand, ...]
+    actor: ActorRule
+    launch: Launch | None
+
+
+def app_contract(
+    package: str,
+    summary: str,
+    machine: Machine,
+    specs: Mapping[str, CommandSpec],
+    launch: Launch | None,
+) -> AppContract:
+    """What the app offers, in work order. The only builder of an ``AppContract``."""
+    states, ordered = work_order(machine)
+    entries = []
+    for transition in ordered:
+        line = command_line(transition.name, None, specs)
+        entries.append(TransitionEntry(
+            transition.name,
+            transition.from_states,
+            transition.to_state,
+            line,
+            tuple(s.name for s in commands_for(transition.name, specs)),
+            hand_off_for(transition.actors, line, specs, launch, transition.name),
+        ))
+    others = tuple(
+        OtherCommand(specs[n].name, specs[n].help, _line_of(specs[n], None))
+        for n in sorted(specs) if specs[n].transition is None
+    )
+    actor = ActorRule(
+        ENV_VAR, actor_text(ActorKind.AI, "<agent name>"), actor_text(ActorKind.HUMAN, "<name>")
+    )
+    return AppContract(package, summary, states, tuple(entries), others, actor, launch)

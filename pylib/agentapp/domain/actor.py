@@ -4,11 +4,22 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+from typing import Iterable
 
 
 class ActorKind(Enum):
     AI = "ai"
     HUMAN = "human"
+
+
+def human_only(actors: Iterable[ActorKind]) -> bool:
+    """Only a person may act: the kinds are exactly ``{HUMAN}``.
+
+    This is the one place that decides it, whoever is asking: the actor that
+    runs now does not matter, so an AI's step that needs a person and a
+    person's own step are both human only.
+    """
+    return frozenset(actors) == frozenset({ActorKind.HUMAN})
 
 
 def actor_text(kind: ActorKind, name: str) -> str:

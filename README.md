@@ -62,6 +62,22 @@ AGENTAPP_ACTOR=human:alice $vp adopt V-1 --reason "fine"
 $vp status
 ```
 
+## guide and emit
+
+Two built-in commands describe an app from one source, its contract (the states, the transitions, the command that takes each one, who may take it, the commands that only read, and how to name the actor).
+
+`guide` prints it: the data is the whole contract, and the text is one line per transition, with the line to hand a person under each transition only a person may take.
+
+`emit <skill|agents|hook>` writes it for an agent. It writes no file: the content is in the envelope's `data` (`filename`, `content`, `notes`), and `text` says where to put it.
+
+```sh
+$vp emit skill | jq -r .data.content     # a Claude Code skill (SKILL.md)
+$vp emit agents | jq -r .data.content    # a section to paste into AGENTS.md
+$vp emit hook | jq -r .data.content      # a PreToolUse hook (agentapp_hook.py)
+```
+
+The skill and the section tell the agent to name itself `ai:<agent name>`, list the transitions, and hand the person the line for each step only a person may take. The hook is a standalone script for Claude Code (`settings.json`, `hooks.PreToolUse`, matcher `Bash`; `emit` does not write `settings.json`). It denies a Bash command that claims to be a person or runs one of those commands through the entry script. It is not a trust boundary; its limits are in [CONTRIBUTING.md](CONTRIBUTING.md#known-limitations-of-the-prototype).
+
 ## Layout
 
 ```text

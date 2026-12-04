@@ -4,7 +4,7 @@ The entry holds no decisions. It resolves a command and its arguments, hands a
 ``Call`` to ``agentapp.app.run.run`` (the one execution path), and prints or
 returns what comes back.
 
-The built-in commands (``init``, ``status``, ``guide``, ``schema``, ``audit``)
+The built-in commands (``init``, ``status``, ``guide``, ``emit``, ``schema``, ``audit``)
 live in ``management/commands/``. Each is a ``Command(BaseCommand)`` whose
 ``plan`` gives the executor and the opt-ins of a ``Call`` (see ``builtin.py``);
 ``_prepare_builtin`` turns it into a ``Call`` that goes through ``run`` like any
@@ -90,6 +90,7 @@ class App:
     package: str
     directory: Path
     machine: Machine
+    summary: str = ""  # the first line of the package's docstring; the package name if none
 
     @property
     def commands_dir(self) -> Path:
@@ -121,9 +122,17 @@ def load_app(app: str | ModuleType | App, machine: Machine | None = None) -> App
         with quiet():
             module = importlib.import_module(package)
             directory = Path(next(iter(module.__path__)))
-            return App(package, directory, machine or _load_machine(package))
+            return App(
+                package, directory, machine or _load_machine(package), _summary(module, package)
+            )
     except Exception as exc:  # noqa: BLE001 - any error in the app's own code
         raise AppError(f"{type(exc).__name__}: {exc}") from exc
+
+
+def _summary(module: ModuleType, package: str) -> str:
+    """The first line of the package's docstring, or the package name when it has none."""
+    lines = (module.__doc__ or "").strip().splitlines()
+    return lines[0].strip() if lines else package
 
 
 def _load_machine(package: str) -> Machine:
@@ -306,7 +315,7 @@ def _prepare_builtin(
     hasher = binding.runtime.hasher
     context = BuiltinContext(
         binding.app.machine, discovery.specs, binding.launch,
-        hasher.app_version, binding.app.package,
+        hasher.app_version, binding.app.package, binding.app.summary or binding.app.package,
     )
     try:
         plan = command.plan(context, parsed)

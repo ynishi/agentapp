@@ -96,6 +96,19 @@ mistakes them for guarantees, and they are out of scope for security reports.
   is an ai or a human. There is no authentication, so a caller that claims to be
   human can take a step reserved for a human. Stopping that is the job of
   whatever hosts the agent, not of this prototype.
+- **The emitted hook is not a trust boundary.** The hook that `emit hook` writes
+  works only inside Claude Code, and it reads the text of a Bash command, so a
+  caller that means to get around it can. It does not see `bash -c "..."` or
+  `eval "..."`, a `$(...)` that builds the actor value (it denies any value
+  with `$` or a backtick instead of reading it), a variable that points at the
+  entry script, the entry script called through a symlink of another name (it
+  matches the file name of the resolved entry),
+  another script that is written and then run, `env -S '...'`, or assignments
+  after `nohup`, `sudo`, `timeout`, `nice` or `xargs`; a human-only command run
+  behind those is still caught by the check on the entry script. It also blocks
+  too much in one case: a heredoc line that starts with the actor assignment, or
+  with the entry script and a human-only command, is read as a command and
+  denied.
 - **The app hashes its own version.** The ledger records a hash of the app's
   source so that a change of version is visible, but the app computes that hash
   itself; a rewritten app could report a false one.

@@ -1,0 +1,226 @@
+"""The contract of an app: ``hand_off_for``, ``app_contract`` and ``contract_data``."""
+
+import json
+import unittest
+from pathlib import Path
+
+from agentapp.domain.actor import ActorKind
+from agentapp.domain.machine import Machine, Transition
+from agentapp.infra.actor_env import ENV_VAR
+from agentapp.management.contract import (
+    ActorRule,
+    CommandLine,
+    HumanOnly,
+    Launch,
+    Literal,
+    NoCommand,
+    NoLaunch,
+    Open,
+    OptionParam,
+    PersonLine,
+    Slot,
+    app_contract,
+    command_line,
+    hand_off,
+    hand_off_for,
+)
+from agentapp.management.envelope import contract_data
+from agentapp.management.registry import ArgumentSpec, CommandSpec
+from tests.management.viewpoint_app import (
+    HUMAN_ONLY_TRANSITIONS,
+    LAUNCH,
+    OPEN_TRANSITIONS,
+    READ_COMMANDS,
+    SUMMARY,
+    contract,
+    specs,
+)
+
+BOTH = frozenset({ActorKind.AI, ActorKind.HUMAN})
+HUMAN = frozenset({ActorKind.HUMAN})
+
+GO = CommandSpec(
+    "go", "go on", (
+        ArgumentSpec("item", (), True, "the item", True, None),
+        ArgumentSpec("why", ("--why",), True, "why", True, None),
+        ArgumentSpec("loud", ("--loud",), False, "say it", False, None),
+    ), True, "go", "item",
+)
+
+
+class HandOffForTest(unittest.TestCase):
+    def line(self) -> CommandLine:
+        return command_line("go", None, {"go": GO})
+
+    def test_an_actor_set_with_an_ai_is_open_and_keeps_its_actors(self) -> None:
+        for kinds in (BOTH, {ActorKind.AI}):
+            with self.subTest(kinds=sorted(k.value for k in kinds)):
+                who = hand_off_for(kinds, self.line(), {"go": GO}, LAUNCH, "go")
+                self.assertEqual(who, Open(frozenset(kinds)))
+
+    def test_a_human_only_transition_gets_the_line_to_hand_over(self) -> None:
+        who = hand_off_for(HUMAN, self.line(), {"go": GO}, LAUNCH, "go")
+        self.assertEqual(who, HumanOnly(PersonLine(hand_off(self.line(), LAUNCH))))
+
+    def test_without_a_launch_there_is_no_line(self) -> None:
+        self.assertEqual(
+            hand_off_for(HUMAN, self.line(), {"go": GO}, None, "go"), HumanOnly(NoLaunch())
+        )
+
+    def test_a_transition_no_command_takes_has_no_line_launch_or_not(self) -> None:
+        line = command_line("ghost", None, {"go": GO})
+        for launch in (LAUNCH, None):
+            self.assertEqual(
+                hand_off_for(HUMAN, line, {"go": GO}, launch, "ghost"), HumanOnly(NoCommand())
+            )
+
+    def test_the_actors_are_read_once(self) -> None:
+        """A generator holds its kinds only for one pass; the answer must not depend on a second."""
+        who = hand_off_for(iter([ActorKind.HUMAN]), self.line(), {"go": GO}, LAUNCH, "go")
+        self.assertIsInstance(who, HumanOnly)
+        who = hand_off_for(iter([ActorKind.AI, ActorKind.HUMAN]), self.line(), {"go": GO}, LAUNCH, "go")
+        self.assertEqual(who, Open(BOTH))
+
+
+class ViewpointContractTest(unittest.TestCase):
+    def test_states_and_transitions_are_in_work_order(self) -> None:
+        c = contract()
+        self.assertEqual(c.states, ("proposed", "active", "rejected", "revising", "retired"))
+        self.assertEqual(
+            [t.name for t in c.transitions],
+            ["propose", "adopt", "reject", "revise", "retire", "decline"],
+        )
+        self.assertEqual((c.package, c.summary), ("viewpoint", SUMMARY))
+
+    def test_a_transition_has_its_states_its_line_and_its_commands(self) -> None:
+        by_name = {t.name: t for t in contract().transitions}
+        adopt = by_name["adopt"]
+        self.assertEqual((adopt.from_states, adopt.to_state), (("proposed", "revising"), "active"))
+        self.assertEqual(adopt.taken_by, ("adopt",))
+        self.assertEqual(adopt.line, command_line("adopt", None, specs()))
+        self.assertIsNone(adopt.line.subject)
+        self.assertEqual(by_name["propose"].from_states, ())
+
+    def test_human_only_transitions_hand_a_line_over_when_launched(self) -> None:
+        by_name = {t.name: t for t in contract().transitions}
+        for name in HUMAN_ONLY_TRANSITIONS:
+            with self.subTest(transition=name):
+                self.assertEqual(
+                    by_name[name].who,
+                    HumanOnly(PersonLine(hand_off(by_name[name].line, LAUNCH))),
+                )
+        self.assertEqual(
+            by_name["adopt"].who.hand_off.text,  # type: ignore[union-attr]
+            f"cd /work/vp && {ENV_VAR}=human:<name> python3 -I /work/vp/manage.py "
+            "adopt <viewpoint_id> --reason <reason>",
+        )
+
+    def test_without_a_launch_a_human_only_transition_has_no_line(self) -> None:
+        for t in contract(None).transitions:
+            if t.name in HUMAN_ONLY_TRANSITIONS:
+                self.assertEqual(t.who, HumanOnly(NoLaunch()), t.name)
+        self.assertIsNone(contract(None).launch)
+
+    def test_transitions_an_ai_may_take_are_open_to_the_actors_of_the_machine(self) -> None:
+        from viewpoint.machine import MACHINE
+
+        by_name = {t.name: t for t in contract().transitions}
+        for name in OPEN_TRANSITIONS:
+            with self.subTest(transition=name):
+                transition = MACHINE.find(name)
+                assert transition is not None
+                self.assertEqual(by_name[name].who, Open(transition.actors))
+                self.assertEqual(by_name[name].who, Open(BOTH))
+
+    def test_the_read_commands_are_the_other_commands_in_name_order(self) -> None:
+        others = contract().others
+        self.assertEqual([o.name for o in others], sorted(READ_COMMANDS))
+        by_name = {o.name: o for o in others}
+        self.assertEqual(by_name["list"].help, specs()["list"].help)
+        self.assertEqual(by_name["list"].line.words, ())
+        self.assertEqual(
+            [(p.name, p.required) for p in by_name["list"].line.params], [("state", False)]
+        )
+        self.assertEqual(by_name["show"].line.words[0], Slot("viewpoint_id"))
+
+    def test_the_actor_forms_come_from_actor_text(self) -> None:
+        self.assertEqual(
+            contract().actor, ActorRule(ENV_VAR, "ai:<agent name>", "human:<name>")
+        )
+
+    def test_a_command_with_no_transition_is_an_other_whatever_it_takes(self) -> None:
+        peek = CommandSpec(
+            "peek", "look", (ArgumentSpec("how", ("--how",), True, "how", True, None),),
+            False, None, None,
+        )
+        machine = Machine(("a",), (Transition("go", (), "a", HUMAN),))
+        c = app_contract("tiny", "tiny app", machine, {"go": GO, "peek": peek}, None)
+        (other,) = c.others
+        self.assertEqual(other.name, "peek")
+        self.assertEqual(other.line.words, (Literal("--how"), Slot("how")))
+        self.assertIsInstance(other.line.params[0], OptionParam)
+        (entry,) = c.transitions
+        self.assertEqual((entry.taken_by, entry.who), (("go",), HumanOnly(NoLaunch())))
+
+    def test_a_transition_no_command_takes_is_listed_with_no_command(self) -> None:
+        machine = Machine(("a",), (Transition("ghost", (), "a", HUMAN),))
+        (entry,) = app_contract("tiny", "tiny", machine, {}, LAUNCH).transitions
+        self.assertEqual((entry.taken_by, entry.who), ((), HumanOnly(NoCommand())))
+        self.assertEqual(entry.line, CommandLine("ghost", None, (), ()))
+
+    def test_commands_of_one_transition_are_all_listed_the_first_by_name_gives_the_line(self) -> None:
+        other = CommandSpec("also", "again", GO.arguments, True, "go", "item")
+        machine = Machine(("a",), (Transition("go", (), "a", HUMAN),))
+        (entry,) = app_contract("tiny", "tiny", machine, {"go": GO, "also": other}, LAUNCH).transitions
+        self.assertEqual(entry.taken_by, ("also", "go"))
+        self.assertEqual(entry.line.name, "also")
+
+
+class ContractDataTest(unittest.TestCase):
+    def test_the_data_is_plain_json(self) -> None:
+        data = contract_data(contract())
+        self.assertEqual(json.loads(json.dumps(data)), data)
+        self.assertEqual(
+            set(data),
+            {"package", "summary", "states", "transitions", "others", "actor", "launch"},
+        )
+
+    def test_a_transition_has_its_words_params_commands_and_who(self) -> None:
+        rows = {r["transition"]: r for r in contract_data(contract())["transitions"]}
+        adopt = rows["adopt"]
+        self.assertEqual(adopt["from"], ["proposed", "revising"])
+        self.assertEqual(adopt["to"], "active")
+        self.assertEqual(adopt["argv"], ["adopt", {"slot": "viewpoint_id"}, "--reason", {"slot": "reason"}])
+        self.assertEqual(adopt["taken_by"], ["adopt"])
+        self.assertEqual([p["name"] for p in adopt["params"]], ["viewpoint_id", "reason"])
+        self.assertEqual(adopt["who"]["kind"], "human_only")
+        self.assertEqual(adopt["who"]["hand_off"]["kind"], "person_line")
+        self.assertIn("adopt <viewpoint_id>", adopt["who"]["hand_off"]["text"])
+        self.assertEqual(rows["propose"]["who"], {"kind": "open", "actors": ["ai", "human"]})
+
+    def test_who_says_no_launch_and_no_command(self) -> None:
+        rows = {r["transition"]: r for r in contract_data(contract(None))["transitions"]}
+        self.assertEqual(
+            rows["adopt"]["who"], {"kind": "human_only", "hand_off": {"kind": "no_launch"}}
+        )
+        machine = Machine(("a",), (Transition("ghost", (), "a", HUMAN),))
+        (row,) = contract_data(app_contract("t", "t", machine, {}, LAUNCH))["transitions"]
+        self.assertEqual(row["who"], {"kind": "human_only", "hand_off": {"kind": "no_command"}})
+
+    def test_others_actor_and_launch(self) -> None:
+        data = contract_data(contract())
+        self.assertEqual([o["name"] for o in data["others"]], sorted(READ_COMMANDS))
+        self.assertEqual(
+            data["actor"],
+            {"env_var": ENV_VAR, "ai_form": "ai:<agent name>", "human_form": "human:<name>"},
+        )
+        self.assertEqual(data["launch"], {"entry": "/work/vp/manage.py", "root": "/work/vp"})
+        self.assertIsNone(contract_data(contract(None))["launch"])
+        self.assertEqual(
+            contract_data(contract(Launch(Path("/a/m.py"), Path("/a"))))["launch"],
+            {"entry": "/a/m.py", "root": "/a"},
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

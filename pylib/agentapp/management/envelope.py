@@ -12,22 +12,30 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 from agentapp.domain.outcome import ErrorInfo, NextStep, Outcome, StateChange, Status
 from agentapp.management.contract import (
+    AppContract,
+    CommandLine,
+    HandOff,
+    HumanOnly,
     Launch,
     Literal,
+    NoCommand,
+    NoLaunch,
     OptionParam,
     Param,
+    PersonLine,
     Positional,
     Slot,
     SubjectWord,
+    Who,
     Word,
     command_line,
-    hand_off,
+    hand_off_for,
 )
-from agentapp.management.registry import CommandSpec, commands_for
+from agentapp.management.registry import CommandSpec
 
 
 @dataclass(frozen=True)
@@ -35,8 +43,9 @@ class StepView:
     """A next step as it leaves the process.
 
     ``argv`` is the command name and the words it needs; ``params`` are all the
-    arguments it accepts. ``hand_off`` is set only for a step that needs a human
-    and only when the app knows where it was started.
+    arguments it accepts. ``who`` says who may take the step and, for a person's
+    step, whether a line can be handed over; it goes on the wire as ``hand_off``
+    only for a step that needs a human now (``step_wire``).
     """
 
     command: str
@@ -47,7 +56,7 @@ class StepView:
     argv: tuple[Word, ...]
     params: tuple[Param, ...]
     needs_human: bool
-    hand_off: str | None
+    who: Who
 
 
 @dataclass(frozen=True)
@@ -73,11 +82,7 @@ def step_view(
 ) -> StepView:
     """The step with its command: what to run, what to fill in, and for a human, the line."""
     line = command_line(step.transition, step.subject, specs)
-    # No command takes the transition: there is no line a person could run.
-    runnable = bool(commands_for(step.transition, specs))
-    handed = (
-        hand_off(line, launch) if step.needs_human and launch is not None and runnable else None
-    )
+    who = hand_off_for(step.actors, line, specs, launch, step.transition)
     return StepView(
         command=line.command,
         transition=step.transition,
@@ -87,7 +92,7 @@ def step_view(
         argv=(Literal(line.name), *line.words),
         params=line.params,
         needs_human=step.needs_human,
-        hand_off=handed,
+        who=who,
     )
 
 
@@ -145,9 +150,88 @@ def step_wire(view: StepView) -> dict[str, Any]:
     }
     if view.needs_human:
         out["needs"] = "human"
-    if view.hand_off is not None:
-        out["hand_off"] = view.hand_off
+        # A step the running actor may take itself has no line to hand over.
+        if isinstance(view.who, HumanOnly) and isinstance(view.who.hand_off, PersonLine):
+            out["hand_off"] = view.who.hand_off.text
     return out
+
+
+def _hand_off_wire(handed: HandOff) -> dict[str, Any]:
+    if isinstance(handed, PersonLine):
+        return {"kind": "person_line", "text": handed.text}
+    if isinstance(handed, NoLaunch):
+        return {"kind": "no_launch"}
+    assert isinstance(handed, NoCommand)
+    return {"kind": "no_command"}
+
+
+def _who_wire(who: Who) -> dict[str, Any]:
+    if not isinstance(who, HumanOnly):
+        return {"kind": "open", "actors": sorted(kind.value for kind in who.actors)}
+    return {"kind": "human_only", "hand_off": _hand_off_wire(who.hand_off)}
+
+
+def hook_rules_data(
+    env_var: str,
+    entry: str | None,
+    human_prefix: str,
+    claiming: str,
+    commands: Iterable[tuple[str, str]],
+) -> dict[str, Any]:
+    """The rules of the emitted hook as JSON, in the form the hook script reads them.
+
+    ``entry`` is the entry script's file name, ``None`` when it is not known;
+    ``human_prefix`` is how a person's actor value starts and ``claiming`` the
+    reason to print when a caller claims to be one; ``commands`` are the
+    commands only a person may run, each with the reason to print for it.
+    """
+    return {
+        "env_var": env_var,
+        "entry": entry,
+        "human_prefix": human_prefix,
+        "claiming": claiming,
+        "commands": [{"command": name, "reason": reason} for name, reason in commands],
+    }
+
+
+def _line_wire(line: CommandLine) -> dict[str, Any]:
+    """The words and the params of a command line, as a step has them."""
+    return {
+        "argv": [_word_wire(Literal(line.name)), *(_word_wire(w) for w in line.words)],
+        "params": [_param_wire(p) for p in line.params],
+    }
+
+
+def contract_data(contract: AppContract) -> dict[str, Any]:
+    """An app's contract as JSON: what ``guide`` prints as its data."""
+    return {
+        "package": contract.package,
+        "summary": contract.summary,
+        "states": list(contract.states),
+        "transitions": [
+            {
+                "transition": t.name,
+                "from": list(t.from_states),
+                "to": t.to_state,
+                **_line_wire(t.line),
+                "taken_by": list(t.taken_by),
+                "who": _who_wire(t.who),
+            }
+            for t in contract.transitions
+        ],
+        "others": [
+            {"name": o.name, "help": o.help, **_line_wire(o.line)} for o in contract.others
+        ],
+        "actor": {
+            "env_var": contract.actor.env_var,
+            "ai_form": contract.actor.ai_form,
+            "human_form": contract.actor.human_form,
+        },
+        "launch": (
+            None if contract.launch is None
+            else {"entry": str(contract.launch.entry), "root": str(contract.launch.root)}
+        ),
+    }
 
 
 def to_wire(env: Envelope) -> dict[str, Any]:

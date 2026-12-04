@@ -1,12 +1,16 @@
 """V-7: the built-in commands (init, status, guide, schema, audit) and their envelopes."""
 
 import dataclasses
+import importlib
+import json
+import sys
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from agentapp.domain.outcome import Status
 from agentapp.infra.runtime import default_runtime, ledger_path
+from agentapp.management import run_command, use_app
 from agentapp.testing import MemoryLedger, make_test_runtime
 from tests.builtin import jsonschema_subset
 from tests.runapps import AI, HUMAN, Result, RunAppCase
@@ -39,7 +43,7 @@ class EnvelopeSchemaTest(BuiltinCase):
         schema = self.schema()
         runs = [
             ("init",), ("status",), ("status", "P-1"), ("status", "nobody"), ("guide",),
-            ("schema",), ("audit", "log"), ("audit", "log", "--subject", "P-1", "--tail", "1"),
+            ("emit", "skill"), ("emit", "agents"), ("emit", "hook"), ("schema",), ("audit", "log"), ("audit", "log", "--subject", "P-1", "--tail", "1"),
             ("audit", "why", "P-1"), ("audit", "why", "nobody"), ("audit", "verify"),
             ("audit", "why"), ("audit", "bogus"), ("status", "--help-me"),
         ]
@@ -137,7 +141,9 @@ class EnvelopeSchemaTest(BuiltinCase):
         echo = {a["name"]: a for a in data["commands"]["echo"]["arguments"]}
         self.assertEqual(echo["loud"]["flags"], ["--loud"])
         self.assertTrue(echo["word"]["required"])
-        self.assertEqual(set(data["builtins"]), {"init", "status", "guide", "schema", "audit"})
+        self.assertEqual(
+            set(data["builtins"]), {"init", "status", "guide", "emit", "schema", "audit"}
+        )
         self.assertIn("action", [a["name"] for a in data["builtins"]["audit"]["arguments"]])
 
 
@@ -204,13 +210,101 @@ class StatusGuideTest(BuiltinCase):
         self.assertEqual(data["states"], ["draft", "proposed", "approved"])
         rows = {r["transition"]: r for r in data["transitions"]}
         self.assertEqual([r["transition"] for r in data["transitions"]], ["new", "propose", "approve"])
-        self.assertEqual((rows["approve"]["needs_human"], rows["approve"]["actors"]), (True, ["human"]))
-        self.assertEqual(rows["propose"]["actors"], ["ai", "human"])
-        self.assertEqual(rows["propose"]["commands"], ["propose"])
+        self.assertEqual(
+            rows["approve"]["who"], {"kind": "human_only", "hand_off": {"kind": "no_launch"}}
+        )
+        self.assertEqual(rows["propose"]["who"], {"kind": "open", "actors": ["ai", "human"]})
+        self.assertEqual(rows["propose"]["taken_by"], ["propose"])
+        self.assertEqual(rows["approve"]["argv"], ["approve", {"slot": "plan_id"}])
         self.assertEqual(rows["new"]["from"], [])
+        self.assertIsNone(data["launch"])
+        self.assertEqual(data["actor"]["env_var"], "AGENTAPP_ACTOR")
+        self.assertEqual(data["package"], self.package)
+        self.assertIn("echo", [o["name"] for o in data["others"]])
         text = self.cli("guide").envelope["text"]
         self.assertIn("approve: proposed -> approved [human only] via approve", text)
         self.assertIn("new: (new) -> draft", text)
+        self.assertNotIn("hand off:", text)  # no launch: no line to hand over
+
+    def test_guide_text_and_data_carry_the_hand_off_when_the_app_was_launched(self) -> None:
+        self.assertEqual(self.launched("init").code, 0)
+        envelope = self.launched("guide").envelope
+        rows = {r["transition"]: r for r in envelope["data"]["transitions"]}
+        line = rows["approve"]["who"]["hand_off"]
+        self.assertEqual(line["kind"], "person_line")
+        self.assertTrue(line["text"].endswith("approve <plan_id>"), line["text"])
+        self.assertEqual(envelope["data"]["launch"]["entry"], str(self.script.resolve()))
+        lines = envelope["text"].splitlines()
+        at = next(i for i, text in enumerate(lines) if text.startswith("approve:"))
+        self.assertEqual(lines[at + 1], f"  hand off: {line['text']}")
+        self.assertFalse(lines[at - 1].startswith("  hand off"))  # propose is open to an AI
+
+
+class EmitTest(BuiltinCase):
+    def test_each_target_is_ok_with_its_file_name_content_and_notes(self) -> None:
+        filenames = {"skill": "SKILL.md", "agents": "AGENTS-section.md", "hook": "agentapp_hook.py"}
+        for target, filename in filenames.items():
+            with self.subTest(target=target):
+                result = self.cli("emit", target)
+                self.assertEqual((result.code, result.envelope["status"]), (0, "ok"))
+                data = result.envelope["data"]
+                self.assertEqual(set(data), {"target", "filename", "content", "notes"})
+                self.assertEqual((data["target"], data["filename"]), (target, filename))
+                self.assertTrue(data["content"])
+                self.assertEqual(result.envelope["text"], data["notes"])
+                self.assertIn("jq -r .data.content", data["notes"])
+
+    def test_each_target_goes_through_run_command_and_leaves_a_record(self) -> None:
+        with use_app(self.package, runtime=self.runtime):
+            for target in ("skill", "agents", "hook"):
+                with self.subTest(target=target):
+                    outcome = run_command("emit", target)
+                    self.assertEqual(outcome.status, Status.OK)
+                    self.assertEqual(outcome.data["target"], target)
+                    self.assertIsNotNone(outcome.record)
+        self.assertEqual(len(self.ledger.stored), 3)
+
+    def test_the_contract_of_the_app_is_in_what_it_emits(self) -> None:
+        skill = self.cli("emit", "skill").envelope["data"]["content"]
+        self.assertIn("| approve | proposed | approved | human only | `approve <plan_id>` |", skill)
+        self.assertIn("no line is available", skill)  # an injected runtime has no launch
+        agents = self.cli("emit", "agents").envelope["data"]["content"]
+        self.assertTrue(agents.startswith(f"## {self.package}\n"))
+        hook = self.cli("emit", "hook").envelope["data"]["content"]
+        self.assertIn('"entry": null', hook)
+
+    def test_a_launched_app_emits_its_hand_off_lines_and_the_entry_for_the_hook(self) -> None:
+        self.assertEqual(self.launched("init").code, 0)
+        skill = self.launched("emit", "skill").envelope["data"]["content"]
+        self.assertIn(f"python3 -I {self.script.resolve()} approve <plan_id>", skill)
+        hook = self.launched("emit", "hook").envelope["data"]["content"]
+        self.assertIn('"entry": "manage.py"', hook)
+        self.assertIn('"command": "approve"', hook)
+
+    def test_the_summary_is_the_first_line_of_the_package_docstring_or_its_name(self) -> None:
+        def description() -> str:
+            skill = self.cli("emit", "skill").envelope["data"]["content"]
+            line = next(l for l in skill.splitlines() if l.startswith("description: "))
+            return json.loads(line[len("description: "):])  # type: ignore[no-any-return]
+
+        self.assertEqual(
+            description(), f"Use when working with the {self.package} app: {self.package}"
+        )
+        init = self.root / self.package / "__init__.py"
+        init.write_text('"""\nA tiny app for tests.\n\nMore about it.\n"""\n')
+        importlib.invalidate_caches()
+        sys.modules.pop(self.package, None)
+        self.assertEqual(
+            description(), f"Use when working with the {self.package} app: A tiny app for tests."
+        )
+
+    def test_an_unknown_target_is_an_argument_error(self) -> None:
+        result = self.cli("emit", "bogus")
+        self.assertEqual((result.code, result.envelope["status"]), (2, "unusable"))
+        self.assertIn("invalid choice", result.envelope["error"]["why"])
+        self.assertEqual(self.cli("emit").code, 2)
+        with use_app(self.package, runtime=self.runtime):
+            self.assertEqual(run_command("emit", "bogus").status, Status.UNUSABLE)
 
 
 class AuditTest(BuiltinCase):
@@ -298,14 +392,16 @@ class HelpTest(BuiltinCase):
         out = self.cli("--help").out
         positions = [out.index(f"  {name} ") for name in ("new", "propose", "approve")]
         self.assertEqual(positions, sorted(positions))
-        builtins = [out.index(f"  {name} ") for name in ("audit", "guide", "init", "schema", "status")]
+        builtins = [
+            out.index(f"  {name} ") for name in ("audit", "emit", "guide", "init", "schema", "status")
+        ]
         self.assertEqual(builtins, sorted(builtins))
         self.assertLess(out.index("  requires "), builtins[0])  # app commands before built-ins
         self.assertIn("(built-in)", out)
         self.assertIn("Read the ledger", out)
 
     def test_a_built_in_help_flag_runs_nothing_and_leaves_no_record(self) -> None:
-        for name in ("init", "status", "guide", "schema", "audit"):
+        for name in ("init", "status", "guide", "emit", "schema", "audit"):
             result = self.cli(name, "--help")
             self.assertEqual(result.code, 0)
             self.assertEqual(len(self.ledger.stored), 0)

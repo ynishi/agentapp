@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable
 
-from agentapp.domain.actor import Actor, ActorKind
+from agentapp.domain.actor import Actor, ActorKind, human_only
 from agentapp.domain.outcome import NextStep, Status
 from agentapp.domain.record import Fields, Record, Scalar
 from agentapp.domain.refusal import RefusalReason
@@ -27,7 +27,7 @@ class Transition:
     @property
     def human_only(self) -> bool:
         """Only a person may take it: the decision the record must show was a human's."""
-        return self.actors == frozenset({ActorKind.HUMAN})
+        return human_only(self.actors)
 
 
 @dataclass(frozen=True)
@@ -37,6 +37,25 @@ class Machine:
 
     def find(self, name: str) -> Transition | None:
         return next((t for t in self.transitions if t.name == name), None)
+
+
+def work_order(machine: Machine) -> tuple[tuple[str, ...], tuple[Transition, ...]]:
+    """States and transitions in the order work meets them (ties in declaration order)."""
+    states: list[str] = []
+    ordered: list[Transition] = [t for t in machine.transitions if t.creates]
+    queue = [t.to_state for t in ordered]
+    while queue:
+        state = queue.pop(0)
+        if state in states:
+            continue
+        states.append(state)
+        for transition in machine.transitions:
+            if state in transition.from_states and transition not in ordered:
+                ordered.append(transition)
+                queue.append(transition.to_state)
+    ordered += [t for t in machine.transitions if t not in ordered]
+    states += [s for s in machine.states if s not in states]
+    return tuple(states), tuple(ordered)
 
 
 @dataclass(frozen=True)

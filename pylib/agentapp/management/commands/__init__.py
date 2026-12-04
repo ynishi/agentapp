@@ -1,4 +1,4 @@
-"""The built-in commands: init, status, guide, schema, audit.
+"""The built-in commands: init, status, guide, emit, schema, audit.
 
 They are not discovered like an app's commands (an app may not replace them,
 R12); ``builtin_class`` loads one by name. The names are

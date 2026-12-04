@@ -9,7 +9,17 @@ from agentapp.domain.actor import ActorKind
 from agentapp.domain.outcome import ErrorInfo, NextStep, Outcome, StateChange, Status
 from agentapp.domain.refusal import RefusalReason
 from agentapp.infra.actor_env import ENV_VAR
-from agentapp.management.contract import Launch, Literal, Slot, SubjectWord
+from agentapp.management.contract import (
+    HumanOnly,
+    Launch,
+    Literal,
+    NoCommand,
+    NoLaunch,
+    Open,
+    PersonLine,
+    Slot,
+    SubjectWord,
+)
 from agentapp.management.envelope import dumps, envelope, step_view, step_wire, to_wire
 from agentapp.management.registry import ArgumentSpec, CommandSpec
 from tests.runapps import HUMAN, RunAppCase
@@ -121,7 +131,35 @@ class StepWireTest(unittest.TestCase):
         self.assertEqual(
             view.argv, (Literal("approve"), SubjectWord("P-1"), Literal("--reason"), Slot("reason"))
         )
-        self.assertEqual((view.allowed, view.needs_human, view.hand_off), (True, False, None))
+        self.assertEqual((view.allowed, view.needs_human), (True, False))
+
+    def test_a_human_actors_own_step_has_no_hand_off_on_the_wire_though_the_view_has_the_line(
+        self,
+    ) -> None:
+        view = step_view(step(None), SPECS, LAUNCH)
+        self.assertIsInstance(view.who, HumanOnly)
+        self.assertIsInstance(view.who.hand_off, PersonLine)  # type: ignore[union-attr]
+        wire = step_wire(view)
+        self.assertNotIn("hand_off", wire)
+        self.assertNotIn("needs", wire)
+
+    def test_an_ai_actors_human_only_step_has_the_line(self) -> None:
+        view = step_view(step(RefusalReason.NEEDS_HUMAN), SPECS, LAUNCH)
+        self.assertEqual(
+            view.who,
+            HumanOnly(PersonLine(
+                f"cd /work/app && {ENV_VAR}=human:<name> python3 -I /work/app/manage.py "
+                "approve P-1 --reason <reason>"
+            )),
+        )
+        self.assertEqual(step_wire(view)["hand_off"], view.who.hand_off.text)  # type: ignore[union-attr]
+
+    def test_who_says_why_there_is_no_line(self) -> None:
+        needs = RefusalReason.NEEDS_HUMAN
+        ghost = NextStep("ghost", "P-1", HUMAN_ONLY, "a -> b", needs)
+        self.assertEqual(step_view(ghost, SPECS, LAUNCH).who, HumanOnly(NoCommand()))
+        self.assertEqual(step_view(step(needs), SPECS, None).who, HumanOnly(NoLaunch()))
+        self.assertEqual(step_view(step(None, actors=BOTH), SPECS, LAUNCH).who, Open(frozenset(BOTH)))
 
 
 class EnvelopeTest(unittest.TestCase):

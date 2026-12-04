@@ -21,7 +21,9 @@ from agentapp.management.base import (
     marker_of,
 )
 
-BUILTIN_NAMES: frozenset[str] = frozenset({"init", "status", "guide", "schema", "audit"})
+BUILTIN_NAMES: frozenset[str] = frozenset(
+    {"init", "status", "guide", "emit", "schema", "audit"}
+)
 BASE_IMPORT = "agentapp.management.base"
 
 

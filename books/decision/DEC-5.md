@@ -6,4 +6,4 @@ revisit: "If this difference from Django makes agents write commands that fail o
 serves: ["REQ-1", "REQ-5"]
 title: "Built-in commands cannot be overridden by an app"
 ---
-An app command with the name of a built-in (`init`, `status`, `guide`, `schema`, `audit`) makes the run unusable at start-up, with a message that says to rename it.
+An app command with the name of a built-in (`init`, `status`, `guide`, `schema`, `audit`, `emit`) makes the run unusable at start-up, with a message that says to rename it.

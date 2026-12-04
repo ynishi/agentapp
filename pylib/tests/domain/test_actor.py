@@ -1,6 +1,13 @@
 import unittest
 
-from agentapp.domain.actor import DEFAULT_ACTOR, Actor, ActorKind, actor_text, parse_actor
+from agentapp.domain.actor import (
+    DEFAULT_ACTOR,
+    Actor,
+    ActorKind,
+    actor_text,
+    human_only,
+    parse_actor,
+)
 
 
 class ActorTest(unittest.TestCase):
@@ -26,6 +33,14 @@ class ActorTest(unittest.TestCase):
             self.assertEqual(actor_text(kind, name), str(Actor(kind, name)))
         self.assertEqual(actor_text(ActorKind.HUMAN, "alice"), "human:alice")
         self.assertEqual(actor_text(ActorKind.HUMAN, ""), "human:")
+
+    def test_human_only_is_exactly_the_human_kind(self) -> None:
+        self.assertTrue(human_only({ActorKind.HUMAN}))
+        self.assertTrue(human_only([ActorKind.HUMAN, ActorKind.HUMAN]))
+        self.assertTrue(human_only(kind for kind in (ActorKind.HUMAN,)))
+        self.assertFalse(human_only({ActorKind.AI}))
+        self.assertFalse(human_only({ActorKind.AI, ActorKind.HUMAN}))
+        self.assertFalse(human_only(()))
 
 
 if __name__ == "__main__":

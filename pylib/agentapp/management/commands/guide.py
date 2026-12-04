@@ -1,59 +1,41 @@
 """guide: the machine's states and transitions, the commands that take them and who may.
 
 Listed in work order: from the transitions that create a subject, then each
-state's outgoing transitions in turn, and last whatever cannot be reached.
+state's outgoing transitions in turn, and last whatever cannot be reached. What
+it prints is the app's ``AppContract``: the data is ``contract_data`` of it, and
+the text is one line per transition, with the line to hand a person under each
+transition only a person may take.
 """
 
 from __future__ import annotations
 
-from typing import Any, Mapping
+from typing import Any
 
 from agentapp.domain.actor import Actor
-from agentapp.domain.machine import Machine, Transition
 from agentapp.domain.outcome import Outcome, Status
 from agentapp.domain.record import Record
 from agentapp.management.base import BaseCommand
 from agentapp.management.builtin import BuiltinContext, Plan
-from agentapp.management.registry import CommandSpec, commands_for
+from agentapp.management.contract import (
+    HumanOnly,
+    PersonLine,
+    TransitionEntry,
+    app_contract,
+)
+from agentapp.management.envelope import contract_data
 
 
-def work_order(machine: Machine) -> tuple[tuple[str, ...], tuple[Transition, ...]]:
-    """States and transitions in the order work meets them (ties in declaration order)."""
-    states: list[str] = []
-    ordered: list[Transition] = [t for t in machine.transitions if t.creates]
-    queue = [t.to_state for t in ordered]
-    while queue:
-        state = queue.pop(0)
-        if state in states:
-            continue
-        states.append(state)
-        for transition in machine.transitions:
-            if state in transition.from_states and transition not in ordered:
-                ordered.append(transition)
-                queue.append(transition.to_state)
-    ordered += [t for t in machine.transitions if t not in ordered]
-    states += [s for s in machine.states if s not in states]
-    return tuple(states), tuple(ordered)
-
-
-def _row(transition: Transition, specs: Mapping[str, CommandSpec]) -> dict[str, Any]:
-    commands = [s.name for s in commands_for(transition.name, specs)]
-    kinds = sorted(k.value for k in transition.actors)
-    return {
-        "transition": transition.name,
-        "from": list(transition.from_states),
-        "to": transition.to_state,
-        "commands": commands,
-        "actors": kinds,
-        "needs_human": transition.human_only,
-    }
-
-
-def _text_line(row: dict[str, Any]) -> str:
-    source = " | ".join(row["from"]) or "(new)"
-    who = "human only" if row["needs_human"] else " or ".join(row["actors"])
-    commands = ", ".join(row["commands"]) or "no command yet"
-    return f"{row['transition']}: {source} -> {row['to']} [{who}] via {commands}"
+def _text_lines(entry: TransitionEntry) -> list[str]:
+    source = " | ".join(entry.from_states) or "(new)"
+    who = entry.who
+    kinds = "human only" if isinstance(who, HumanOnly) else " or ".join(
+        sorted(k.value for k in who.actors)
+    )
+    commands = ", ".join(entry.taken_by) or "no command yet"
+    lines = [f"{entry.name}: {source} -> {entry.to_state} [{kinds}] via {commands}"]
+    if isinstance(who, HumanOnly) and isinstance(who.hand_off, PersonLine):
+        lines.append(f"  hand off: {who.hand_off.text}")
+    return lines
 
 
 class Command(BaseCommand):
@@ -61,10 +43,11 @@ class Command(BaseCommand):
 
     def plan(self, ctx: BuiltinContext, parsed: dict[str, Any]) -> Plan:
         def execute(actor: Actor, state: str | None, records: tuple[Record, ...]) -> Outcome:
-            states, transitions = work_order(ctx.machine)
-            rows = [_row(t, ctx.specs) for t in transitions]
-            text = "\n".join(["states: " + ", ".join(states), *map(_text_line, rows)])
-            data = {"states": list(states), "transitions": rows}
-            return Outcome(Status.OK, "guide", "", text=text, data=data)
+            contract = app_contract(ctx.package, ctx.summary, ctx.machine, ctx.specs, ctx.launch)
+            lines = [
+                line for entry in contract.transitions for line in _text_lines(entry)
+            ]
+            text = "\n".join(["states: " + ", ".join(contract.states), *lines])
+            return Outcome(Status.OK, "guide", "", text=text, data=contract_data(contract))
 
         return Plan(execute)

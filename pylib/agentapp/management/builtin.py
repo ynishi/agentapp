@@ -30,6 +30,7 @@ class BuiltinContext:
     launch: Launch | None  # None when the app was not started from its own entry script
     app_version: Callable[[], str]
     package: str
+    summary: str  # the first line of the app package's docstring; the package name if none
 
 
 @dataclass(frozen=True)

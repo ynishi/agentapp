@@ -44,8 +44,8 @@ class FindCommandsTest(AppTestCase):
 
 
 class DiscoverTest(AppTestCase):
-    def test_builtin_names_are_the_five(self) -> None:
-        self.assertEqual(BUILTIN_NAMES, {"init", "status", "guide", "schema", "audit"})
+    def test_builtin_names_are_the_six(self) -> None:
+        self.assertEqual(BUILTIN_NAMES, {"init", "status", "guide", "emit", "schema", "audit"})
 
     def test_builtin_name_clash_is_a_fatal_problem_not_a_crash(self) -> None:
         self.add_command("audit", BARE)

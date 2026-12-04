@@ -11,6 +11,7 @@ from agentapp.domain.machine import (
     next_steps,
     project,
     subjects,
+    work_order,
 )
 from agentapp.domain.outcome import Status
 from agentapp.domain.record import Fields, Record, RecordKind, TransitionRef, make_record
@@ -236,6 +237,29 @@ class NextStepsTest(unittest.TestCase):
         steps = next_steps(PLAN, "approved", AI, "P-1")
         self.assertEqual([(s.transition, s.allowed, s.needs_human, s.reason) for s in steps],
                          [("start", True, False, None)])
+
+
+class WorkOrderTest(unittest.TestCase):
+    def test_states_and_transitions_come_in_the_order_work_meets_them(self) -> None:
+        states, transitions = work_order(PLAN)
+        self.assertEqual(states, ("draft", "proposed", "approved", "doing", "done"))
+        self.assertEqual(
+            [t.name for t in transitions],
+            ["new", "propose", "approve", "reject", "start", "done"],
+        )
+
+    def test_what_cannot_be_reached_comes_last_in_declaration_order(self) -> None:
+        machine = Machine(("x", "a", "lost"), (
+            Transition("sleep", ("lost",), "x", frozenset({ActorKind.AI})),
+            Transition("make", (), "a", frozenset({ActorKind.AI})),
+        ))
+        states, transitions = work_order(machine)
+        self.assertEqual(states, ("a", "x", "lost"))
+        self.assertEqual([t.name for t in transitions], ["make", "sleep"])
+
+    def test_a_machine_with_no_transitions_has_only_its_states(self) -> None:
+        self.assertEqual(work_order(Machine((), ())), ((), ()))
+        self.assertEqual(work_order(Machine(("a",), ())), (("a",), ()))
 
 
 if __name__ == "__main__":
