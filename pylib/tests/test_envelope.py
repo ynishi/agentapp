@@ -110,10 +110,9 @@ class UnsupportedTest(RunAppCase):
         self.assertLess(out.index("  hello "), out.index("  audit "))  # built-ins last
         self.assertEqual(self.cli().out, out)  # no arguments: the same help
 
-    def test_a_built_in_command_is_not_implemented_yet(self) -> None:
+    def test_a_built_in_command_runs_through_the_same_path(self) -> None:
         result = self.cli("status")
-        self.assertEqual(result.envelope["status"], "unusable")
-        self.assertIn("not implemented", result.envelope["error"]["what"])
+        self.assertEqual((result.code, result.envelope["status"]), (0, "ok"))
 
 
 if __name__ == "__main__":

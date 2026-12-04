@@ -70,6 +70,19 @@ class Call:
     ``transition`` and ``subject`` come from the command's ``for_ai`` mark and
     its parsed arguments. A transition that creates a subject may leave
     ``subject`` unset; the executor's data must then carry ``"subject"``.
+
+    Two opt-ins, used only by built-in commands:
+
+    - ``creates_ledger``: the ledger's directory is created before the lock is
+      taken, so the command (``init``) can run where the ledger does not exist
+      yet. It is recorded like any other run.
+    - ``reads_raw``: R14 does not stop the run (``audit verify``). The executor
+      is given the records even when their chain does not hold. A ledger that
+      cannot be parsed never reaches the executor: the run is ``failed`` (exit
+      1) with the line number. Either way nothing is appended to a broken
+      ledger, because a record would be glued onto a bad line or extend a bad
+      chain, so that run has no record number. A sound ledger is recorded as
+      usual.
     """
 
     command: str
@@ -79,6 +92,8 @@ class Call:
     transition: str | None = None
     subject: str | None = None
     command_for: CommandFor = _bare_command
+    creates_ledger: bool = False
+    reads_raw: bool = False
 
 
 @dataclass(frozen=True)
@@ -120,6 +135,8 @@ def _guarded(call: Call, machine: Machine, ports: Ports) -> Outcome:
             "the actor setting is malformed", str(exc),
             "set AGENTAPP_ACTOR to 'human:<name>' or 'ai:<name>', or unset it",
         ))
+    if call.creates_ledger and call.problem is None:
+        ports.ledger.create()
     try:
         with ports.ledger.transact() as handle:
             return _locked(call, machine, ports, actor, handle)
@@ -143,14 +160,21 @@ def _broken(detail: str) -> ErrorInfo:
 def _locked(
     call: Call, machine: Machine, ports: Ports, actor: Actor, handle: LedgerHandle
 ) -> Outcome:
-    records = handle.records()
+    try:
+        records = handle.records()
+    except LedgerBroken as exc:
+        if not call.reads_raw:
+            raise
+        return _unreadable(call, actor, exc)
     check = verify(records)
-    if not check.ok:
+    if not check.ok and not call.reads_raw:
         return unusable(call.command, str(actor), _broken(
             f"record {check.broken_seq} does not match its hash chain"
         ))
     decision = _decide(call, machine, actor, tuple(records))
     outcome = decision.outcome
+    if not check.ok:
+        return outcome  # a broken ledger is read, never appended to
     seq = _append(handle, records, call, actor, ports, decision)
     steps = ()
     if decision.subject is not None:
@@ -159,6 +183,17 @@ def _locked(
             lambda t: call.command_for(t.name, decision.subject),
         )
     return replace(outcome, record=seq, next=steps)
+
+
+def _unreadable(call: Call, actor: Actor, exc: LedgerBroken) -> Outcome:
+    """A ``reads_raw`` run on a ledger with an unparsable line: failed, nothing appended."""
+    error = ErrorInfo(
+        f"the ledger cannot be read: line {exc.line} is not a record", exc.reason,
+        "repair the ledger before anything else",
+        ("do not delete or edit the ledger to get past this",),
+    )
+    data = {"ok": False, "broken_line": exc.line}
+    return Outcome(Status.FAILED, call.command, str(actor), data=data, error=error)
 
 
 def _decide(

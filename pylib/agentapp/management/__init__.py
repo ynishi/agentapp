@@ -4,6 +4,12 @@ The entry holds no decisions. It resolves a command and its arguments, hands a
 ``Call`` to ``agentapp.app.run.run`` (the one execution path), and prints or
 returns what comes back.
 
+The built-in commands (``init``, ``status``, ``guide``, ``schema``, ``audit``)
+live in ``management/commands/``. Each is a ``Command(BaseCommand)`` whose
+``plan`` gives the executor and the opt-ins of a ``Call`` (see ``builtin.py``);
+``_prepare_builtin`` turns it into a ``Call`` that goes through ``run`` like any
+other.
+
 Binding to an app. There is one app per run: the one whose ``manage.py`` ran.
 
 - Command line: the app's ``manage.py`` calls
@@ -46,6 +52,8 @@ from agentapp.management.base import (
     Refused,
     parse_call_arguments,
 )
+from agentapp.management.builtin import BuiltinContext
+from agentapp.management.commands import builtin_class
 from agentapp.management.registry import (
     BUILTIN_NAMES,
     CommandSpec,
@@ -166,7 +174,7 @@ def _resolve(binding: Binding, name: str) -> tuple[Discovery, CommandSpec | None
     if discovery.fatal:
         return discovery, None, adapt.problem_error(discovery.fatal[0])
     if name in BUILTIN_NAMES:
-        return discovery, None, adapt.not_implemented(name)  # U5 replaces this
+        return discovery, None, None  # a built-in: _prepare_builtin takes it from here
     if name in discovery.specs:
         return discovery, discovery.specs[name], None
     for problem in discovery.problems:
@@ -203,12 +211,38 @@ def _prepare(
 ) -> _Prepared:
     box = adapt.Box()
     discovery, spec, error = _resolve(binding, name)
+    if error is None and spec is None:
+        return _prepare_builtin(binding, discovery, name, record_args, parse, box)
     if spec is None:
         return _Prepared(Call(name, record_args, problem=error), box)
     command = load_command_class(binding.app.package, name)(stdout=stdout, stderr=stderr)
     parser = command.create_parser(binding.prog, name)
+    parsed = _parse(name, record_args, parser, parse, box)
+    if isinstance(parsed, _Prepared):
+        return parsed
+    subject = parsed.get(spec.subject_arg) if spec.subject_arg else None
+
+    def execute(actor: Actor, state: str | None, records: tuple[Record, ...]) -> Outcome:
+        context = AiContext(actor, state, records)
+        return adapt.execute(spec, command, parsed, context, box, echo_errors)
+
+    call = Call(
+        name, record_args, execute, None, spec.transition,
+        None if subject is None else str(subject), _command_for(discovery.specs),
+    )
+    return _Prepared(call, box)
+
+
+def _parse(
+    name: str,
+    record_args: tuple[str, ...],
+    parser: CommandParser,
+    parse: Callable[[CommandParser], dict[str, Any]],
+    box: adapt.Box,
+) -> dict[str, Any] | _Prepared:
+    """The parsed arguments, or a ``_Prepared`` that ends the run early (help, bad arguments)."""
     try:
-        parsed = parse(parser)
+        return parse(parser)
     except SystemExit as exc:
         if not exc.code:
             return _Prepared(None, box)
@@ -216,19 +250,38 @@ def _prepare(
     except (CommandError, TypeError) as exc:
         box.error = exc
         error = adapt.argument_error(name, exc)
-    else:
-        subject = parsed.get(spec.subject_arg) if spec.subject_arg else None
-
-        def execute(actor: Actor, state: str | None, records: tuple[Record, ...]) -> Outcome:
-            context = AiContext(actor, state, records)
-            return adapt.execute(spec, command, parsed, context, box, echo_errors)
-
-        call = Call(
-            name, record_args, execute, None, spec.transition,
-            None if subject is None else str(subject), _command_for(discovery.specs),
-        )
-        return _Prepared(call, box)
     return _Prepared(Call(name, record_args, problem=error), box)
+
+
+def _prepare_builtin(
+    binding: Binding,
+    discovery: Discovery,
+    name: str,
+    record_args: tuple[str, ...],
+    parse: Callable[[CommandParser], dict[str, Any]],
+    box: adapt.Box,
+) -> _Prepared:
+    """A built-in is run through the same path as an app command, with its own executor."""
+    command = builtin_class(name)()
+    parser = command.create_parser(binding.prog, name)
+    parsed = _parse(name, record_args, parser, parse, box)
+    if isinstance(parsed, _Prepared):
+        return parsed
+    hasher = binding.runtime.hasher
+    context = BuiltinContext(
+        binding.app.machine, discovery.specs, _command_for(discovery.specs),
+        hasher.app_version, binding.app.package,
+    )
+    try:
+        plan = command.plan(context, parsed)
+    except CommandError as exc:
+        box.error = exc
+        return _Prepared(Call(name, record_args, problem=adapt.argument_error(name, exc)), box)
+    call = Call(
+        name, record_args, plan.execute, None, None, None, context.command_for,
+        plan.creates_ledger, plan.reads_raw,
+    )
+    return _Prepared(call, box)
 
 
 # The command line.
@@ -249,9 +302,10 @@ def help_text(binding: Binding) -> str:
     order = {t.name: i for i, t in enumerate(binding.app.machine.transitions)}
     specs = discovery.specs
     names = sorted(specs, key=lambda n: (order.get(specs[n].transition or "", len(order)), n))
+    builtins = [(n, builtin_class(n)) for n in sorted(BUILTIN_NAMES)]
     lines = [f"usage: {binding.prog} <command> [options]", "", *HELP_SENTENCES, "", "Commands:"]
     lines += [f"  {n:<12} {specs[n].help}".rstrip() for n in names]
-    lines += [f"  {n:<12} (built-in)" for n in sorted(BUILTIN_NAMES)]
+    lines += [f"  {n:<12} {c.help} (built-in)" for n, c in builtins]
     lines += [f"  {p.name:<12} (unusable: {p.what})" for p in discovery.problems]
     return "\n".join(lines)
 

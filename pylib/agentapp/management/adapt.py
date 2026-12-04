@@ -140,13 +140,6 @@ def argument_error(name: str, exc: BaseException) -> ErrorInfo:
     )
 
 
-def not_implemented(name: str) -> ErrorInfo:
-    return ErrorInfo(
-        f"the built-in command '{name}' is not implemented yet",
-        "built-in commands are not wired in", "use another command",
-    )
-
-
 def app_error(detail: str) -> ErrorInfo:
     return ErrorInfo(
         "the app could not be loaded", detail,

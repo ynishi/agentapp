@@ -1,0 +1,270 @@
+"""V-7: the built-in commands (init, status, guide, schema, audit) and their envelopes."""
+
+import dataclasses
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from agentapp.domain.outcome import Status
+from agentapp.infra.runtime import default_runtime, ledger_path
+from agentapp.testing import MemoryLedger, make_test_runtime
+from tests.builtin import jsonschema_subset
+from tests.runapps import AI, HUMAN, Result, RunAppCase
+
+KEYS = {"status", "command", "actor", "text", "data", "state", "next", "error", "record"}
+
+
+class BuiltinCase(RunAppCase):
+    def human(self, *words: str) -> Result:
+        return self.cli(*words, runtime=self.as_human())
+
+    def seed(self) -> None:
+        """P-1 proposed; P-2 only drafted."""
+        for words in (("new", "P-1"), ("propose", "P-1"), ("new", "P-2")):
+            self.assertEqual(self.cli(*words).code, 0)
+
+    def file_runtime(self, environ: dict[str, str] | None = None):  # type: ignore[no-untyped-def]
+        project = self.root / "project"
+        project.mkdir(exist_ok=True)
+        app_dir = self.root / self.package
+        return project, default_runtime(project, self.package, app_dir, environ or {})
+
+
+class EnvelopeSchemaTest(BuiltinCase):
+    def schema(self) -> dict:  # type: ignore[type-arg]
+        return self.cli("schema").envelope["data"]["envelope"]  # type: ignore[no-any-return]
+
+    def test_every_built_in_envelope_validates_against_the_schema_output(self) -> None:
+        self.seed()
+        schema = self.schema()
+        runs = [
+            ("init",), ("status",), ("status", "P-1"), ("status", "nobody"), ("guide",),
+            ("schema",), ("audit", "log"), ("audit", "log", "--subject", "P-1", "--tail", "1"),
+            ("audit", "why", "P-1"), ("audit", "why", "nobody"), ("audit", "verify"),
+            ("audit", "why"), ("audit", "bogus"), ("status", "--help-me"),
+        ]
+        seen = set()
+        for words in runs:
+            result = self.cli(*words)
+            seen.add(result.envelope["status"])
+            self.assertEqual(jsonschema_subset.errors(result.envelope, schema), [], words)
+        self.assertEqual(seen, {"ok", "failed", "unusable"})
+
+    def test_the_refused_and_failed_shapes_validate_too(self) -> None:
+        self.seed()
+        schema = self.schema()
+        refused = self.cli("approve", "P-1").envelope
+        self.assertEqual(refused["status"], "refused")
+        self.assertEqual(jsonschema_subset.errors(refused, schema), [])
+
+    def test_the_schema_has_the_envelope_keys_and_the_status_values(self) -> None:
+        schema = self.schema()
+        self.assertEqual(set(schema["properties"]), KEYS)
+        self.assertEqual(set(schema["required"]), KEYS)
+        self.assertEqual(schema["properties"]["status"]["enum"], [s.value for s in Status])
+        self.assertEqual(schema["properties"]["state"]["type"], ["object", "null"])
+
+    def test_the_validator_rejects_what_does_not_fit(self) -> None:
+        schema = self.schema()
+        good = self.cli("status").envelope
+        self.assertEqual(jsonschema_subset.errors(good, schema), [])
+        self.assertTrue(jsonschema_subset.errors({**good, "status": "maybe"}, schema))
+        self.assertTrue(jsonschema_subset.errors({**good, "record": "1"}, schema))
+        self.assertTrue(jsonschema_subset.errors({k: v for k, v in good.items() if k != "next"}, schema))
+        self.assertTrue(jsonschema_subset.errors({**good, "next": [{"command": 1}]}, schema))
+
+    def test_a_field_added_to_the_envelope_shows_up_in_the_schema(self) -> None:
+        from agentapp.domain.outcome import to_envelope
+
+        def with_warnings(outcome):  # type: ignore[no-untyped-def]
+            return {**to_envelope(outcome), "warnings": ["w"]}
+
+        with mock.patch("agentapp.management.commands.schema.to_envelope", with_warnings):
+            schema = self.schema()
+        self.assertEqual(schema["properties"]["warnings"]["type"], "array")
+        self.assertIn("warnings", schema["required"])
+
+    def test_the_schema_lists_each_commands_arguments(self) -> None:
+        data = self.cli("schema").envelope["data"]
+        new = data["commands"]["new"]
+        self.assertEqual((new["transition"], new["subject_argument"]), ("new", "plan_id"))
+        self.assertEqual([a["name"] for a in new["arguments"]], ["plan_id"])
+        echo = {a["name"]: a for a in data["commands"]["echo"]["arguments"]}
+        self.assertEqual(echo["loud"]["flags"], ["--loud"])
+        self.assertTrue(echo["word"]["required"])
+        self.assertEqual(set(data["builtins"]), {"init", "status", "guide", "schema", "audit"})
+        self.assertIn("action", [a["name"] for a in data["builtins"]["audit"]["arguments"]])
+
+
+class InitTest(BuiltinCase):
+    def test_init_creates_the_state_and_a_second_init_changes_nothing_but_records(self) -> None:
+        ledger = MemoryLedger(present=False)
+        runtime = make_test_runtime(actor=AI, ledger=ledger)
+        before = self.cli("status", runtime=runtime)
+        self.assertEqual(before.envelope["status"], "unusable")
+        self.assertIn("init", before.envelope["error"]["fix"])
+        first = self.cli("init", runtime=runtime)
+        self.assertEqual((first.code, first.envelope["data"]["created"]), (0, True))
+        self.assertEqual((ledger.present, len(ledger.stored)), (True, 1))
+        second = self.cli("init", runtime=runtime)
+        self.assertEqual((second.code, second.envelope["data"]["created"]), (0, False))
+        self.assertEqual([r.invocation.command for r in ledger.stored], ["init", "init"])
+        self.assertEqual(self.cli("status", runtime=runtime).code, 0)
+
+    def test_init_makes_the_state_directory_of_a_file_ledger_and_is_repeatable(self) -> None:
+        project, runtime = self.file_runtime()
+        path = ledger_path(project, self.package)
+        self.assertFalse(path.parent.exists())
+        self.assertEqual(self.cli("init", runtime=runtime).code, 0)
+        self.assertEqual(path.read_bytes().count(b"\n"), 1)
+        self.assertEqual(self.cli("init", runtime=runtime).code, 0)
+        self.assertEqual(path.read_bytes().count(b"\n"), 2)
+        self.assertEqual(self.cli("audit", "verify", runtime=runtime).code, 0)
+
+
+class StatusGuideTest(BuiltinCase):
+    def test_status_lists_subjects_with_their_state_and_what_is_allowed_now(self) -> None:
+        self.seed()
+        data = self.cli("status").envelope["data"]
+        by_subject = {s["subject"]: s for s in data["subjects"]}
+        self.assertEqual({k: v["state"] for k, v in by_subject.items()}, {"P-1": "proposed", "P-2": "draft"})
+        approve = by_subject["P-1"]["next"][0]
+        self.assertEqual(
+            (approve["command"], approve["allowed"], approve["needs"]), ("approve P-1", False, "human")
+        )
+        propose = by_subject["P-2"]["next"][0]
+        self.assertEqual((propose["command"], propose["allowed"]), ("propose P-2", True))
+        self.assertEqual([s["command"] for s in data["new"]], ["new"])
+
+    def test_status_for_one_subject_and_for_a_human(self) -> None:
+        self.seed()
+        result = self.human("status", "P-1")
+        subjects = result.envelope["data"]["subjects"]
+        self.assertEqual([s["subject"] for s in subjects], ["P-1"])
+        self.assertTrue(subjects[0]["next"][0]["allowed"])
+        self.assertIn("P-1: proposed", result.envelope["text"])
+
+    def test_status_of_an_unknown_subject_fails_and_still_records(self) -> None:
+        result = self.cli("status", "nobody")
+        self.assertEqual((result.code, result.envelope["status"]), (1, "failed"))
+        self.assertEqual(len(self.ledger.stored), 1)
+
+    def test_status_with_no_subjects_says_so(self) -> None:
+        result = self.cli("status")
+        self.assertEqual(result.envelope["data"]["subjects"], [])
+        self.assertEqual(result.envelope["text"], "no subjects yet")
+
+    def test_guide_lists_states_and_transitions_in_work_order_with_commands_and_actors(self) -> None:
+        data = self.cli("guide").envelope["data"]
+        self.assertEqual(data["states"], ["draft", "proposed", "approved"])
+        rows = {r["transition"]: r for r in data["transitions"]}
+        self.assertEqual([r["transition"] for r in data["transitions"]], ["new", "propose", "approve"])
+        self.assertEqual((rows["approve"]["needs_human"], rows["approve"]["actors"]), (True, ["human"]))
+        self.assertEqual(rows["propose"]["actors"], ["ai", "human"])
+        self.assertEqual(rows["propose"]["commands"], ["propose"])
+        self.assertEqual(rows["new"]["from"], [])
+        text = self.cli("guide").envelope["text"]
+        self.assertIn("approve: proposed -> approved [human only] via approve", text)
+        self.assertIn("new: (new) -> draft", text)
+
+
+class AuditTest(BuiltinCase):
+    def test_log_lists_records_and_filters_by_subject_and_tail(self) -> None:
+        self.seed()
+        everything = self.cli("audit", "log").envelope["data"]
+        self.assertEqual(len(everything["records"]), 3)  # the log run itself is recorded after
+        only = self.cli("audit", "log", "--subject", "P-1").envelope["data"]["records"]
+        self.assertEqual([r["transition"]["transition"] for r in only], ["new", "propose"])
+        last = self.cli("audit", "log", "--tail", "2").envelope["data"]["records"]
+        self.assertEqual([r["seq"] for r in last], [4, 5])
+        self.assertEqual(self.cli("audit", "log", "--tail", "0").envelope["data"]["records"], [])
+
+    def test_why_gives_who_when_and_version_and_marks_a_different_version(self) -> None:
+        self.cli("new", "P-1")
+        old = make_test_runtime(actor=AI, ledger=self.ledger, version="v1", time="2026-01-01T00:00:00Z")
+        self.cli("propose", "P-1", runtime=old)
+        newer = make_test_runtime(actor=HUMAN, ledger=self.ledger, version="v2", time="2026-02-02T00:00:00Z")
+        self.cli("approve", "P-1", runtime=newer)
+        result = self.cli("audit", "why", "P-1", runtime=newer)
+        history = result.envelope["data"]["history"]
+        self.assertEqual([h["transition"] for h in history], ["new", "propose", "approve"])
+        self.assertEqual([h["app_version"] for h in history], ["test-version", "v1", "v2"])
+        self.assertEqual([h["version_differs"] for h in history], [True, True, False])
+        self.assertEqual((history[2]["actor"], history[2]["time"]), (str(HUMAN), "2026-02-02T00:00:00Z"))
+        self.assertEqual((history[2]["from"], history[2]["to"]), ("proposed", "approved"))
+        self.assertIn("differs from now", result.envelope["text"])
+
+    def test_why_needs_a_subject_that_has_a_history(self) -> None:
+        missing = self.cli("audit", "why")
+        self.assertEqual((missing.code, missing.envelope["status"]), (2, "unusable"))
+        unknown = self.cli("audit", "why", "nobody")
+        self.assertEqual((unknown.code, unknown.envelope["status"]), (1, "failed"))
+
+    def test_verify_on_a_sound_ledger_is_ok_and_recorded(self) -> None:
+        self.seed()
+        result = self.cli("audit", "verify")
+        data = result.envelope["data"]
+        self.assertEqual((result.code, data["ok"], data["records"]), (0, True, 3))
+        self.assertEqual((result.envelope["record"], len(self.ledger.stored)), (4, 4))
+        self.assertEqual(data["head"], self.ledger.stored[2].hash)
+
+    def test_verify_on_a_tampered_record_fails_with_its_number_and_appends_nothing(self) -> None:
+        self.seed()
+        self.ledger.stored[1] = dataclasses.replace(self.ledger.stored[1], status=Status.FAILED)
+        result = self.cli("audit", "verify")
+        envelope = result.envelope
+        self.assertEqual((result.code, envelope["status"]), (1, "failed"))
+        self.assertEqual((envelope["data"]["ok"], envelope["data"]["broken_record"]), (False, 2))
+        self.assertIn("record 2", envelope["error"]["what"])
+        self.assertIsNone(envelope["record"])
+        self.assertEqual(len(self.ledger.stored), 3)
+        other = self.cli("status")  # every other command still stops (R14)
+        self.assertEqual((other.code, other.envelope["status"]), (2, "unusable"))
+
+    def test_verify_on_a_file_ledger_with_a_cut_short_last_line_names_the_line(self) -> None:
+        project, runtime = self.file_runtime()
+        path = ledger_path(project, self.package)
+        for words in (("init",), ("new", "P-1"), ("propose", "P-1")):
+            self.assertEqual(self.cli(*words, runtime=runtime).code, 0)
+        path.write_bytes(path.read_bytes()[:-40])
+        cut = path.read_bytes()
+        result = self.cli("audit", "verify", runtime=runtime)
+        self.assertEqual((result.code, result.envelope["status"]), (1, "failed"))
+        self.assertEqual(result.envelope["data"], {"ok": False, "broken_line": 3})
+        self.assertIn("line 3", result.envelope["error"]["what"])
+        self.assertIsNone(result.envelope["record"])
+        self.assertEqual(path.read_bytes(), cut)  # not one byte appended
+        self.assertEqual(self.cli("status", runtime=runtime).code, 2)
+
+    def test_verify_on_a_file_ledger_with_a_tampered_line_names_the_record(self) -> None:
+        project, runtime = self.file_runtime()
+        path: Path = ledger_path(project, self.package)
+        for words in (("init",), ("new", "P-1")):
+            self.cli(*words, runtime=runtime)
+        path.write_bytes(path.read_bytes().replace(b'"status":"ok"', b'"status":"failed"', 1))
+        tampered = path.read_bytes()
+        result = self.cli("audit", "verify", runtime=runtime)
+        self.assertEqual(result.envelope["data"]["broken_record"], 1)
+        self.assertEqual(path.read_bytes(), tampered)
+
+
+class HelpTest(BuiltinCase):
+    def test_help_lists_app_commands_in_machine_order_then_built_ins_with_their_help(self) -> None:
+        out = self.cli("--help").out
+        positions = [out.index(f"  {name} ") for name in ("new", "propose", "approve")]
+        self.assertEqual(positions, sorted(positions))
+        builtins = [out.index(f"  {name} ") for name in ("audit", "guide", "init", "schema", "status")]
+        self.assertEqual(builtins, sorted(builtins))
+        self.assertLess(out.index("  requires "), builtins[0])  # app commands before built-ins
+        self.assertIn("(built-in)", out)
+        self.assertIn("Read the ledger", out)
+
+    def test_a_built_in_help_flag_runs_nothing_and_leaves_no_record(self) -> None:
+        for name in ("init", "status", "guide", "schema", "audit"):
+            result = self.cli(name, "--help")
+            self.assertEqual(result.code, 0)
+            self.assertEqual(len(self.ledger.stored), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
