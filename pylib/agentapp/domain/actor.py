@@ -1,0 +1,42 @@
+"""Actor: who runs a command, an AI or a human, and under which name."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+
+
+class ActorKind(Enum):
+    AI = "ai"
+    HUMAN = "human"
+
+
+@dataclass(frozen=True)
+class Actor:
+    kind: ActorKind
+    name: str
+
+    def __str__(self) -> str:
+        return f"{self.kind.value}:{self.name}"
+
+
+# R13: an actor that is not stated is an AI. A human must be stated.
+DEFAULT_ACTOR = Actor(ActorKind.AI, "unknown")
+
+
+def parse_actor(text: str | None) -> Actor:
+    """Parse ``human:alice`` or ``ai:bot``; ``None`` or blank gives ``DEFAULT_ACTOR``.
+
+    Reading the environment is the caller's job; this function only parses the
+    value it is given. A malformed value raises ``ValueError`` rather than
+    silently becoming something else.
+    """
+    if text is None or not text.strip():
+        return DEFAULT_ACTOR
+    kind_text, sep, name = text.strip().partition(":")
+    kinds = {kind.value: kind for kind in ActorKind}
+    if not sep or kind_text not in kinds or not name.strip():
+        raise ValueError(
+            f"actor must look like 'human:<name>' or 'ai:<name>', got {text!r}"
+        )
+    return Actor(kinds[kind_text], name.strip())

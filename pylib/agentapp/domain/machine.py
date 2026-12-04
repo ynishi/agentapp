@@ -1,0 +1,141 @@
+"""Machine: states and transitions, folding state from records, and judging."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+from typing import Callable, Iterable
+
+from agentapp.domain.actor import Actor, ActorKind
+from agentapp.domain.outcome import NextStep, Status
+from agentapp.domain.record import Record
+
+
+@dataclass(frozen=True)
+class Transition:
+    """``from_states`` empty means the transition creates a new subject."""
+
+    name: str
+    from_states: tuple[str, ...]
+    to_state: str
+    actors: frozenset[ActorKind]
+
+    @property
+    def creates(self) -> bool:
+        return not self.from_states
+
+
+@dataclass(frozen=True)
+class Machine:
+    states: tuple[str, ...]
+    transitions: tuple[Transition, ...]
+
+    def find(self, name: str) -> Transition | None:
+        return next((t for t in self.transitions if t.name == name), None)
+
+
+class RefusalReason(Enum):
+    UNKNOWN_TRANSITION = "unknown transition"
+    STATE_DIFFERS = "state differs"
+    NEEDS_HUMAN = "needs human"
+
+
+@dataclass(frozen=True)
+class Verdict:
+    allowed: bool
+    reason: RefusalReason | None = None
+    message: str = ""
+
+
+@dataclass(frozen=True)
+class AllowedTransition:
+    transition: Transition
+    allowed: bool
+    reason: RefusalReason | None = None
+
+
+def fold(records: Iterable[Record], subject: str) -> str | None:
+    """R2: the subject's state, derived from the records; ``None`` if it has none."""
+    state: str | None = None
+    for record in records:
+        ref = record.transition
+        if ref is not None and ref.subject == subject and record.status is Status.OK:
+            state = ref.to_state
+    return state
+
+
+def _state_fits(transition: Transition, state: str | None) -> bool:
+    if transition.creates:
+        return state is None
+    return state is not None and state in transition.from_states
+
+
+def _refusal(
+    transition: Transition, state: str | None, actor: Actor
+) -> RefusalReason | None:
+    if not _state_fits(transition, state):
+        return RefusalReason.STATE_DIFFERS
+    if actor.kind not in transition.actors:
+        return RefusalReason.NEEDS_HUMAN
+    return None
+
+
+def judge(
+    machine: Machine, state: str | None, transition_name: str, actor: Actor
+) -> Verdict:
+    """R1: allow only if the state fits the transition and the actor kind may."""
+    transition = machine.find(transition_name)
+    if transition is None:
+        return Verdict(
+            False, RefusalReason.UNKNOWN_TRANSITION,
+            f"no transition named {transition_name!r}",
+        )
+    reason = _refusal(transition, state, actor)
+    if reason is None:
+        return Verdict(True)
+    if reason is RefusalReason.STATE_DIFFERS:
+        wanted = (
+            "a new subject" if transition.creates else " or ".join(transition.from_states)
+        )
+        return Verdict(False, reason, f"state is {state!r}, needs {wanted}")
+    return Verdict(False, reason, f"{transition_name!r} needs a human decision")
+
+
+def allowed(
+    machine: Machine, state: str | None, actor: Actor, include_unreachable: bool = False
+) -> tuple[AllowedTransition, ...]:
+    """R3: the transitions out of ``state``, each with an allowed flag and a reason.
+
+    Transitions whose from-states do not include ``state`` are left out unless
+    ``include_unreachable`` is set (then they carry ``STATE_DIFFERS``).
+    """
+    result: list[AllowedTransition] = []
+    for transition in machine.transitions:
+        reason = _refusal(transition, state, actor)
+        if reason is RefusalReason.STATE_DIFFERS and not include_unreachable:
+            continue
+        result.append(AllowedTransition(transition, reason is None, reason))
+    return tuple(result)
+
+
+def next_steps(
+    machine: Machine,
+    state: str | None,
+    actor: Actor,
+    command_for: Callable[[Transition], str],
+) -> tuple[NextStep, ...]:
+    """R10: next steps derived from the state by R3, never written per command."""
+    steps: list[NextStep] = []
+    for entry in allowed(machine, state, actor):
+        transition = entry.transition
+        steps.append(
+            NextStep(
+                command=command_for(transition),
+                transition=transition.name,
+                actors=tuple(sorted(transition.actors, key=lambda k: k.value)),
+                allowed=entry.allowed,
+                effect=f"{state or 'none'} -> {transition.to_state}",
+                needs="human" if entry.reason is RefusalReason.NEEDS_HUMAN else None,
+            )
+        )
+    return tuple(steps)
