@@ -101,9 +101,9 @@ mistakes them for guarantees, and they are out of scope for security reports.
   caller that means to get around it can. It does not see `bash -c "..."` or
   `eval "..."`, a `$(...)` that builds the actor value (it denies any value
   with `$` or a backtick instead of reading it), a variable that points at the
-  entry script, the entry script called through a symlink of another name (it
-  matches the file name of the resolved entry),
-  another script that is written and then run, `env -S '...'`, or assignments
+  entry script, the entry script called through a symlink or a copy of another
+  name (it matches the file name of the resolved entry), the entry script run
+  from Python code (`python3 -c` with `runpy`), another script that is written and then run, `env -S '...'`, or assignments
   after `nohup`, `sudo`, `timeout`, `nice` or `xargs`; a human-only command run
   behind those is still caught by the check on the entry script. It also blocks
   too much in one case: a heredoc line that starts with the actor assignment, or
