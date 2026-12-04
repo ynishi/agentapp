@@ -1,0 +1,51 @@
+{
+  "actor": "Yutaka Nishimura",
+  "artifacts": [
+    {
+      "address": "925d157c362c16765cfbb8d754cf7a2df9fbdb4b",
+      "hash": "sha256:83b924d413bc8e9412884c8d7f623710e701aafdfbbfa88d3be458d74c7224fb",
+      "link": "tests",
+      "name": "pylib/tests/plan/test_end_to_end.py",
+      "space": "file",
+      "state": "present"
+    },
+    {
+      "address": "aebb1ddd840f33ed8c5b4df6f4efacb963ce9f76",
+      "hash": "sha256:205ab27befda5b15d3ff892af7ea3e80a023aa653c7ea2e31cb0c38b5e89271b",
+      "link": "tests",
+      "name": "pylib/tests/test_django_form.py",
+      "space": "file",
+      "state": "present"
+    }
+  ],
+  "at": 1796349683524,
+  "expires": null,
+  "frame": [
+    {
+      "address": "a9f8ca48807c9d519fb5788db22032dafb65c9ee",
+      "hash": "sha256:9fb863849acce8f29a46923f872e541391df874da6ec3ff8024e6464690f8804",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "6"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23e9e-6d98-71b1-941e-4bbae3daec2e"
+    }
+  ],
+  "id": "01a23ec8-ebb4-70b0-ac47-bba926b1d9b3",
+  "kind": "decision",
+  "reason": "read the findings, requirements, decisions and verifications; they hold for the prototype",
+  "revision": "e0700f7278745635d70483f027327e41af8a388a",
+  "seen": "sha256:0d98cc65ac042333aec090c72d45fcda28dcccd5b6df39a489cbea3e8803aaca",
+  "seen_address": "5949905e73cdbfdff9fe6378ab4e2e1e5fbc9aa1",
+  "subject": "01a23e9e-6d98-71b1-941e-4bc2a627f581",
+  "v": 1,
+  "verb": "approve"
+}

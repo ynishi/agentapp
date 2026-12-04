@@ -1,0 +1,50 @@
+{
+  "actor": "Yutaka Nishimura",
+  "at": 1796349683524,
+  "expires": null,
+  "frame": [
+    {
+      "address": "349a015f5d725cdcecd356222d085aefd6722fda",
+      "hash": "sha256:77cdfd74cc7909b28dd94139168451c6ec04405f34426f39e5fc6bea6cc787a5",
+      "key": {
+        "book": "requirement",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "REQ",
+          "tail": {
+            "kind": "number",
+            "value": "4"
+          }
+        }
+      },
+      "link": "serves",
+      "target": "01a23e9e-6d98-71b1-941e-4bb2e1c5772e"
+    },
+    {
+      "address": "5b3fb2bb80ad4f9f816ed63c390383179ed1d6eb",
+      "hash": "sha256:96fb75814c3b2281535ba76904f17467a7b434cf3987caa269c6a2a9c767c9fc",
+      "key": {
+        "book": "requirement",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "REQ",
+          "tail": {
+            "kind": "number",
+            "value": "5"
+          }
+        }
+      },
+      "link": "serves",
+      "target": "01a23e9e-6d98-71b1-941e-4bb3e3d6234f"
+    }
+  ],
+  "id": "01a23ec8-ea5c-768c-8c9d-6299d6067bc9",
+  "kind": "decision",
+  "reason": "read the findings, requirements, decisions and verifications; they hold for the prototype",
+  "revision": "e0700f7278745635d70483f027327e41af8a388a",
+  "seen": "sha256:69e0a7ec2c71a6166644aeac4500f1ccd3fd8c6bbf9897a56d3d395cc59dd44e",
+  "seen_address": "4ecbb14cacff1ff95e2dd765fc544cab6521d8be",
+  "subject": "01a23e9e-6d98-71b1-941e-4bbb0a6bbfad",
+  "v": 1,
+  "verb": "approve"
+}

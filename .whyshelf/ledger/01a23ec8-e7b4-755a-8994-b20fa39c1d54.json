@@ -1,0 +1,15 @@
+{
+  "actor": "Yutaka Nishimura",
+  "at": 1796349683524,
+  "expires": null,
+  "frame": [],
+  "id": "01a23ec8-e7b4-755a-8994-b20fa39c1d54",
+  "kind": "decision",
+  "reason": "read the findings, requirements, decisions and verifications; they hold for the prototype",
+  "revision": "e0700f7278745635d70483f027327e41af8a388a",
+  "seen": "sha256:233c8ca5965dcad9587b4a1e19322339892f5ea771e66c0d7bfc99bc026842b5",
+  "seen_address": "d8792dee75671aace5d3b5ebf16eb307ff6e7105",
+  "subject": "01a23e9e-6d98-71b1-941e-4baeaa818e93",
+  "v": 1,
+  "verb": "approve"
+}

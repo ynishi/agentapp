@@ -1,0 +1,77 @@
+{
+  "actor": "Yutaka Nishimura",
+  "artifacts": [
+    {
+      "address": "b440cf039ea8a3aacd33fe9db1903d171bdb41d0",
+      "hash": "sha256:0188528ff415da2d4e1d35923d3a985a7d264b9639a7926bd0b4b9a81784462e",
+      "link": "tests",
+      "name": "pylib/tests/test_run.py",
+      "space": "file",
+      "state": "present"
+    }
+  ],
+  "at": 1796349683524,
+  "expires": null,
+  "frame": [
+    {
+      "address": "90afbb537bf22f507fe1033fff068921cbf7ae40",
+      "hash": "sha256:a0912ff819e9b03f6ba70d3c2f47ad95f2d29ab3488e09bbb25c40b38e46e8bc",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "2"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23e9e-6d98-71b1-941e-4bb67e4f2673"
+    },
+    {
+      "address": "686140cdc2c3d00aeebd2a06c42e5b25969a54e9",
+      "hash": "sha256:a365b8ac7617b43befa84a633626e224d3bd5437c72437bfa11754e5610a8a27",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "3"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23e9e-6d98-71b1-941e-4bb78b79d100"
+    },
+    {
+      "address": "5b8701084996b2a93ac45b76f36ea49693ff988a",
+      "hash": "sha256:96ebe4349ef72b063feab78143723d3fc83c58624927ae43ed68ba2f139826d0",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "5"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23e9e-6d98-71b1-941e-4bb94272a0a8"
+    }
+  ],
+  "id": "01a23ec8-eaf0-708b-9d75-ceefec94cba0",
+  "kind": "decision",
+  "reason": "read the findings, requirements, decisions and verifications; they hold for the prototype",
+  "revision": "e0700f7278745635d70483f027327e41af8a388a",
+  "seen": "sha256:890e6d4b2027d195ddca0912499acd85937ecf8f164ce05b6ab08043f4a77b64",
+  "seen_address": "19236ef4d9402df5781eefcec669f3df8d576ab8",
+  "subject": "01a23e9e-6d98-71b1-941e-4bbe4c4bf564",
+  "v": 1,
+  "verb": "approve"
+}

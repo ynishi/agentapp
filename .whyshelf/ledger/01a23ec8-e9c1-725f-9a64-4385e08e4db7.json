@@ -1,0 +1,33 @@
+{
+  "actor": "Yutaka Nishimura",
+  "at": 1796349683524,
+  "expires": null,
+  "frame": [
+    {
+      "address": "cf81a40cfeaa87a7e202b7712bba2fb167cf11dd",
+      "hash": "sha256:16d6c1933b7d4ba6cf5ff195aab31bbd443e45f89061b23630399bcd1e167f8a",
+      "key": {
+        "book": "requirement",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "REQ",
+          "tail": {
+            "kind": "number",
+            "value": "3"
+          }
+        }
+      },
+      "link": "serves",
+      "target": "01a23e9e-6d98-71b1-941e-4bb181223a39"
+    }
+  ],
+  "id": "01a23ec8-e9c1-725f-9a64-4385e08e4db7",
+  "kind": "decision",
+  "reason": "read the findings, requirements, decisions and verifications; they hold for the prototype",
+  "revision": "e0700f7278745635d70483f027327e41af8a388a",
+  "seen": "sha256:73e740a6fbf6d626a2a1d4b344c4b8f75822c978942995fd2a8b49836186d7d3",
+  "seen_address": "6a5499c69833661415e2261c4908cd65dfd1f435",
+  "subject": "01a23e9e-6d98-71b1-941e-4bb869919093",
+  "v": 1,
+  "verb": "approve"
+}
