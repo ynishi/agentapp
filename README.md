@@ -39,11 +39,30 @@ Every run prints one JSON object: `status` (`ok`, `refused`, `failed`, `unusable
 
 `pylib/plan/management/commands/hello.py` is written in Django's documented form only (no framework-specific names), to show that such a command runs unchanged; what it writes with `self.stdout` ends up in `text`.
 
+## Second sample: viewpoint
+
+`pylib/viewpoint/` keeps review viewpoints, the things a review should check. An AI may propose and revise them; only a human decides which are in force. The title and check text live only in the ledger.
+
+```text
+(none) -propose-> proposed -adopt (human)-> active -retire (human)-> retired
+                     └-reject (human)-> rejected     active -revise-> proposed
+```
+
+```sh
+vp="python3 -I pylib/viewpoint/manage.py"
+
+$vp init
+$vp propose "Errors documented" --check "every public function documents its errors"
+AGENTAPP_ACTOR=human:alice $vp adopt V-1 --reason "fine"
+$vp status
+```
+
 ## Layout
 
 ```text
 pylib/agentapp/   the framework
 pylib/plan/       the sample app
+pylib/viewpoint/  the second sample app
 pylib/tests/      tests, run with unittest
 scripts/test.py   the test runner
 books/            requirements, decisions and verifications (whyshelf books)
