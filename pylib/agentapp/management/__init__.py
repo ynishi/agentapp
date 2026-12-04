@@ -1,5 +1,347 @@
-"""The vocabulary of Django-shaped management commands.
+"""Entry points: ``execute_from_command_line``, ``call_command`` and ``run_command``.
 
-``base`` holds the classes a command module imports; ``registry`` finds and
-describes the commands of an app. The execution entry points are added later.
+The entry holds no decisions. It resolves a command and its arguments, hands a
+``Call`` to ``agentapp.app.run.run`` (the one execution path), and prints or
+returns what comes back.
+
+Binding to an app. There is one app per run: the one whose ``manage.py`` ran.
+
+- Command line: the app's ``manage.py`` calls
+  ``execute_from_command_line(sys.argv, app="<package>")`` (a package name, or
+  the imported package). The project root is the current directory; the ledger
+  is ``<root>/.agentapp/<package>/ledger.jsonl``. The app's commands are in
+  ``<package>/management/commands/`` and its machine is the ``MACHINE`` value
+  of ``<package>/machine.py`` (none: a machine with no transitions).
+- From code: ``call_command`` and ``run_command`` use the app set by
+  ``with use_app("<package>"): ...``. Outside that block they raise
+  ``RuntimeError``. They run the same path, so they leave records too.
+  A command must not call them from inside ``handle``: the ledger lock is
+  already held, and the nested run is answered ``unusable`` instead of waiting.
 """
+
+from __future__ import annotations
+
+import importlib
+import sys
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from types import ModuleType
+from typing import Any, Callable, Iterator, Mapping, TextIO
+
+from agentapp.app.run import Call, run
+from agentapp.domain.actor import Actor
+from agentapp.domain.machine import Machine
+from agentapp.domain.outcome import ErrorInfo, Outcome, Status, exit_code, to_json
+from agentapp.domain.record import Record
+from agentapp.infra.runtime import Runtime, default_runtime
+from agentapp.management import adapt
+from agentapp.management.base import (
+    UNSUPPORTED_FLAGS,
+    UNSUPPORTED_OPTIONS,
+    VERSION,
+    AiContext,
+    CommandError,
+    CommandParser,
+    Refused,
+    parse_call_arguments,
+)
+from agentapp.management.registry import (
+    BUILTIN_NAMES,
+    CommandSpec,
+    Discovery,
+    discover,
+    load_command_class,
+)
+
+__all__ = [
+    "App", "AppError", "Binding", "CommandError", "Refused",
+    "call_command", "execute_from_command_line", "load_app", "run_command",
+    "run_from_argv", "use_app",
+]
+
+HELP_SENTENCES: tuple[str, ...] = (
+    "Standard output is one JSON object; what a command writes with self.stdout is in its 'text'.",
+    "Every run is recorded in the app's ledger, whatever its outcome.",
+    "Import from agentapp.management.base, not from django.",
+    "There is one app: the one whose manage.py ran.",
+)
+HELP_WORDS = ("help", "--help", "-h")
+
+
+class AppError(Exception):
+    """The app named at the entry point cannot be loaded."""
+
+
+@dataclass(frozen=True)
+class App:
+    package: str
+    directory: Path
+    machine: Machine
+
+    @property
+    def commands_dir(self) -> Path:
+        return self.directory / "management" / "commands"
+
+
+@dataclass(frozen=True)
+class Binding:
+    """The app, how to reach its ledger and the clock, and the program name for usage text."""
+
+    app: App
+    runtime: Runtime
+    prog: str = "manage.py"
+
+
+def load_app(app: str | ModuleType | App, machine: Machine | None = None) -> App:
+    """The App for a package name or module. ``machine`` overrides ``machine.py``."""
+    if isinstance(app, App):
+        return app
+    package = app if isinstance(app, str) else app.__name__
+    try:
+        module = importlib.import_module(package)
+        directory = Path(next(iter(module.__path__)))
+        return App(package, directory, machine or _load_machine(package))
+    except (ImportError, AttributeError, StopIteration) as exc:
+        raise AppError(f"{type(exc).__name__}: {exc}") from exc
+
+
+def _load_machine(package: str) -> Machine:
+    try:
+        module = importlib.import_module(f"{package}.machine")
+    except ModuleNotFoundError as exc:
+        if exc.name == f"{package}.machine":
+            return Machine((), ())
+        raise
+    return module.MACHINE  # type: ignore[no-any-return]
+
+
+def _binding(
+    app: str | ModuleType | App,
+    root: Path | None,
+    runtime: Runtime | None,
+    machine: Machine | None,
+    environ: Mapping[str, str] | None,
+    prog: str = "manage.py",
+) -> Binding:
+    loaded = load_app(app, machine)
+    if runtime is None:
+        runtime = default_runtime(root or Path.cwd(), loaded.package, loaded.directory, environ)
+    return Binding(loaded, runtime, prog)
+
+
+_current: Binding | None = None
+
+
+@contextmanager
+def use_app(
+    app: str | ModuleType | App,
+    *,
+    root: Path | None = None,
+    runtime: Runtime | None = None,
+    machine: Machine | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> Iterator[Binding]:
+    """Bind ``call_command`` and ``run_command`` to an app for the ``with`` block."""
+    global _current
+    previous = _current
+    _current = _binding(app, root, runtime, machine, environ)
+    try:
+        yield _current
+    finally:
+        _current = previous
+
+
+# Resolving a command (steps 1 and 2).
+
+@dataclass(frozen=True)
+class _Prepared:
+    call: Call | None  # None: nothing to run (--help or --version of a command)
+    box: adapt.Box
+    exit_code: int = 0
+
+
+def _resolve(binding: Binding, name: str) -> tuple[Discovery, CommandSpec | None, ErrorInfo | None]:
+    discovery = discover(binding.app.package, binding.app.commands_dir)
+    if discovery.fatal:
+        return discovery, None, adapt.problem_error(discovery.fatal[0])
+    if name in BUILTIN_NAMES:
+        return discovery, None, adapt.not_implemented(name)  # U5 replaces this
+    if name in discovery.specs:
+        return discovery, discovery.specs[name], None
+    for problem in discovery.problems:
+        if problem.name == name:
+            return discovery, None, adapt.problem_error(problem)
+    known = sorted(discovery.specs) + sorted(BUILTIN_NAMES)
+    return discovery, None, adapt.unknown_command(name, known)
+
+
+def _command_for(specs: Mapping[str, CommandSpec]) -> Callable[[str, str | None], str]:
+    by_transition: dict[str, CommandSpec] = {}
+    for name in sorted(specs):
+        spec = specs[name]
+        if spec.transition and spec.transition not in by_transition:
+            by_transition[spec.transition] = spec
+
+    def command_for(transition: str, subject: str | None) -> str:
+        spec = by_transition.get(transition)
+        if spec is None:
+            return transition
+        return f"{spec.name} {subject}" if spec.subject_arg and subject else spec.name
+
+    return command_for
+
+
+def _prepare(
+    binding: Binding,
+    name: str,
+    record_args: tuple[str, ...],
+    parse: Callable[[CommandParser], dict[str, Any]],
+    stdout: TextIO | None,
+    stderr: TextIO | None,
+    echo_errors: bool,
+) -> _Prepared:
+    box = adapt.Box()
+    discovery, spec, error = _resolve(binding, name)
+    if spec is None:
+        return _Prepared(Call(name, record_args, problem=error), box)
+    command = load_command_class(binding.app.package, name)(stdout=stdout, stderr=stderr)
+    parser = command.create_parser(binding.prog, name)
+    try:
+        parsed = parse(parser)
+    except SystemExit as exc:
+        if not exc.code:
+            return _Prepared(None, box)
+        error = adapt.argument_error(name, exc)
+    except (CommandError, TypeError) as exc:
+        box.error = exc
+        error = adapt.argument_error(name, exc)
+    else:
+        subject = parsed.get(spec.subject_arg) if spec.subject_arg else None
+
+        def execute(actor: Actor, state: str | None, records: tuple[Record, ...]) -> Outcome:
+            context = AiContext(actor, state, records)
+            return adapt.execute(spec, command, parsed, context, box, echo_errors)
+
+        call = Call(
+            name, record_args, execute, None, spec.transition,
+            None if subject is None else str(subject), _command_for(discovery.specs),
+        )
+        return _Prepared(call, box)
+    return _Prepared(Call(name, record_args, problem=error), box)
+
+
+# The command line.
+
+def _cli_parser(rest: list[str]) -> Callable[[CommandParser], dict[str, Any]]:
+    def parse(parser: CommandParser) -> dict[str, Any]:
+        for token in rest:
+            if token.split("=")[0] in UNSUPPORTED_FLAGS:
+                raise CommandError(f"Error: {token.split('=')[0]} is not supported by this framework")
+        return vars(parser.parse_args(rest))
+
+    return parse
+
+
+def help_text(binding: Binding) -> str:
+    """The four sentences, then the commands: the machine's order first, then built-ins."""
+    discovery = discover(binding.app.package, binding.app.commands_dir)
+    order = {t.name: i for i, t in enumerate(binding.app.machine.transitions)}
+    specs = discovery.specs
+    names = sorted(specs, key=lambda n: (order.get(specs[n].transition or "", len(order)), n))
+    lines = [f"usage: {binding.prog} <command> [options]", "", *HELP_SENTENCES, "", "Commands:"]
+    lines += [f"  {n:<12} {specs[n].help}".rstrip() for n in names]
+    lines += [f"  {n:<12} (built-in)" for n in sorted(BUILTIN_NAMES)]
+    lines += [f"  {p.name:<12} (unusable: {p.what})" for p in discovery.problems]
+    return "\n".join(lines)
+
+
+def run_from_argv(
+    argv: list[str] | None = None,
+    *,
+    app: str | ModuleType | App,
+    root: Path | None = None,
+    runtime: Runtime | None = None,
+    machine: Machine | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> int:
+    """Run one command line and return the exit code. Prints the envelope on stdout."""
+    args = list(sys.argv if argv is None else argv)
+    rest = args[1:]
+    try:
+        binding = _binding(app, root, runtime, machine, environ, Path(args[0]).name if args else "manage.py")
+    except AppError as exc:
+        return _emit(adapt.bare_outcome(rest[0] if rest else "", adapt.app_error(str(exc))))
+    if not rest or rest[0] in HELP_WORDS:
+        print(help_text(binding))
+        return 0
+    if rest[0] == "--version":
+        print(VERSION)
+        return 0
+    prepared = _prepare(
+        binding, rest[0], tuple(rest[1:]), _cli_parser(rest[1:]), None, sys.stderr, True
+    )
+    if prepared.call is None:
+        return prepared.exit_code
+    return _emit(run(prepared.call, binding.app.machine, binding.runtime))
+
+
+def _emit(outcome: Outcome) -> int:
+    print(to_json(outcome))
+    sys.stdout.flush()
+    return exit_code(outcome)
+
+
+def execute_from_command_line(
+    argv: list[str] | None = None, *, app: str | ModuleType | App, **kwargs: Any
+) -> None:
+    """The entry point of an app's ``manage.py``; exits with the run's exit code."""
+    sys.exit(run_from_argv(argv, app=app, **kwargs))
+
+
+# From code.
+
+def _api_call(
+    name: str, args: tuple[Any, ...], options: dict[str, Any]
+) -> tuple[Outcome | None, adapt.Box]:
+    if _current is None:
+        raise RuntimeError("no app is bound; use 'with use_app(<package>):' first")
+    binding = _current
+    stdout, stderr = options.pop("stdout", None), options.pop("stderr", None)
+    record_args = tuple(str(a) for a in args) + tuple(
+        f"--{k.replace('_', '-')}={v}" for k, v in sorted(options.items())
+    )
+
+    def parse(parser: CommandParser) -> dict[str, Any]:
+        unsupported = [k for k in options if k in UNSUPPORTED_OPTIONS]
+        if unsupported:
+            raise CommandError(f"Error: {unsupported[0]} is not supported by this framework")
+        return parse_call_arguments(parser, args, options)
+
+    prepared = _prepare(binding, name, record_args, parse, stdout, stderr, False)
+    if prepared.call is None:
+        return None, prepared.box
+    return run(prepared.call, binding.app.machine, binding.runtime), prepared.box
+
+
+def run_command(name: str, *args: Any, **options: Any) -> Outcome:
+    """Run a command through the one path and return its Outcome (never raises for a status).
+
+    ``--help`` or ``--version`` in ``args`` runs nothing and leaves no record;
+    the Outcome is then ``ok`` with no record number.
+    """
+    outcome, _ = _api_call(name, args, options)
+    return outcome if outcome is not None else Outcome(Status.OK, name, "unknown")
+
+
+def call_command(name: str, *args: Any, **options: Any) -> Any:
+    """Django's ``call_command``, through the one path: a record is left.
+
+    Returns what ``handle()`` returned. A refusal raises ``Refused``; an
+    argument error raises ``CommandError("Error: ...")``; a ``CommandError`` or
+    another exception from ``handle()`` is raised again as it was.
+    """
+    outcome, box = _api_call(name, args, options)
+    if outcome is None or outcome.status is Status.OK:
+        return box.value
+    raise adapt.caller_error(outcome, box)

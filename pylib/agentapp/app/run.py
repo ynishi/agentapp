@@ -1,0 +1,260 @@
+"""The single execution path: every run of every command goes through ``run``.
+
+``run`` owns R5 (one exclusive transaction from reading to appending), R6 (one
+call record per run, whatever the status), R7 (an app-changed record when the
+app's version differs from the last record's), R14 (a missing, broken or
+unreadable ledger makes the run unusable and nothing executes) and R10 (next
+steps from the state after the run).
+
+It knows nothing of Django's vocabulary. The caller resolves the command and
+its arguments (steps 1 and 2) into a ``Call``: either a ready executor, or an
+error found before the lock was taken. Running the command and turning what it
+did into an ``Outcome`` is the executor's job (``management/adapt.py``).
+
+Not recorded, because there is nothing to write them to or about: a run whose
+ledger is missing or broken, and a run whose actor setting is malformed.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from typing import Callable, Protocol
+
+from agentapp.app.ports import (
+    ActorSource,
+    Clock,
+    LedgerBroken,
+    LedgerHandle,
+    LedgerMissing,
+    LedgerStore,
+    SourceHasher,
+)
+from agentapp.domain.actor import Actor
+from agentapp.domain.machine import Machine, RefusalReason, fold, judge, next_steps
+from agentapp.domain.outcome import ErrorInfo, Outcome, StateChange, Status
+from agentapp.domain.record import (
+    Invocation,
+    Record,
+    RecordKind,
+    TransitionRef,
+    make_record,
+    verify,
+)
+
+# What the executor gets: the actor, the subject's state before the run, and the
+# ledger so far. It returns an Outcome (status, text, data, error, returncode);
+# ``run`` fills in the command, actor, state change, next steps and record.
+Executor = Callable[[Actor, str | None, tuple[Record, ...]], Outcome]
+CommandFor = Callable[[str, str | None], str]
+
+INVALID_ACTOR = "invalid"
+
+
+class Ports(Protocol):
+    """The ports ``run`` needs; ``infra.runtime.Runtime`` has all of them."""
+
+    ledger: LedgerStore
+    clock: Clock
+    hasher: SourceHasher
+    actors: ActorSource
+
+
+def _bare_command(transition: str, subject: str | None) -> str:
+    return transition
+
+
+@dataclass(frozen=True)
+class Call:
+    """One resolved run. ``problem`` is set instead of ``execute`` when steps 1-2 failed.
+
+    ``transition`` and ``subject`` come from the command's ``for_ai`` mark and
+    its parsed arguments. A transition that creates a subject may leave
+    ``subject`` unset; the executor's data must then carry ``"subject"``.
+    """
+
+    command: str
+    args: tuple[str, ...]
+    execute: Executor | None = None
+    problem: ErrorInfo | None = None
+    transition: str | None = None
+    subject: str | None = None
+    command_for: CommandFor = _bare_command
+
+
+@dataclass(frozen=True)
+class _Decision:
+    outcome: Outcome
+    ref: TransitionRef | None = None
+    subject: str | None = None
+    state: str | None = None  # the subject's state after the run
+
+
+_running = False
+
+
+def unusable(command: str, actor: str, error: ErrorInfo) -> Outcome:
+    return Outcome(Status.UNUSABLE, command, actor, error=error)
+
+
+def run(call: Call, machine: Machine, ports: Ports) -> Outcome:
+    """Run one call through the nine steps and return its Outcome."""
+    global _running
+    if _running:
+        return unusable(call.command, INVALID_ACTOR, ErrorInfo(
+            "a command started another run while it was running",
+            "the ledger lock is held for the whole run, so a nested run would wait for itself",
+            "do the work in one command, or call the other command from outside any command",
+        ))
+    _running = True
+    try:
+        return _guarded(call, machine, ports)
+    finally:
+        _running = False
+
+
+def _guarded(call: Call, machine: Machine, ports: Ports) -> Outcome:
+    try:
+        actor = ports.actors.actor()
+    except ValueError as exc:
+        return unusable(call.command, INVALID_ACTOR, ErrorInfo(
+            "the actor setting is malformed", str(exc),
+            "set AGENTAPP_ACTOR to 'human:<name>' or 'ai:<name>', or unset it",
+        ))
+    try:
+        with ports.ledger.transact() as handle:
+            return _locked(call, machine, ports, actor, handle)
+    except LedgerMissing:
+        return unusable(call.command, str(actor), ErrorInfo(
+            "the ledger does not exist", "the state directory has not been created",
+            "run the init command in the project root",
+        ))
+    except LedgerBroken as exc:
+        return unusable(call.command, str(actor), _broken(str(exc)))
+
+
+def _broken(detail: str) -> ErrorInfo:
+    return ErrorInfo(
+        "the ledger is broken or unreadable", detail,
+        "run the audit verify command and repair the ledger before anything else",
+        ("do not delete or edit the ledger to get past this",),
+    )
+
+
+def _locked(
+    call: Call, machine: Machine, ports: Ports, actor: Actor, handle: LedgerHandle
+) -> Outcome:
+    records = handle.records()
+    check = verify(records)
+    if not check.ok:
+        return unusable(call.command, str(actor), _broken(
+            f"record {check.broken_seq} does not match its hash chain"
+        ))
+    decision = _decide(call, machine, actor, tuple(records))
+    outcome = decision.outcome
+    seq = _append(handle, records, call, actor, ports, decision)
+    steps = ()
+    if decision.subject is not None:
+        steps = next_steps(
+            machine, decision.state, actor,
+            lambda t: call.command_for(t.name, decision.subject),
+        )
+    return replace(outcome, record=seq, next=steps)
+
+
+def _decide(
+    call: Call, machine: Machine, actor: Actor, records: tuple[Record, ...]
+) -> _Decision:
+    name, who = call.command, str(actor)
+    if call.problem is not None or call.execute is None:
+        return _Decision(unusable(name, who, call.problem or _no_executor()))
+    state = fold(records, call.subject) if call.subject else None
+    base = _Decision(Outcome(Status.OK, name, who), subject=call.subject, state=state)
+    if call.transition is not None:
+        gate = _gate(call, machine, actor, state)
+        if gate is not None:
+            return replace(base, outcome=gate)
+    result = replace(call.execute(actor, state, records), command=name, actor=who)
+    if result.status is not Status.OK or call.transition is None:
+        return replace(base, outcome=result)
+    return _apply(call, machine, result, base)
+
+
+def _no_executor() -> ErrorInfo:
+    return ErrorInfo("the command has nothing to run", "no executor", "report this as a bug")
+
+
+def _gate(call: Call, machine: Machine, actor: Actor, state: str | None) -> Outcome | None:
+    """Step 6 before ``handle``: an Outcome when the run must not go on, else ``None``."""
+    name, who = call.command, str(actor)
+    transition = machine.find(call.transition or "")
+    if transition is None:
+        return unusable(name, who, ErrorInfo(
+            f"'{name}' is tied to the transition '{call.transition}', which the machine lacks",
+            "the app's machine and its commands disagree",
+            f"add '{call.transition}' to the machine, or change the for_ai mark",
+        ))
+    if call.subject is None and not transition.creates:
+        return unusable(name, who, ErrorInfo(
+            f"'{name}' changes '{transition.name}' but names no subject",
+            "a transition that does not create a subject needs one",
+            "give for_ai(transition=..., subject=<argument name>) the argument holding the id",
+        ))
+    verdict = judge(machine, state, transition.name, actor)
+    if verdict.allowed:
+        return None
+    fix = (
+        "a human must take this step; take one of the allowed steps in next instead"
+        if verdict.reason is RefusalReason.NEEDS_HUMAN
+        else "take one of the allowed steps in next"
+    )
+    return Outcome(
+        Status.REFUSED, name, who,
+        error=ErrorInfo.refused(f"'{name}' is refused", verdict.message, fix),
+    )
+
+
+def _apply(call: Call, machine: Machine, result: Outcome, base: _Decision) -> _Decision:
+    """A successful run with a transition: find the subject, write the transition."""
+    transition = machine.find(call.transition or "")
+    subject = call.subject or result.data.get("subject")
+    if transition is None or not isinstance(subject, str) or not subject:
+        return replace(base, outcome=unusable(result.command, result.actor, ErrorInfo(
+            f"'{call.command}' ran but did not say which subject it created",
+            "a command that creates a subject must return a dict with a 'subject' entry",
+            "return {'subject': <id>, ...} from handle()",
+        )))
+    change = StateChange(subject, base.state, transition.to_state)
+    ref = TransitionRef(subject, transition.name, base.state, transition.to_state)
+    return _Decision(replace(result, state=change), ref, subject, transition.to_state)
+
+
+def _append(
+    handle: LedgerHandle,
+    records: list[Record],
+    call: Call,
+    actor: Actor,
+    ports: Ports,
+    decision: _Decision,
+) -> int:
+    """Steps 5 and 8: the app-changed record when the version moved, then the call record."""
+    now, version = ports.clock.now(), ports.hasher.app_version()
+    chain = list(records)
+    if chain and chain[-1].invocation.app_version != version:
+        changed = Invocation(
+            str(actor), "app-changed", (), now, version, chain[-1].invocation.app_version
+        )
+        _add(handle, chain, make_record(chain, RecordKind.APP_CHANGED, changed, Status.OK))
+    invocation = Invocation(str(actor), call.command, call.args, now, version)
+    record = make_record(
+        chain, RecordKind.CALL, invocation, decision.outcome.status, decision.ref
+    )
+    _add(handle, chain, record)
+    return record.seq
+
+
+def _add(handle: LedgerHandle, chain: list[Record], record: Record) -> None:
+    handle.append(record)
+    chain.append(record)
+
+
+__all__ = ["Call", "Executor", "Ports", "run", "unusable"]
