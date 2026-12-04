@@ -1,0 +1,50 @@
+{
+  "actor": "Yutaka Nishimura",
+  "at": 1796356302626,
+  "expires": null,
+  "frame": [
+    {
+      "address": "e69cd374f1bb84b89aaaa788b3ce22cc8215b837",
+      "hash": "sha256:67a1eabafa6beee5dba61fc2f6f51e9b440f6003c8c187f5ba3f63c57266d232",
+      "key": {
+        "book": "requirement",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "REQ",
+          "tail": {
+            "kind": "number",
+            "value": "2"
+          }
+        }
+      },
+      "link": "serves",
+      "target": "01a23e9e-6d98-71b1-941e-4bb0a915bc56"
+    },
+    {
+      "address": "7f1730a685c81be62c5ef2f2cc9621d8a0f42db4",
+      "hash": "sha256:1229fd14be90ed24f02d6ceeee6d149cadbe39943aec8338e6ddfe3f71ba30b6",
+      "key": {
+        "book": "requirement",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "REQ",
+          "tail": {
+            "kind": "number",
+            "value": "6"
+          }
+        }
+      },
+      "link": "serves",
+      "target": "01a23e9e-6d98-71b1-941e-4bb40690e8eb"
+    }
+  ],
+  "id": "01a23f2d-e927-775d-9c89-13543e75786c",
+  "kind": "decision",
+  "reason": "read DEC-12, DEC-13, V-9 and V-10, and DEC-11, V-2, V-7 and V-8 against the changed text and tests; they hold",
+  "revision": "2bb5244bd11e58419fb8efa093d900569ada89c5",
+  "seen": "sha256:d8406c02e8968cd54fa615339738145340944a49976c3dfd5c37a7a5f0223b71",
+  "seen_address": "544ebb4d45713677b0a4e247c0360017319d3679",
+  "subject": "01a23f29-3ef7-71f6-b484-d10b73174c48",
+  "v": 1,
+  "verb": "approve"
+}
