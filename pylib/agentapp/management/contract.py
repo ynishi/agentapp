@@ -32,7 +32,7 @@ from typing import Iterable, Mapping
 from agentapp.domain.actor import ActorKind, actor_text, human_only
 from agentapp.domain.machine import Machine, work_order
 from agentapp.infra.actor_env import ENV_VAR
-from agentapp.management.registry import ArgumentSpec, CommandSpec, commands_for
+from agentapp.management.registry import ArgumentSpec, CommandSpec, commands_for, subject_dest
 
 # How a person starts the app: the interpreter and its flags, then the entry script.
 HAND_OFF_PREFIX: tuple[str, ...] = ("python3", "-I")
@@ -130,15 +130,15 @@ def _param(arg: ArgumentSpec) -> Param:
     )
 
 
-def _value(arg: ArgumentSpec, spec: CommandSpec, subject: str | None) -> Word:
-    if subject is not None and arg.dest == spec.subject_arg:
+def _value(arg: ArgumentSpec, dest: str | None, subject: str | None) -> Word:
+    if subject is not None and arg.dest == dest:
         return SubjectWord(subject)
     return Slot(arg.dest)
 
 
-def _given(arg: ArgumentSpec, spec: CommandSpec, subject: str | None) -> bool:
+def _given(arg: ArgumentSpec, dest: str | None, subject: str | None) -> bool:
     """The argument goes in the words: it is required, or it holds the subject we know."""
-    return arg.required or (subject is not None and arg.dest == spec.subject_arg)
+    return arg.required or (subject is not None and arg.dest == dest)
 
 
 def command_line(
@@ -160,14 +160,15 @@ def _line_of(spec: CommandSpec, subject: str | None) -> CommandLine:
     """The command line of one command: used for the command a transition names,
     and for a command that takes no transition."""
     # A command with no subject argument has nowhere to put a subject id.
-    subject = subject if spec.subject_arg is not None else None
-    given = [a for a in spec.arguments if _given(a, spec, subject)]
-    words: list[Word] = [_value(a, spec, subject) for a in given if not a.flags]
+    dest = subject_dest(spec)
+    subject = subject if dest is not None else None
+    given = [a for a in spec.arguments if _given(a, dest, subject)]
+    words: list[Word] = [_value(a, dest, subject) for a in given if not a.flags]
     for arg in given:
         if arg.flags:
             words.append(Literal(arg.flags[0]))
             if arg.takes_value:
-                words.append(_value(arg, spec, subject))
+                words.append(_value(arg, dest, subject))
     return CommandLine(spec.name, subject, tuple(words), tuple(_param(a) for a in spec.arguments))
 
 

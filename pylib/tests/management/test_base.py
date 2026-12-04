@@ -13,8 +13,13 @@ from agentapp.management.base import (
     BaseCommand,
     CommandError,
     CommandParser,
+    Marked,
+    NoSubjectArg,
     OutputWrapper,
     Refused,
+    SubjectArg,
+    Tied,
+    Unmarked,
     for_ai,
     marker_of,
     parse_call_arguments,
@@ -229,14 +234,20 @@ class MarkerTest(unittest.TestCase):
         class B(BaseCommand):
             pass
 
-        self.assertIsNotNone(marker_of(A))
-        self.assertIsNone(marker_of(A).transition)
-        self.assertEqual(marker_of(B).transition, "approve")
-        self.assertEqual(marker_of(B).subject, "plan_id")
-        self.assertIsNotNone(marker_of(B()))  # an instance sees its class's mark
+        self.assertEqual(marker_of(A), Marked())
+        self.assertEqual(marker_of(B), Tied("approve", SubjectArg("plan_id")))
+        self.assertEqual(marker_of(B()), marker_of(B))  # an instance sees its class's mark
 
-    def test_unmarked_class_has_no_marker(self) -> None:
-        self.assertIsNone(marker_of(Greeter))
+    def test_a_transition_without_a_subject_names_no_subject_argument(self) -> None:
+        @for_ai(transition="new")
+        class A(BaseCommand):
+            pass
+
+        self.assertEqual(marker_of(A), Tied("new", NoSubjectArg(), ()))
+
+    def test_unmarked_class_is_unmarked(self) -> None:
+        self.assertEqual(marker_of(Greeter), Unmarked())
+        self.assertEqual(marker_of(Greeter()), Unmarked())
 
     def test_for_ai_refuses_a_function_and_a_subject_without_transition(self) -> None:
         with self.assertRaises(TypeError):
@@ -253,8 +264,8 @@ class MarkerTest(unittest.TestCase):
         class B(BaseCommand):
             pass
 
-        self.assertEqual(marker_of(A).keeps, ("title", "check"))
-        self.assertEqual(marker_of(B).keeps, ())
+        self.assertEqual(marker_of(A), Tied("propose", NoSubjectArg(), ("title", "check")))
+        self.assertEqual(marker_of(B), Tied("propose", NoSubjectArg(), ()))
         with self.assertRaises(ValueError):
             for_ai(keeps=("title",))
 

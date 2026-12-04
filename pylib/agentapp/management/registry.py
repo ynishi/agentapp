@@ -13,11 +13,17 @@ import pkgutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, assert_never
 
 from agentapp.management.base import (
     DEFAULT_OPTION_DESTS,
     BaseCommand,
+    Marked,
+    NoSubjectArg,
+    Role,
+    SubjectArg,
+    Tied,
+    Unmarked,
     marker_of,
 )
 
@@ -39,10 +45,28 @@ class CommandSpec:
     name: str
     help: str
     arguments: tuple[ArgumentSpec, ...]
-    marked: bool
-    transition: str | None
-    subject_arg: str | None
-    keeps: tuple[str, ...] = ()  # dests of the arguments the transition's record keeps
+    role: Role = Unmarked()  # what ``marker_of`` read off the class
+
+    @property
+    def transition(self) -> str | None:
+        """The name of the transition the command is tied to; ``None`` when it is not tied.
+
+        Derived from ``role``. Readers that only ask "which transition, if any"
+        use this; anything that needs the subject or the kept arguments matches
+        on ``Tied``.
+        """
+        return self.role.transition if isinstance(self.role, Tied) else None
+
+
+def subject_dest(spec: CommandSpec) -> str | None:
+    """The dest of the argument holding the subject's id; ``None`` when there is none."""
+    match spec.role:
+        case Tied(subject=SubjectArg(dest=dest)):
+            return dest
+        case Tied(subject=NoSubjectArg()) | Marked() | Unmarked():
+            return None
+        case unknown:
+            assert_never(unknown)
 
 
 @dataclass(frozen=True)
@@ -125,16 +149,7 @@ def spec_from_class(name: str, command: type[BaseCommand]) -> CommandSpec:
         for a in parser._actions
         if a.dest not in DEFAULT_OPTION_DESTS
     )
-    mark = marker_of(command)
-    return CommandSpec(
-        name=name,
-        help=command.help,
-        arguments=arguments,
-        marked=mark is not None,
-        transition=mark.transition if mark else None,
-        subject_arg=mark.subject if mark else None,
-        keeps=mark.keeps if mark else (),
-    )
+    return CommandSpec(name=name, help=command.help, arguments=arguments, role=marker_of(command))
 
 
 def commands_for(transition: str, specs: Mapping[str, CommandSpec]) -> tuple[CommandSpec, ...]:
@@ -153,7 +168,7 @@ def return_problem(spec: CommandSpec, value: Any) -> tuple[str, str] | None:
     """
     if value is None or isinstance(value, str):
         return None
-    if isinstance(value, dict) and spec.marked:
+    if isinstance(value, dict) and not isinstance(spec.role, Unmarked):
         return None
     kind = type(value).__name__
     if isinstance(value, dict):
@@ -245,31 +260,50 @@ def _build(name: str, app_package: str) -> tuple[CommandSpec | None, CommandProb
             f"{type(exc).__name__}: {exc}",
             f"fix __init__ or add_arguments in management/commands/{name}.py",
         )
-    arg_dests = {a.dest for a in spec.arguments}
-    if spec.subject_arg is not None and spec.subject_arg not in arg_dests:
-        return None, CommandProblem(
-            name,
-            f"command '{name}' names a subject argument it does not have",
-            f"for_ai(subject={spec.subject_arg!r}) but add_arguments defines {sorted(arg_dests)}",
-            "make subject the dest of one of the command's arguments",
-        )
-    subject = next((a for a in spec.arguments if a.dest == spec.subject_arg), None)
-    if subject is not None and not subject.takes_value:
-        # A subject is an id: a flag that takes no value cannot carry one, and a
-        # next step could not be written back as a command line for it.
-        return None, CommandProblem(
-            name,
-            f"command '{name}' names a subject argument that takes no value",
-            f"for_ai(subject={spec.subject_arg!r}) is a flag without a value",
-            "make subject an argument that takes the subject's id",
-        )
-    problem = _keeps_problem(spec)
+    match spec.role:
+        case Tied() as tied:
+            problem = _subject_problem(spec, tied) or _keeps_problem(spec, tied)
+        case Marked() | Unmarked():
+            problem = None
+        case unknown:
+            assert_never(unknown)
     if problem is not None:
         return None, problem
     return spec, None
 
 
-def _keeps_problem(spec: CommandSpec) -> CommandProblem | None:
+def _subject_problem(spec: CommandSpec, tied: Tied) -> CommandProblem | None:
+    """The subject argument ``for_ai`` names, when the command cannot use it."""
+    match tied.subject:
+        case NoSubjectArg():
+            return None
+        case SubjectArg(dest=dest):
+            pass
+        case unknown:
+            assert_never(unknown)
+    name = spec.name
+    arg_dests = {a.dest for a in spec.arguments}
+    if dest not in arg_dests:
+        return CommandProblem(
+            name,
+            f"command '{name}' names a subject argument it does not have",
+            f"for_ai(subject={dest!r}) but add_arguments defines {sorted(arg_dests)}",
+            "make subject the dest of one of the command's arguments",
+        )
+    subject = next(a for a in spec.arguments if a.dest == dest)
+    if not subject.takes_value:
+        # A subject is an id: a flag that takes no value cannot carry one, and a
+        # next step could not be written back as a command line for it.
+        return CommandProblem(
+            name,
+            f"command '{name}' names a subject argument that takes no value",
+            f"for_ai(subject={dest!r}) is a flag without a value",
+            "make subject an argument that takes the subject's id",
+        )
+    return None
+
+
+def _keeps_problem(spec: CommandSpec, tied: Tied) -> CommandProblem | None:
     """The first kept name that cannot be kept, as a problem; ``None`` when all can.
 
     A kept argument must be given every time and carry a value, so the parsed
@@ -277,12 +311,12 @@ def _keeps_problem(spec: CommandSpec) -> CommandProblem | None:
     already names it.
     """
     by_dest = {a.dest: a for a in spec.arguments}
-    for kept in spec.keeps:
+    for kept in tied.keeps:
         argument = by_dest.get(kept)
         if argument is None:
             why = f"for_ai(keeps=...) names '{kept}' but add_arguments defines {sorted(by_dest)}"
             fix = "name only dests of the command's arguments in keeps"
-        elif kept == spec.subject_arg:
+        elif tied.subject == SubjectArg(kept):
             why = f"'{kept}' is the subject, which the record already names"
             fix = "remove the subject argument from keeps"
         elif not argument.takes_value:
@@ -308,16 +342,27 @@ def _keeps_mismatches(specs: dict[str, CommandSpec]) -> list[CommandProblem]:
     for transition in sorted({s.transition for s in specs.values() if s.transition}):
         first, *others = commands_for(transition, specs)
         for spec in others:
-            if set(spec.keeps) != set(first.keeps):
+            if set(_kept(spec)) != set(_kept(first)):
                 problems.append(CommandProblem(
                     spec.name,
                     f"command '{spec.name}' keeps other arguments than '{first.name}' "
                     f"for the same transition '{transition}'",
-                    f"'{spec.name}' keeps {sorted(spec.keeps)}, "
-                    f"'{first.name}' keeps {sorted(first.keeps)}",
+                    f"'{spec.name}' keeps {sorted(_kept(spec))}, "
+                    f"'{first.name}' keeps {sorted(_kept(first))}",
                     "make the commands of one transition keep the same arguments",
                 ))
     return problems
+
+
+def _kept(spec: CommandSpec) -> tuple[str, ...]:
+    """The dests a command's transition record keeps; none for a command not tied."""
+    match spec.role:
+        case Tied(keeps=keeps):
+            return keeps
+        case Marked() | Unmarked():
+            return ()
+        case unknown:
+            assert_never(unknown)
 
 
 def _clash(name: str) -> CommandProblem:

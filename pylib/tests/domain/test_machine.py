@@ -28,26 +28,21 @@ def transition(machine: Machine, name: str) -> Transition:
 
 class JudgeTest(unittest.TestCase):
     def test_r1_allows_when_state_and_actor_fit(self) -> None:
-        self.assertEqual(judge(PLAN, "draft", transition(PLAN, "propose"), AI), Allowed())
-        self.assertEqual(judge(PLAN, "proposed", transition(PLAN, "approve"), HUMAN), Allowed())
+        self.assertEqual(judge("draft", transition(PLAN, "propose"), AI), Allowed())
+        self.assertEqual(judge("proposed", transition(PLAN, "approve"), HUMAN), Allowed())
 
     def test_r1_creating_transition_needs_no_state(self) -> None:
-        self.assertEqual(judge(PLAN, None, transition(PLAN, "new"), AI), Allowed())
-        verdict = judge(PLAN, "draft", transition(PLAN, "new"), AI)
+        self.assertEqual(judge(None, transition(PLAN, "new"), AI), Allowed())
+        verdict = judge("draft", transition(PLAN, "new"), AI)
         self.assertEqual(verdict, StateDiffers("state is 'draft', needs a new subject"))
 
     def test_r1_refuses_when_state_differs(self) -> None:
-        verdict = judge(PLAN, "draft", transition(PLAN, "approve"), HUMAN)
+        verdict = judge("draft", transition(PLAN, "approve"), HUMAN)
         self.assertEqual(verdict, StateDiffers("state is 'draft', needs proposed"))
 
     def test_r1_refuses_ai_for_human_only_transition(self) -> None:
-        verdict = judge(PLAN, "proposed", transition(PLAN, "approve"), AI)
+        verdict = judge("proposed", transition(PLAN, "approve"), AI)
         self.assertEqual(verdict, NeedsHuman("'approve' needs a human decision"))
-
-    def test_r1_a_transition_of_another_machine_is_a_bug_not_a_verdict(self) -> None:
-        stranger = Transition("approve", ("proposed",), "approved", frozenset({ActorKind.AI}))
-        with self.assertRaises(ValueError):
-            judge(PLAN, "proposed", stranger, AI)
 
 
 class VerdictTest(unittest.TestCase):
@@ -267,7 +262,7 @@ class NextStepsTest(unittest.TestCase):
             Transition("make", (), "a", frozenset({ActorKind.AI})),
             Transition("check", ("a",), "b", frozenset({ActorKind.AI})),
         ))
-        verdict = judge(machine, "a", transition(machine, "check"), HUMAN)
+        verdict = judge("a", transition(machine, "check"), HUMAN)
         self.assertIsInstance(verdict, NotForActor)
         self.assertEqual(verdict, NotForActor("'check' is for ai, not human"))
         (step,) = next_steps(machine, "a", HUMAN, "S-1")

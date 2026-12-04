@@ -1,7 +1,22 @@
-"""V-3: an ai actor is refused a human-only transition and told the next step."""
+"""V-3: an ai actor is refused a human-only transition and told the next step.
+
+Also: what a call that is tied to a transition changes is decided where the
+call is built, and what happens when that cannot be decided.
+"""
 
 import unittest
 
+from agentapp import management
+from agentapp.app.run import (
+    Change,
+    Changing,
+    Creates,
+    CreatesNamed,
+    LedgerUse,
+    Moves,
+    Plain,
+    Unresolved,
+)
 from agentapp.domain.outcome import Status
 from tests.runapps import RunAppCase
 
@@ -75,7 +90,139 @@ class RefusalTest(RunAppCase):
         ))
         result = self.cli("ghost", "P-1")
         self.assertEqual(result.envelope["status"], "unusable")
+        self.assertEqual(
+            result.envelope["error"]["what"],
+            "'ghost' is tied to the transition 'ghost', which the machine lacks",
+        )
         self.assertEqual(len(self.ledger.stored), 1)
+        self.assertEqual(self.ledger.stored[-1].status, Status.UNUSABLE)
+
+    def test_a_command_tied_to_a_transition_the_machine_lacks_offers_no_next_steps(self) -> None:
+        """The one declared wire change of resolving the transition where the call is built.
+
+        The call never had a transition to run, so it carries no subject either,
+        and no steps are offered for the subject it was given.
+        """
+        self.cli("new", "P-1")
+        self.add_command("ghost", (
+            "from agentapp.management.base import BaseCommand, for_ai\n"
+            "@for_ai(transition='ghost', subject='plan_id')\n"
+            "class Command(BaseCommand):\n"
+            "    def add_arguments(self, parser):\n"
+            "        parser.add_argument('plan_id')\n"
+            "    def handle(self, *args, **options):\n"
+            "        return {}\n"
+        ))
+        envelope = self.cli("ghost", "P-1").envelope
+        self.assertEqual((envelope["status"], envelope["next"]), ("unusable", []))
+
+    def test_a_value_that_cannot_be_kept_is_reported_before_a_transition_the_machine_lacks(
+        self,
+    ) -> None:
+        self.add_command("ghost", (
+            "from agentapp.management.base import BaseCommand, for_ai\n"
+            "@for_ai(transition='ghost', subject='plan_id', keeps=('weight',))\n"
+            "class Command(BaseCommand):\n"
+            "    def add_arguments(self, parser):\n"
+            "        parser.add_argument('plan_id')\n"
+            "        parser.add_argument('--weight', type=float, required=True)\n"
+            "    def handle(self, *args, **options):\n"
+            "        return {}\n"
+        ))
+        envelope = self.cli("ghost", "P-1", "--weight", "nan").envelope
+        self.assertEqual(envelope["status"], "unusable")
+        self.assertEqual(envelope["error"]["what"], "'ghost' cannot keep the argument 'weight'")
+        self.assertEqual(len(self.ledger.stored), 1)
+
+    def test_a_command_that_moves_a_subject_but_names_none_is_unusable(self) -> None:
+        self.add_command("stray", (
+            "from agentapp.management.base import BaseCommand, for_ai\n"
+            "@for_ai(transition='propose')\n"
+            "class Command(BaseCommand):\n"
+            "    def handle(self, *args, **options):\n"
+            "        return {}\n"
+        ))
+        handled = len(self.calls)
+        envelope = self.cli("stray").envelope
+        self.assertEqual(envelope["status"], "unusable")
+        self.assertEqual(envelope["error"]["what"], "'stray' changes 'propose' but names no subject")
+        self.assertEqual((envelope["next"], len(self.calls)), ([], handled))
+        self.assertEqual(self.ledger.stored[-1].status, Status.UNUSABLE)
+
+
+class CallBodyTest(RunAppCase):
+    """What a call does is decided once, where it is built: ``run`` only matches on it."""
+
+    def body(self, *words: str) -> Unresolved | Plain | Changing:
+        binding = management._binding(self.package, None, self.runtime, None, None)
+        rest = list(words[1:])
+        prepared = management._prepare(
+            binding, words[0], tuple(rest), management._cli_parser(rest), None, None, False
+        )
+        assert prepared.call is not None
+        return prepared.call.body
+
+    def change(self, *words: str) -> Change:
+        body = self.body(*words)
+        assert isinstance(body, Changing), body
+        return body.change
+
+    def test_a_creating_transition_with_a_subject_argument_creates_a_named_subject(self) -> None:
+        change = self.change("new", "P-1")
+        self.assertIsInstance(change, CreatesNamed)
+        self.assertEqual((change.transition.name, change.subject), ("new", "P-1"))  # type: ignore[union-attr]
+
+    def test_a_creating_transition_without_one_leaves_the_subject_to_the_command(self) -> None:
+        change = self.change("spawn")
+        self.assertIsInstance(change, Creates)
+        self.assertEqual(change.transition.name, "new")
+
+    def test_an_empty_subject_id_leaves_a_new_subject_to_the_command(self) -> None:
+        """An empty id names no subject, so a subject '' is never created (or re-created)."""
+        self.add_command("mint", (
+            "from agentapp.management.base import BaseCommand, for_ai\n"
+            "@for_ai(transition='new', subject='plan_id')\n"
+            "class Command(BaseCommand):\n"
+            "    def add_arguments(self, parser):\n"
+            "        parser.add_argument('--plan-id', dest='plan_id')\n"
+            "    def handle(self, *args, **options):\n"
+            "        return {'subject': options['plan_id'] or 'M-1'}\n"
+        ))
+        self.assertIsInstance(self.change("mint", "--plan-id", ""), Creates)
+        self.assertEqual(self.cli("mint", "--plan-id", "").envelope["status"], "ok")
+        self.assertEqual(self.cli("mint", "--plan-id", "").envelope["status"], "unusable")
+        self.assertEqual(self.cli("new", "").envelope["status"], "unusable")
+        subjects = [r.transition.subject for r in self.ledger.stored if r.transition]
+        self.assertEqual(subjects, ["M-1"])
+
+    def test_a_transition_of_an_existing_subject_moves_it(self) -> None:
+        change = self.change("propose", "P-1")
+        self.assertIsInstance(change, Moves)
+        self.assertEqual((change.transition.name, change.subject), ("propose", "P-1"))  # type: ignore[union-attr]
+
+    def test_a_command_with_no_transition_is_plain_on_a_sound_ledger(self) -> None:
+        for name in ("hello", "returns_dict_marked"):  # unmarked, and marked with no transition
+            with self.subTest(name=name):
+                body = self.body(name)
+                self.assertIsInstance(body, Plain)
+                self.assertIs(body.ledger, LedgerUse.SOUND)  # type: ignore[union-attr]
+
+    def test_built_ins_pick_how_they_use_the_ledger(self) -> None:
+        for words, use in (
+            (("init",), LedgerUse.CREATE),
+            (("audit", "verify"), LedgerUse.RAW),
+            (("audit", "log"), LedgerUse.SOUND),
+            (("status",), LedgerUse.SOUND),
+        ):
+            with self.subTest(words=words):
+                body = self.body(*words)
+                self.assertIsInstance(body, Plain)
+                self.assertIs(body.ledger, use)  # type: ignore[union-attr]
+
+    def test_an_unknown_command_is_unresolved(self) -> None:
+        body = self.body("nosuch")
+        self.assertIsInstance(body, Unresolved)
+        self.assertEqual(body.problem.what, "unknown command 'nosuch'")  # type: ignore[union-attr]
 
 
 if __name__ == "__main__":

@@ -15,7 +15,7 @@ from agentapp.domain.actor import Actor
 from agentapp.domain.outcome import Done, ErrorInfo, FailedRun
 from agentapp.domain.record import Record
 from agentapp.management.base import BaseCommand, CommandError, CommandParser
-from agentapp.management.builtin import BuiltinContext, Plan
+from agentapp.management.builtin import BuiltinContext, LedgerUse, Plan
 
 ACTIONS = ("log", "why", "verify")
 
@@ -91,4 +91,4 @@ class Command(BaseCommand):
                 return _why(records, parsed, ctx.app_version())
             return _verify(records)
 
-        return Plan(execute, reads_raw=action == "verify")
+        return Plan(execute, LedgerUse.RAW if action == "verify" else LedgerUse.SOUND)

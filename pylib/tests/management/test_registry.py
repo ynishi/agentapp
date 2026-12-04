@@ -6,7 +6,16 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from agentapp.management.base import BaseCommand, for_ai
+from agentapp.management.base import (
+    BaseCommand,
+    Marked,
+    NoSubjectArg,
+    Role,
+    SubjectArg,
+    Tied,
+    Unmarked,
+    for_ai,
+)
 from agentapp.management.registry import (
     BUILTIN_DIR,
     BUILTIN_NAMES,
@@ -19,6 +28,7 @@ from agentapp.management.registry import (
     return_problem,
     return_text,
     spec_from_class,
+    subject_dest,
 )
 from tests.management.apps import HELLO, AppTestCase
 
@@ -161,7 +171,7 @@ class DiscoverTest(AppTestCase):
         )
         found = discover(self.package, self.commands_dir)
         self.assertEqual(found.problems, ())
-        self.assertEqual(found.specs["go"].keeps, ("title", "check"))
+        self.assertEqual(found.specs["go"].role, Tied("go", SubjectArg("sid"), ("title", "check")))
 
     def test_keeps_must_name_an_argument_the_command_has(self) -> None:
         self.keeping("go", "('nothing',)", "pass")
@@ -273,9 +283,10 @@ class SpecTest(unittest.TestCase):
 
         spec = spec_from_class("approve", Command)
         self.assertEqual(
-            (spec.name, spec.help, spec.marked, spec.transition, spec.subject_arg),
-            ("approve", "Approve.", True, "approve", "plan_id"),
+            (spec.name, spec.help, spec.role, spec.transition),
+            ("approve", "Approve.", Tied("approve", SubjectArg("plan_id")), "approve"),
         )
+        self.assertEqual(subject_dest(spec), "plan_id")
         by_dest = {a.dest: a for a in spec.arguments}
         self.assertEqual(sorted(by_dest), ["plan_id", "reason"])
         self.assertEqual(by_dest["plan_id"].flags, ())
@@ -305,8 +316,16 @@ class SpecTest(unittest.TestCase):
                 return None
 
         spec = spec_from_class("x", Command)
-        self.assertEqual((spec.marked, spec.transition, spec.subject_arg), (False, None, None))
-        self.assertEqual((spec.arguments, spec.keeps), ((), ()))
+        self.assertEqual((spec.role, spec.transition, subject_dest(spec)), (Unmarked(), None, None))
+        self.assertEqual(spec.arguments, ())
+
+    def test_spec_from_a_class_marked_without_a_transition(self) -> None:
+        @for_ai
+        class Command(BaseCommand):
+            pass
+
+        spec = spec_from_class("x", Command)
+        self.assertEqual((spec.role, spec.transition, subject_dest(spec)), (Marked(), None, None))
 
     def test_spec_carries_what_the_mark_keeps(self) -> None:
         @for_ai(transition="propose", keeps=("title",))
@@ -314,12 +333,14 @@ class SpecTest(unittest.TestCase):
             def add_arguments(self, parser) -> None:
                 parser.add_argument("title")
 
-        self.assertEqual(spec_from_class("propose", Command).keeps, ("title",))
+        spec = spec_from_class("propose", Command)
+        self.assertEqual(spec.role, Tied("propose", NoSubjectArg(), ("title",)))
+        self.assertIsNone(subject_dest(spec))
 
 
 class CommandsForTest(unittest.TestCase):
     def spec(self, name: str, transition: str | None) -> CommandSpec:
-        return CommandSpec(name, "", (), True, transition, None)
+        return CommandSpec(name, "", (), Marked() if transition is None else Tied(transition))
 
     def test_the_commands_of_a_transition_in_the_order_of_their_names(self) -> None:
         specs = {s.name: s for s in (
@@ -335,29 +356,32 @@ class CommandsForTest(unittest.TestCase):
 
 
 class ReturnValueTest(unittest.TestCase):
-    """R11: a dict may be returned only by a marked command."""
+    """R11: a dict may be returned only by a marked command (``Marked`` or ``Tied``)."""
 
-    def spec(self, marked: bool) -> CommandSpec:
-        return CommandSpec("c", "", (), marked, None, None)
+    ROLES = (Unmarked(), Marked(), Tied("t", SubjectArg("s")))
+
+    def spec(self, role: Role) -> CommandSpec:
+        return CommandSpec("c", "", (), role)
 
     def test_str_and_none_are_always_acceptable(self) -> None:
-        for marked in (False, True):
+        for role in self.ROLES:
             for value in ("text", "", None):
-                self.assertTrue(return_acceptable(self.spec(marked), value))
+                self.assertTrue(return_acceptable(self.spec(role), value))
 
     def test_dict_only_when_marked(self) -> None:
-        self.assertFalse(return_acceptable(self.spec(False), {"a": 1}))
-        self.assertTrue(return_acceptable(self.spec(True), {"a": 1}))
+        self.assertFalse(return_acceptable(self.spec(Unmarked()), {"a": 1}))
+        self.assertTrue(return_acceptable(self.spec(Marked()), {"a": 1}))
+        self.assertTrue(return_acceptable(self.spec(Tied("t", SubjectArg("s"))), {"a": 1}))
 
     def test_unmarked_dict_problem_names_for_ai(self) -> None:
-        why, fix = return_problem(self.spec(False), {"a": 1})
+        why, fix = return_problem(self.spec(Unmarked()), {"a": 1})
         self.assertIn("dict", why)
         self.assertIn("for_ai", fix)
 
     def test_other_types_are_never_acceptable(self) -> None:
-        for marked in (False, True):
-            self.assertFalse(return_acceptable(self.spec(marked), 5))
-            self.assertFalse(return_acceptable(self.spec(marked), [1]))
+        for role in self.ROLES:
+            self.assertFalse(return_acceptable(self.spec(role), 5))
+            self.assertFalse(return_acceptable(self.spec(role), [1]))
 
     def test_text_is_a_true_string_only(self) -> None:
         self.assertEqual(return_text("hi"), "hi")

@@ -6,7 +6,7 @@ returns what comes back.
 
 The built-in commands are the modules of ``management/commands/`` (their
 names are ``registry.BUILTIN_NAMES``, read from that directory). Each is a ``Command(BaseCommand)`` whose
-``plan`` gives the executor and the opt-ins of a ``Call`` (see ``builtin.py``);
+``plan`` gives the executor and how the run uses the ledger (see ``builtin.py``);
 ``_prepare_builtin`` turns it into a ``Call`` that goes through ``run`` like any
 other.
 
@@ -35,7 +35,18 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable, Iterator, Mapping, TextIO, assert_never
 
-from agentapp.app.run import Call, run
+from agentapp.app.run import (
+    Call,
+    Change,
+    Changing,
+    Creates,
+    CreatesNamed,
+    Executor,
+    Moves,
+    Plain,
+    Unresolved,
+    run,
+)
 from agentapp.domain.actor import Actor
 from agentapp.domain.machine import Machine
 from agentapp.domain.outcome import (
@@ -57,8 +68,13 @@ from agentapp.management.base import (
     AiContext,
     CommandError,
     CommandParser,
+    Marked,
+    NoSubjectArg,
     Refused,
     Parsed,
+    SubjectArg,
+    Tied,
+    Unmarked,
     parse_call,
     refuse_unsupported_flags,
     unsupported_error,
@@ -255,26 +271,21 @@ def _prepare_resolved(
     echo_errors: bool,
 ) -> _Prepared:
     box = adapt.Box()
-    if error is None and spec is None:
-        return _prepare_builtin(binding, discovery, name, record_args, parse, box)
+    if error is not None:
+        return _Prepared(Call(name, record_args, Unresolved(error)), box)
     if spec is None:
-        return _Prepared(Call(name, record_args, problem=error), box)
+        return _prepare_builtin(binding, discovery, name, record_args, parse, box)
     try:
         with quiet():
             command = load_command_class(binding.app.package, name)(stdout=stdout, stderr=stderr)
             parser = command.create_parser(binding.prog, name)
     except Exception as exc:  # noqa: BLE001 - e.g. an __init__ without stdout and stderr
         box.error = exc
-        return _Prepared(Call(name, record_args, problem=adapt.construct_error(name, exc)), box)
+        return _Prepared(Call(name, record_args, Unresolved(adapt.construct_error(name, exc))), box)
     read = _parse(name, record_args, parser, parse, box)
     if isinstance(read, _Prepared):
         return read
     parsed = read.options
-    subject = parsed.get(spec.subject_arg) if spec.subject_arg else None
-    try:
-        fields = Fields.of({kept: read.values.get(kept) for kept in spec.keeps})
-    except FieldError as exc:  # whether a value may be kept is Fields.of's call, not ours
-        return _Prepared(Call(name, record_args, problem=adapt.fields_error(name, exc)), box)
 
     def execute(
         actor: Actor, state: str | None, records: tuple[Record, ...]
@@ -282,11 +293,55 @@ def _prepare_resolved(
         context = AiContext(actor, state, records)
         return adapt.execute(spec, command, parsed, context, box, echo_errors)
 
-    call = Call(
-        name, record_args, execute, None, spec.transition,
-        None if subject is None else str(subject), fields=fields,
-    )
-    return _Prepared(call, box)
+    body: Unresolved | Plain | Changing
+    match spec.role:
+        case Unmarked() | Marked():
+            body = Plain(execute)
+        case Tied() as tied:
+            body = _tied_body(binding.app.machine, name, tied, read, execute)
+        case unknown:
+            assert_never(unknown)
+    return _Prepared(Call(name, record_args, body), box)
+
+
+def _tied_body(
+    machine: Machine, name: str, tied: Tied, read: Parsed, execute: Executor
+) -> Unresolved | Changing:
+    """The one place that decides what a tied command changes, in this order.
+
+    The kept values first (``Fields.of`` judges them), then the transition by
+    name (``Machine.find``, the only lookup by name), then the subject value,
+    then which kind of change it is.
+    """
+    try:
+        fields = Fields.of({kept: read.values.get(kept) for kept in tied.keeps})
+    except FieldError as exc:  # whether a value may be kept is Fields.of's call, not ours
+        return Unresolved(adapt.fields_error(name, exc))
+    transition = machine.find(tied.transition)
+    if transition is None:
+        return Unresolved(adapt.missing_transition_error(name, tied.transition))
+    match tied.subject:
+        case SubjectArg(dest=dest):
+            value = read.options.get(dest)
+        case NoSubjectArg():
+            value = None
+        case unknown:
+            assert_never(unknown)
+    subject = None if value is None else str(value)
+    change: Change
+    if transition.creates:
+        # An empty id names no subject: the command names the new one in its
+        # data, as when the argument is not given. A subject '' would never be
+        # found again (``fold`` is skipped for it), so it could be created twice.
+        change = (
+            CreatesNamed(transition, subject, fields) if subject
+            else Creates(transition, fields)
+        )
+    elif subject is not None:
+        change = Moves(transition, subject, fields)
+    else:
+        return Unresolved(adapt.no_subject_error(name, transition.name))
+    return Changing(execute, change)
 
 
 def _parse(
@@ -306,7 +361,7 @@ def _parse(
     except (CommandError, TypeError) as exc:
         box.error = exc
         error = adapt.argument_error(name, exc)
-    return _Prepared(Call(name, record_args, problem=error), box)
+    return _Prepared(Call(name, record_args, Unresolved(error)), box)
 
 
 def _prepare_builtin(
@@ -333,12 +388,8 @@ def _prepare_builtin(
         plan = command.plan(context, parsed)
     except CommandError as exc:
         box.error = exc
-        return _Prepared(Call(name, record_args, problem=adapt.argument_error(name, exc)), box)
-    call = Call(
-        name, record_args, plan.execute, None, None, None,
-        plan.creates_ledger, plan.reads_raw,
-    )
-    return _Prepared(call, box)
+        return _Prepared(Call(name, record_args, Unresolved(adapt.argument_error(name, exc))), box)
+    return _Prepared(Call(name, record_args, Plain(plan.execute, plan.ledger)), box)
 
 
 # The command line.

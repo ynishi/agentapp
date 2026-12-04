@@ -3,7 +3,7 @@
 import unittest
 
 from agentapp.domain.actor import DEFAULT_ACTOR
-from agentapp.management.base import AiContext, marker_of
+from agentapp.management.base import AiContext, Marked, Unmarked, marker_of
 from agentapp.management.registry import discover, return_acceptable, return_problem
 from tests.management.apps import AppTestCase
 
@@ -26,7 +26,7 @@ class MarkerTest(AppTestCase):
     def test_unmarked_command_returning_a_dict_is_rejected_with_a_fix_naming_for_ai(self) -> None:
         self.add_command("plain", UNMARKED)
         spec = discover(self.package, self.commands_dir).specs["plain"]
-        self.assertFalse(spec.marked)
+        self.assertEqual(spec.role, Unmarked())
         self.assertFalse(return_acceptable(spec, {"a": 1}))
         why, fix = return_problem(spec, {"a": 1})
         self.assertIn("for_ai", fix)
@@ -34,7 +34,7 @@ class MarkerTest(AppTestCase):
     def test_marked_command_may_return_a_dict(self) -> None:
         self.add_command("marked", MARKED)
         spec = discover(self.package, self.commands_dir).specs["marked"]
-        self.assertTrue(spec.marked)
+        self.assertEqual(spec.role, Marked())
         self.assertTrue(return_acceptable(spec, {"a": 1}))
 
     def test_only_for_ai_marks_a_command(self) -> None:
@@ -42,8 +42,8 @@ class MarkerTest(AppTestCase):
         self.add_command("marked", MARKED)
         from agentapp.management.registry import load_command_class
 
-        self.assertIsNone(marker_of(load_command_class(self.package, "plain")))
-        self.assertIsNotNone(marker_of(load_command_class(self.package, "marked")))
+        self.assertEqual(marker_of(load_command_class(self.package, "plain")), Unmarked())
+        self.assertEqual(marker_of(load_command_class(self.package, "marked")), Marked())
 
     def test_self_ai_exposes_actor_state_and_records(self) -> None:
         self.add_command("marked", MARKED)

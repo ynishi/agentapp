@@ -12,7 +12,7 @@ from agentapp.domain.actor import Actor
 from agentapp.domain.outcome import Done
 from agentapp.domain.record import Record
 from agentapp.management.base import BaseCommand
-from agentapp.management.builtin import BuiltinContext, Plan
+from agentapp.management.builtin import BuiltinContext, LedgerUse, Plan
 
 
 class Command(BaseCommand):
@@ -27,4 +27,4 @@ class Command(BaseCommand):
             )
             return Done(text, {"app": ctx.package, "created": created})
 
-        return Plan(execute, creates_ledger=True)
+        return Plan(execute, LedgerUse.CREATE)

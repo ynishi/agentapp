@@ -172,12 +172,43 @@ class AiContext:
 
 
 @dataclass(frozen=True)
-class AiMarker:
-    """What ``for_ai`` records on a command class."""
+class Unmarked:
+    """A command without ``for_ai``: no transition, and it returns a str or ``None``."""
 
-    transition: str | None = None
-    subject: str | None = None  # dest of the argument holding the subject id
+
+@dataclass(frozen=True)
+class Marked:
+    """``@for_ai`` with no transition: the command may return a dict."""
+
+
+@dataclass(frozen=True)
+class SubjectArg:
+    """The argument that holds the subject's id."""
+
+    dest: str
+
+
+@dataclass(frozen=True)
+class NoSubjectArg:
+    """The command names no subject argument (it creates the subject and names it in its data)."""
+
+
+@dataclass(frozen=True)
+class Tied:
+    """``@for_ai(transition=...)``: the command takes a transition of the app's machine.
+
+    ``transition`` is a name; the machine is looked up when a run is resolved.
+    """
+
+    transition: str
+    subject: SubjectArg | NoSubjectArg = NoSubjectArg()
     keeps: tuple[str, ...] = ()  # dests of the arguments the transition's record keeps
+
+
+# What ``for_ai`` records on a command class.
+AiMarker = Marked | Tied
+# What a command is, as ``marker_of`` reads it.
+Role = Unmarked | Marked | Tied
 
 
 _MARKER_ATTR = "__for_ai__"
@@ -206,27 +237,38 @@ def for_ai(
     (a viewpoint's ``title`` and ``check``). What is kept is the parsed input,
     not what ``handle`` returns, so a reader sees what was asked for. Each must
     be a required argument that takes a value; discovery checks that.
+
+    The keywords are checked here, once, and turned into a ``Marked`` or a
+    ``Tied``; nothing after this point sees them as separate options.
     """
+    marker = _marker(transition, subject, keeps)
+
+    def mark(target: C) -> C:
+        if not isinstance(target, type):
+            raise TypeError("for_ai marks a command class, not a function or instance")
+        setattr(target, _MARKER_ATTR, marker)
+        return target
+
+    return mark if cls is None else mark(cls)
+
+
+def _marker(transition: str | None, subject: str | None, keeps: tuple[str, ...]) -> AiMarker:
     if subject is not None and transition is None:
         raise ValueError("for_ai: subject needs a transition")
     if isinstance(keeps, str):  # tuple("title") would keep 't', 'i', 't', 'l', 'e'
         raise TypeError(f"for_ai: keeps must be a tuple of names, such as ({keeps!r},)")
     if keeps and transition is None:
         raise ValueError("for_ai: keeps needs a transition")
-
-    def mark(target: C) -> C:
-        if not isinstance(target, type):
-            raise TypeError("for_ai marks a command class, not a function or instance")
-        setattr(target, _MARKER_ATTR, AiMarker(transition, subject, tuple(keeps)))
-        return target
-
-    return mark if cls is None else mark(cls)
+    if transition is None:
+        return Marked()
+    named = NoSubjectArg() if subject is None else SubjectArg(subject)
+    return Tied(transition, named, tuple(keeps))
 
 
-def marker_of(command: Any) -> AiMarker | None:
-    """The ``for_ai`` mark of a command class or instance, or ``None``."""
+def marker_of(command: Any) -> Role:
+    """What a command class or instance is: ``Unmarked()`` when it has no ``for_ai`` mark."""
     found = getattr(command, _MARKER_ATTR, None)
-    return found if isinstance(found, AiMarker) else None
+    return found if isinstance(found, (Marked, Tied)) else Unmarked()
 
 
 class BaseCommand:

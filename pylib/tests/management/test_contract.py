@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from agentapp.infra.actor_env import ENV_VAR
+from agentapp.management.base import NoSubjectArg, SubjectArg, Tied
 from agentapp.management.contract import (
     CommandLine,
     Launch,
@@ -35,7 +36,8 @@ def option(
 def command(
     name: str, transition: str, subject_arg: str | None, *arguments: ArgumentSpec
 ) -> CommandSpec:
-    return CommandSpec(name, "", arguments, True, transition, subject_arg)
+    subject = NoSubjectArg() if subject_arg is None else SubjectArg(subject_arg)
+    return CommandSpec(name, "", arguments, Tied(transition, subject))
 
 
 def specs(*found: CommandSpec) -> dict[str, CommandSpec]:

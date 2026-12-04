@@ -159,6 +159,24 @@ def fields_error(name: str, exc: FieldError) -> ErrorInfo:
     )
 
 
+def missing_transition_error(name: str, transition: str) -> ErrorInfo:
+    """The command is tied to a transition the app's machine does not have."""
+    return ErrorInfo(
+        f"'{name}' is tied to the transition '{transition}', which the machine lacks",
+        "the app's machine and its commands disagree",
+        f"add '{transition}' to the machine, or tie '{name}' to a transition it has",
+    )
+
+
+def no_subject_error(name: str, transition: str) -> ErrorInfo:
+    """The command's transition moves a subject, and the call names none."""
+    return ErrorInfo(
+        f"'{name}' changes '{transition}' but names no subject",
+        "a transition that does not create a subject needs one",
+        f"tie '{name}' to the argument that holds the subject's id",
+    )
+
+
 def construct_error(name: str, exc: BaseException) -> ErrorInfo:
     return ErrorInfo(
         f"command '{name}' could not be set up", f"{type(exc).__name__}: {exc}",

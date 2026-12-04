@@ -155,17 +155,13 @@ def _verdict(transition: Transition, state: str | None, actor: Actor) -> Verdict
     return NotForActor(f"{transition.name!r} is for {kinds}, not {actor.kind.value}")
 
 
-def judge(
-    machine: Machine, state: str | None, transition: Transition, actor: Actor
-) -> Verdict:
+def judge(state: str | None, transition: Transition, actor: Actor) -> Verdict:
     """R1: allow only if the state fits the transition and the actor kind may.
 
-    ``transition`` is one of ``machine``'s; finding it by name is ``Machine.find``'s
-    job, so a name that the machine lacks never reaches a verdict. A transition
-    that is not ``machine``'s is a caller's bug and raises ``ValueError``.
+    ``transition`` is a value already found in the machine: finding it by name
+    is ``Machine.find``'s job, done once where a run is resolved, so a name the
+    machine lacks never reaches a verdict.
     """
-    if machine.find(transition.name) != transition:
-        raise ValueError(f"{transition.name!r} is not a transition of this machine")
     return _verdict(transition, state, actor)
 
 

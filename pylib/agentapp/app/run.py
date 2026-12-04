@@ -7,11 +7,12 @@ unreadable ledger makes the run unusable and nothing executes) and R10 (next
 steps from the state after the run).
 
 It knows nothing of Django's vocabulary. The caller resolves the command and
-its arguments (steps 1 and 2) into a ``Call``: either a ready executor, or an
-error found before the lock was taken. Running the command and saying what it
-did (``Done``, ``FailedRun`` or ``UnusableRun``) is the executor's job
-(``management/adapt.py``); refusing it, changing a subject's state and building
-the ``Outcome`` are ``run``'s.
+its arguments (steps 1 and 2) into a ``Call``: an error found before the lock
+was taken, a command with no transition, or a command with a transition already
+found in the machine and the kind of change it makes. Running the command and
+saying what it did (``Done``, ``FailedRun`` or ``UnusableRun``) is the
+executor's job (``management/adapt.py``); refusing it, changing a subject's
+state and building the ``Outcome`` are ``run``'s.
 
 Not recorded, because there is nothing to write them to or about: a run whose
 ledger is missing or broken, and a run whose actor setting is malformed.
@@ -21,6 +22,7 @@ from __future__ import annotations
 
 import threading
 from dataclasses import dataclass
+from enum import Enum
 from typing import Callable, Protocol, assert_never
 
 from agentapp.app.ports import (
@@ -33,7 +35,7 @@ from agentapp.app.ports import (
     SourceHasher,
 )
 from agentapp.domain.actor import Actor
-from agentapp.domain.machine import Machine, fold, judge, next_steps
+from agentapp.domain.machine import Machine, Transition, fold, judge, next_steps
 from agentapp.domain.outcome import (
     Done,
     ErrorInfo,
@@ -75,41 +77,95 @@ class Ports(Protocol):
     actors: ActorSource
 
 
-@dataclass(frozen=True)
-class Call:
-    """One resolved run. ``problem`` is set instead of ``execute`` when steps 1-2 failed.
+class LedgerUse(Enum):
+    """How a run without a transition uses the ledger. Only built-in commands pick
+    anything but ``SOUND``.
 
-    ``transition`` and ``subject`` come from the command's ``for_ai`` mark and
-    its parsed arguments. A transition that creates a subject may leave
-    ``subject`` unset; the executor's data must then carry ``"subject"``.
-
-    Two opt-ins, used only by built-in commands:
-
-    - ``creates_ledger``: the ledger's directory is created before the lock is
-      taken, so the command (``init``) can run where the ledger does not exist
-      yet. It is recorded like any other run.
-    - ``reads_raw``: R14 does not stop the run (``audit verify``). The executor
-      is given the records even when their chain does not hold. A ledger that
+    - ``SOUND``: R14 applies; a missing or broken ledger makes the run unusable.
+    - ``CREATE``: the ledger's directory is created before the lock is taken, so
+      the command (``init``) can run where the ledger does not exist yet. It is
+      recorded like any other run.
+    - ``RAW``: R14 does not stop the run (``audit verify``). The executor is
+      given the records even when their chain does not hold. A ledger that
       cannot be parsed never reaches the executor: the run is ``failed`` (exit
       1) with the line number. Either way nothing is appended to a broken
       ledger, because a record would be glued onto a bad line or extend a bad
       chain, so that run has no record number. A sound ledger is recorded as
       usual.
+    """
 
-    ``fields`` are the values the transition decided, taken from the parsed
-    input (not from what ``handle`` returns). They go into the transition's
-    record when it is applied; a run with no transition does not use them.
+    SOUND = "sound"
+    CREATE = "create"
+    RAW = "raw"
+
+
+@dataclass(frozen=True)
+class Unresolved:
+    """Steps 1-2 failed: nothing runs, and the run is unusable with ``problem``."""
+
+    problem: ErrorInfo
+
+
+@dataclass(frozen=True)
+class Plain:
+    """A command with no transition: it runs, and no subject's state changes."""
+
+    execute: Executor
+    ledger: LedgerUse = LedgerUse.SOUND
+
+
+# Each kind of change holds the transition already found in the machine, and
+# ``fields``: the values the transition decided, taken from the parsed input
+# (not from what ``handle`` returns). They go into the transition's record.
+
+@dataclass(frozen=True)
+class Creates:
+    """A creating transition; the executor's data names the new subject under ``"subject"``."""
+
+    transition: Transition
+    fields: Fields = Fields()
+
+
+@dataclass(frozen=True)
+class CreatesNamed:
+    """A creating transition whose new subject's id the caller gave as an argument."""
+
+    transition: Transition
+    subject: str
+    fields: Fields = Fields()
+
+
+@dataclass(frozen=True)
+class Moves:
+    """A transition of a subject that already exists."""
+
+    transition: Transition
+    subject: str
+    fields: Fields = Fields()
+
+
+Change = Creates | CreatesNamed | Moves
+
+
+@dataclass(frozen=True)
+class Changing:
+    """A command tied to a transition. It always runs on a sound ledger (``SOUND``)."""
+
+    execute: Executor
+    change: Change
+
+
+@dataclass(frozen=True)
+class Call:
+    """One resolved run: the command, its arguments as recorded, and what to do.
+
+    Which ``body`` a run gets, and which ``Change``, is decided once where the
+    call is built (``management``); ``run`` only matches on it.
     """
 
     command: str
     args: tuple[str, ...]
-    execute: Executor | None = None
-    problem: ErrorInfo | None = None
-    transition: str | None = None
-    subject: str | None = None
-    creates_ledger: bool = False
-    reads_raw: bool = False
-    fields: Fields = Fields()
+    body: Unresolved | Plain | Changing
 
 
 @dataclass(frozen=True)
@@ -158,7 +214,7 @@ def _guarded(call: Call, machine: Machine, ports: Ports) -> Outcome:
             "set AGENTAPP_ACTOR to 'human:<name>' or 'ai:<name>', or unset it",
         ))
     try:
-        if call.creates_ledger and call.problem is None:
+        if _ledger_use(call) is LedgerUse.CREATE:
             ports.ledger.create()
         with ports.ledger.transact() as handle:
             return _locked(call, machine, ports, actor, handle)
@@ -176,6 +232,17 @@ def _guarded(call: Call, machine: Machine, ports: Ports) -> Outcome:
         ))
 
 
+def _ledger_use(call: Call) -> LedgerUse:
+    """Only a ``Plain`` run picks its use; any other run needs a sound ledger."""
+    match call.body:
+        case Plain(ledger=ledger):
+            return ledger
+        case Unresolved() | Changing():
+            return LedgerUse.SOUND
+        case unknown:
+            assert_never(unknown)
+
+
 def _broken(detail: str) -> ErrorInfo:
     return ErrorInfo(
         "the ledger is broken or unreadable", detail,
@@ -187,18 +254,19 @@ def _broken(detail: str) -> ErrorInfo:
 def _locked(
     call: Call, machine: Machine, ports: Ports, actor: Actor, handle: LedgerHandle
 ) -> Outcome:
+    reads_raw = _ledger_use(call) is LedgerUse.RAW
     try:
         records = handle.records()
     except LedgerBroken as exc:
-        if not call.reads_raw:
+        if not reads_raw:
             raise
         return _unreadable(call, actor, exc)
     check = verify(records)
-    if not check.ok and not call.reads_raw:
+    if not check.ok and not reads_raw:
         return unusable(call.command, str(actor), _broken(
             f"record {check.broken_seq} does not match its hash chain"
         ))
-    decision = _decide(call, machine, actor, tuple(records))
+    decision = _decide(call, actor, tuple(records))
     if not check.ok:
         # A broken ledger is read, never appended to: no record, no next steps.
         return Outcome(call.command, str(actor), decision.result)
@@ -210,7 +278,7 @@ def _locked(
 
 
 def _unreadable(call: Call, actor: Actor, exc: LedgerBroken) -> Outcome:
-    """A ``reads_raw`` run on a ledger with an unparsable line: failed, nothing appended."""
+    """A ``RAW`` run on a ledger with an unparsable line: failed, nothing appended."""
     error = ErrorInfo(
         f"the ledger cannot be read: line {exc.line} is not a record", exc.reason,
         "repair the ledger before anything else",
@@ -220,55 +288,63 @@ def _unreadable(call: Call, actor: Actor, exc: LedgerBroken) -> Outcome:
     return Outcome(call.command, str(actor), FailedRun(error, data=data))
 
 
-def _decide(
-    call: Call, machine: Machine, actor: Actor, records: tuple[Record, ...]
-) -> _Decision:
-    if call.problem is not None or call.execute is None:
-        return _Decision(UnusableRun(call.problem or _no_executor()))
-    state = fold(records, call.subject) if call.subject else None
-    if call.transition is not None:
-        refused = _gate(call, machine, actor, state)
-        if refused is not None:
-            return _Decision(refused, subject=call.subject, state=state)
-    executed = call.execute(actor, state, records)
-    match executed:
-        case Done(text=text, data=data):
-            if call.transition is None:
-                return _Decision(OkRun(text, data, None), subject=call.subject, state=state)
-            return _apply(call, machine, actor, records, executed, state)
-        case FailedRun() | UnusableRun():
-            return _Decision(executed, subject=call.subject, state=state)
+def _decide(call: Call, actor: Actor, records: tuple[Record, ...]) -> _Decision:
+    match call.body:
+        case Unresolved(problem=problem):
+            return _Decision(UnusableRun(problem))
+        case Plain(execute=execute):
+            executed = execute(actor, None, records)
+            match executed:
+                case Done(text=text, data=data):
+                    return _Decision(OkRun(text, data, None))
+                case FailedRun() | UnusableRun():
+                    return _Decision(executed)
+                case unknown:
+                    assert_never(unknown)
+        case Changing(execute=execute, change=change):
+            return _change(call.command, execute, change, actor, records)
         case unknown:
             assert_never(unknown)
 
 
-def _no_executor() -> ErrorInfo:
-    return ErrorInfo("the command has nothing to run", "no executor", "report this as a bug")
+def _named(change: Change) -> str | None:
+    """The subject the call named before running; ``None`` when the command names it after."""
+    match change:
+        case Creates():
+            return None
+        case CreatesNamed(subject=subject) | Moves(subject=subject):
+            return subject
+        case unknown:
+            assert_never(unknown)
+
+
+def _change(
+    command: str, execute: Executor, change: Change, actor: Actor, records: tuple[Record, ...]
+) -> _Decision:
+    subject = _named(change)
+    state = fold(records, subject) if subject else None
+    refused = _gate(command, change.transition, actor, state)
+    if refused is not None:
+        return _Decision(refused, subject=subject, state=state)
+    executed = execute(actor, state, records)
+    match executed:
+        case Done():
+            return _apply(command, change, actor, records, executed, state)
+        case FailedRun() | UnusableRun():
+            return _Decision(executed, subject=subject, state=state)
+        case unknown:
+            assert_never(unknown)
 
 
 def _gate(
-    call: Call, machine: Machine, actor: Actor, state: str | None
-) -> RefusedRun | UnusableRun | None:
-    """Step 6 before ``handle``: the result when the run must not go on, else ``None``.
+    name: str, transition: Transition, actor: Actor, state: str | None
+) -> RefusedRun | None:
+    """Step 6 before ``handle``: the refusal when the run must not go on, else ``None``.
 
     This is the one place a ``RefusedRun`` is made.
     """
-    name = call.command
-    transition = machine.find(call.transition or "")
-    if transition is None:
-        return UnusableRun(ErrorInfo(
-            f"'{name}' is tied to the transition '{call.transition}', which the machine lacks",
-            "the app's machine and its commands disagree",
-            f"add '{call.transition}' to the machine, or tie '{name}' to a transition it has",
-        ))
-    if call.subject is None and not transition.creates:
-        return UnusableRun(ErrorInfo(
-            f"'{name}' changes '{transition.name}' but names no subject",
-            "a transition that does not create a subject needs one",
-            f"tie '{name}' to the argument that holds the subject's id",
-        ))
     fix = "take one of the allowed steps in next"
-    match judge(machine, state, transition, actor):
+    match judge(state, transition, actor):
         case Allowed():
             return None
         case StateDiffers(message):
@@ -283,41 +359,46 @@ def _gate(
 
 
 def _apply(
-    call: Call, machine: Machine, actor: Actor, records: tuple[Record, ...],
+    command: str, change: Change, actor: Actor, records: tuple[Record, ...],
     done: Done, before: str | None,
 ) -> _Decision:
     """A successful run with a transition: find the subject, write the transition.
 
-    ``before`` is the state of the subject the call named, if it named one. A
-    subject the command named only after it ran (one it created) is judged
-    then: creating a subject that already exists would overwrite its state.
-    This is the one place an ``OkRun`` with a state change is made.
+    ``before`` is the state of the subject the call named, if it named one; the
+    gate has already judged that. A subject the command named only after it
+    ran (``Creates``) is judged then: creating a subject that already exists
+    would overwrite its state. This is the one place an ``OkRun`` with a state
+    change is made.
     """
-    transition = machine.find(call.transition or "")
-    subject = call.subject or done.data.get("subject")
-    if transition is None or not isinstance(subject, str) or not subject:
-        return _Decision(UnusableRun(ErrorInfo(
-            f"'{call.command}' ran but did not say which subject it created",
-            "a command that creates a subject must name it in its data under 'subject'",
-            "put the new subject's id under 'subject' in the data the command returns",
-        )), subject=call.subject, state=before)
-    state = before if call.subject else fold(records, subject)
-    match judge(machine, state, transition, actor):
-        case Allowed():
-            change = StateChange(subject, state, transition.to_state)
-            ref = TransitionRef(
-                subject, transition.name, state, transition.to_state, call.fields
-            )
-            ok = OkRun(done.text, done.data, change)
-            return _Decision(ok, ref, subject, transition.to_state)
-        case StateDiffers(message) | NeedsHuman(message) | NotForActor(message):
-            return _Decision(UnusableRun(ErrorInfo(
-                f"'{call.command}' named the subject '{subject}', which already exists",
-                message,
-                "give each new subject an id that no record names yet",
-            )), subject=call.subject, state=before)
+    transition = change.transition
+    match change:
+        case CreatesNamed(subject=subject) | Moves(subject=subject):
+            state = before
+        case Creates():
+            named = done.data.get("subject")
+            if not isinstance(named, str) or not named:
+                return _Decision(UnusableRun(ErrorInfo(
+                    f"'{command}' ran but did not say which subject it created",
+                    "a command that creates a subject must name it in its data under 'subject'",
+                    "put the new subject's id under 'subject' in the data the command returns",
+                )), state=before)
+            subject, state = named, fold(records, named)
+            match judge(state, transition, actor):
+                case Allowed():
+                    pass
+                case StateDiffers(message) | NeedsHuman(message) | NotForActor(message):
+                    return _Decision(UnusableRun(ErrorInfo(
+                        f"'{command}' named the subject '{subject}', which already exists",
+                        message,
+                        "give each new subject an id that no record names yet",
+                    )), state=before)
+                case unknown:
+                    assert_never(unknown)
         case unknown:
             assert_never(unknown)
+    moved = StateChange(subject, state, transition.to_state)
+    ref = TransitionRef(subject, transition.name, state, transition.to_state, change.fields)
+    return _Decision(OkRun(done.text, done.data, moved), ref, subject, transition.to_state)
 
 
 def _append(
@@ -349,4 +430,7 @@ def _add(handle: LedgerHandle, chain: list[Record], record: Record) -> None:
     chain.append(record)
 
 
-__all__ = ["Call", "Executor", "Ports", "run", "unusable"]
+__all__ = [
+    "Call", "Change", "Changing", "Creates", "CreatesNamed", "Executor", "LedgerUse",
+    "Moves", "Plain", "Ports", "Unresolved", "run", "unusable",
+]

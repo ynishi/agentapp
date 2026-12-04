@@ -18,6 +18,7 @@ from agentapp.domain.outcome import (
 )
 from agentapp.domain.refusal import Allowed, NeedsHuman, NotForActor, StepVerdict
 from agentapp.infra.actor_env import ENV_VAR
+from agentapp.management.base import SubjectArg, Tied
 from agentapp.management.contract import (
     Launch,
     Literal,
@@ -48,7 +49,7 @@ APPROVE = CommandSpec(
         ArgumentSpec("reason", ("--reason",), True, "why", True, None),
         ArgumentSpec("mode", ("--mode",), False, "how", True, ("fast", "slow")),
         ArgumentSpec("force", ("--force",), False, "skip checks", False, None),
-    ), True, "approve", "plan_id",
+    ), Tied("approve", SubjectArg("plan_id")),
 )
 SPECS = {"approve": APPROVE}
 
