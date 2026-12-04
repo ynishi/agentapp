@@ -9,8 +9,4 @@ class Command(BaseCommand):
         parser.add_argument("title")
 
     def handle(self, *args, **options):
-        made = sum(
-            1 for r in self.ai.records
-            if r.transition is not None and r.transition.transition == "new"
-        )
-        return {"subject": f"P-{made + 1}", "title": options["title"]}
+        return {"subject": self.ai.next_id("P"), "title": options["title"]}

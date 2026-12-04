@@ -242,7 +242,7 @@ class MarkerTest(unittest.TestCase):
         context = AiContext(DEFAULT_ACTOR, None, (record,))
         self.assertEqual(list(context.subjects), ["V-1"])
         self.assertEqual(context.subjects["V-1"].state, "proposed")
-        self.assertEqual(context.subjects["V-1"].fields.get("title"), "T")
+        self.assertEqual(context.subjects["V-1"].last_kept.get("title"), "T")
         with self.assertRaises(TypeError):
             context.subjects["V-2"] = context.subjects["V-1"]  # type: ignore[index]
         self.assertEqual(AiContext(DEFAULT_ACTOR, None, ()).subjects, {})

@@ -1,7 +1,8 @@
 from agentapp.management.base import BaseCommand, for_ai
+from viewpoint import machine
 
 
-@for_ai(transition="reject", subject="viewpoint_id")
+@for_ai(transition=machine.REJECT, subject="viewpoint_id")
 class Command(BaseCommand):
     help = "Turn down a proposed viewpoint (a human decides)."
 

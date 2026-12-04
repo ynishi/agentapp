@@ -41,12 +41,17 @@ Every run prints one JSON object: `status` (`ok`, `refused`, `failed`, `unusable
 
 ## Second sample: viewpoint
 
-`pylib/viewpoint/` keeps review viewpoints, the things a review should check. An AI may propose and revise them; only a human decides which are in force. The title and check text live only in the ledger.
+`pylib/viewpoint/` keeps review viewpoints, the things a review should check. An AI may propose and revise them; only a human decides which are in force. The title and check text live only in the ledger. While a revision waits for a human, the previous check stays in force.
 
 ```text
 (none) -propose-> proposed -adopt (human)-> active -retire (human)-> retired
-                     └-reject (human)-> rejected     active -revise-> proposed
+                     └-reject (human)-> rejected
+active -revise-> revising -adopt (human)-> active (the revised check in force)
+                 revising -decline (human)-> active (the previous check kept)
+                 revising -retire (human)-> retired
 ```
+
+`list`, `show`, `search`, `stats` and `checklist` read the viewpoints; `checklist` prints the checks in force as Markdown.
 
 ```sh
 vp="python3 -I pylib/viewpoint/manage.py"

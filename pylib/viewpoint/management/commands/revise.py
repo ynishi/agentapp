@@ -1,9 +1,10 @@
 from agentapp.management.base import BaseCommand, for_ai
+from viewpoint import machine
 
 
-@for_ai(transition="revise", subject="viewpoint_id", keeps=("check",))
+@for_ai(transition=machine.REVISE, subject="viewpoint_id", keeps=("check",))
 class Command(BaseCommand):
-    help = "Change the check of an active viewpoint; it must be adopted again."
+    help = "Propose a new check for an active viewpoint; the current check stays in force until a human adopts it."
 
     def add_arguments(self, parser):
         parser.add_argument("viewpoint_id")

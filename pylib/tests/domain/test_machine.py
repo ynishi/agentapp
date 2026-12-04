@@ -3,6 +3,7 @@ import unittest
 from agentapp.domain.actor import ActorKind
 from agentapp.domain.machine import (
     Machine,
+    Step,
     Transition,
     allowed,
     fold,
@@ -89,7 +90,7 @@ class ProjectTest(unittest.TestCase):
         )
         (subject,) = project(records)
         self.assertEqual((subject.id, subject.state), ("V-1", "proposed"))
-        self.assertEqual(subject.fields.as_dict(), {"title": "T", "check": "c2"})
+        self.assertEqual(subject.last_kept.as_dict(), {"title": "T", "check": "c2"})
 
     def test_a_record_that_applied_nothing_is_not_read(self) -> None:
         records = history(
@@ -98,7 +99,7 @@ class ProjectTest(unittest.TestCase):
             ("V-1", "revise", "proposed", Status.FAILED, {"check": "ignored"}),
         )
         (subject,) = project(records)
-        self.assertEqual(subject.fields.as_dict(), {"check": "c1"})
+        self.assertEqual(subject.last_kept.as_dict(), {"check": "c1"})
 
     def test_a_call_without_a_transition_is_not_read(self) -> None:
         records = [make_record([], RecordKind.CALL, invocation("hello"), Status.OK)]
@@ -118,7 +119,7 @@ class ProjectTest(unittest.TestCase):
             ("V-1", "propose", "proposed", OK, {"title": "one"}),
             ("V-2", "propose", "proposed", OK, {"title": "two"}),
         )
-        self.assertEqual([s.fields.get("title") for s in project(records)], ["one", "two"])
+        self.assertEqual([s.last_kept.get("title") for s in project(records)], ["one", "two"])
 
     def test_fold_and_subjects_agree_with_project(self) -> None:
         records = history(
@@ -139,6 +140,43 @@ class ProjectTest(unittest.TestCase):
         self.assertEqual(project(iter(records)), project(records))
         self.assertEqual(subjects(iter(records)), ("V-1",))
         self.assertEqual(fold(iter(records), "V-1"), "proposed")
+
+
+class StepsTest(unittest.TestCase):
+    def records(self) -> list[Record]:
+        records: list[Record] = []
+        for status, ref in (
+            (OK, TransitionRef("V-1", "propose", None, "proposed", Fields.of({"title": "T", "check": "c1"}))),
+            (OK, TransitionRef("V-2", "propose", None, "proposed", Fields.of({"title": "U"}))),
+            (Status.REFUSED, TransitionRef("V-1", "adopt", "proposed", "active")),
+            (OK, TransitionRef("V-1", "adopt", "proposed", "active")),
+            (OK, TransitionRef("V-1", "revise", "active", "revising", Fields.of({"check": "c2"}))),
+            (Status.FAILED, TransitionRef("V-1", "retire", "revising", "retired")),
+        ):
+            records.append(make_record(records, RecordKind.CALL, invocation(ref.transition), status, ref))
+        return records
+
+    def test_a_subject_stacks_only_its_applied_transitions_in_order(self) -> None:
+        one, two = project(self.records())
+        self.assertEqual(
+            one.steps,
+            (
+                Step("propose", None, "proposed", Fields.of({"title": "T", "check": "c1"})),
+                Step("adopt", "proposed", "active", Fields()),
+                Step("revise", "active", "revising", Fields.of({"check": "c2"})),
+            ),
+        )
+        self.assertEqual(one.state, "revising")
+        self.assertEqual(two.steps, (Step("propose", None, "proposed", Fields.of({"title": "U"})),))
+
+    def test_last_kept_is_the_last_value_each_field_was_kept_with(self) -> None:
+        one, two = project(self.records())
+        self.assertEqual(one.last_kept.as_dict(), {"title": "T", "check": "c2"})
+        self.assertEqual(two.last_kept.as_dict(), {"title": "U"})
+
+    def test_a_subject_whose_steps_kept_nothing_has_no_last_kept(self) -> None:
+        (subject,) = project(history(("V-1", "propose", "proposed", OK, {})))
+        self.assertEqual(subject.last_kept, Fields())
 
 
 class AllowedTest(unittest.TestCase):

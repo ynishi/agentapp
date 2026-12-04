@@ -64,8 +64,20 @@ class EndToEndTest(unittest.TestCase):
         self.assertEqual(adopted["data"], {"viewpoint": "V-1"})
 
         revised = self.manage(AI, "revise", "V-1", "--check", "public functions document raised errors")
-        self.assertEqual(revised["state"]["to"], "proposed")
+        self.assertEqual(revised["state"]["to"], "revising")
         self.assertEqual(revised["data"]["check"], "public functions document raised errors")
+
+        # The check in force stays in force while a revision waits for a human.
+        checklist = self.manage(AI, "checklist")
+        self.assertEqual(
+            checklist["data"]["checks"],
+            [{
+                "id": "V-1", "title": "Errors documented",
+                "check": "every public function documents its errors",
+            }],
+        )
+        self.assertIn("- [ ] Errors documented: every public function", checklist["text"])
+        self.assertEqual(self.manage(AI, "retire", "V-1", "--reason", "x", code=1)["status"], "refused")
 
         self.assertEqual(
             self.manage(HUMAN, "adopt", "V-1", "--reason", "revised text ok")["state"]["to"],

@@ -59,31 +59,54 @@ def applied(record: Record) -> bool:
 
 
 @dataclass(frozen=True)
+class Step:
+    """A TransitionRef without the subject, stacked inside a subject."""
+
+    transition: str
+    from_state: str | None
+    to_state: str
+    fields: Fields
+
+
+@dataclass(frozen=True)
 class Subject:
-    """A subject as the ledger leaves it: its state and the latest value of each field."""
+    """A subject as the ledger leaves it: its state and the steps that led to it.
+
+    ``steps`` are the applied transitions, oldest first. A reader that needs
+    more than the latest value of a field (a check in force and one proposed,
+    say) reads the steps itself.
+    """
 
     id: str
     state: str
-    fields: Fields
+    steps: tuple[Step, ...]
+
+    @property
+    def last_kept(self) -> Fields:
+        """For each field, the value the last step that kept it left, whatever it means."""
+        kept: dict[str, Scalar] = {}
+        for step in self.steps:
+            kept.update(step.fields.as_dict())
+        return Fields.of(kept)
 
 
 def project(records: Iterable[Record]) -> tuple[Subject, ...]:
     """R2: fold the records into the subjects that exist, in order of first appearance.
 
-    Only applied transitions are read. A subject's state is the ``to_state`` of
-    its last one; a field holds the value of the last transition that kept it.
+    Only applied transitions are read. Each one adds a ``Step`` to its subject,
+    in order; a subject's state is the ``to_state`` of its last step.
     This is the one place records are folded into subjects.
     """
-    states: dict[str, str] = {}
-    kept: dict[str, dict[str, Scalar]] = {}
+    stacked: dict[str, list[Step]] = {}
     for record in records:
         ref = record.transition
         if ref is None or not applied(record):
             continue
-        states[ref.subject] = ref.to_state
-        kept.setdefault(ref.subject, {}).update(ref.fields.as_dict())
+        stacked.setdefault(ref.subject, []).append(
+            Step(ref.transition, ref.from_state, ref.to_state, ref.fields)
+        )
     return tuple(
-        Subject(subject, state, Fields.of(kept[subject])) for subject, state in states.items()
+        Subject(subject, steps[-1].to_state, tuple(steps)) for subject, steps in stacked.items()
     )
 
 

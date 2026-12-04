@@ -14,6 +14,7 @@ from functools import cached_property
 from types import MappingProxyType
 from typing import Any, Callable, Mapping, NoReturn, Sequence, TextIO, TypeVar, overload
 
+from agentapp.domain import subject_id
 from agentapp.domain.actor import Actor
 from agentapp.domain.machine import Subject, project
 from agentapp.domain.record import Record
@@ -116,7 +117,10 @@ class AiContext:
     ``state`` is the current state of the command's subject (``None`` when it
     has none yet); ``records`` is the ledger so far; ``subjects`` is the same
     ledger folded into the subjects that exist, by id, each with its state and
-    the latest value of every field a transition kept. All are read-only.
+    the steps that led to it (``Subject.last_kept`` is the latest value of every
+    field a step kept). A command that reports on subjects reads ``subjects``,
+    not ``records``. ``next_id`` is the id a new subject of a prefix gets. All
+    are read-only.
     """
 
     actor: Actor
@@ -126,6 +130,10 @@ class AiContext:
     @cached_property
     def subjects(self) -> Mapping[str, Subject]:
         return MappingProxyType({s.id: s for s in project(self.records)})
+
+    def next_id(self, prefix: str) -> str:
+        """The id the next subject of ``prefix`` gets (``V-3`` for prefix ``V``)."""
+        return subject_id.next_id(self.subjects.values(), prefix)
 
 
 @dataclass(frozen=True)

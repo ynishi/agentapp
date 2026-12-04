@@ -97,7 +97,7 @@ COMMANDS = {
         "        parser.add_argument('viewpoint_id')\n"
         "    def handle(self, *args, **options):\n"
         "        found = self.ai.subjects[options['viewpoint_id']]\n"
-        "        return {'state': found.state, 'fields': found.fields.as_dict(),\n"
+        "        return {'state': found.state, 'fields': found.last_kept.as_dict(),\n"
         "                'ids': list(self.ai.subjects)}\n"
     ),
 }
@@ -249,15 +249,15 @@ class SampleAppsTest(unittest.TestCase):
             [{"check": "first", "title": "Errors documented"}, {}, {"check": "second"}],
         )
         (subject,) = project(self.ledger.stored)
-        self.assertEqual((subject.id, subject.state), ("V-1", "proposed"))
+        self.assertEqual((subject.id, subject.state), ("V-1", "revising"))
         self.assertEqual(
-            subject.fields.as_dict(), {"title": "Errors documented", "check": "second"}
+            subject.last_kept.as_dict(), {"title": "Errors documented", "check": "second"}
         )
 
     def test_plan_keeps_the_title_of_a_new_plan(self) -> None:
         self.run_as(AI, "plan", "new", "Write the docs")
         (subject,) = project(self.ledger.stored)
-        self.assertEqual(subject.fields.as_dict(), {"title": "Write the docs"})
+        self.assertEqual(subject.last_kept.as_dict(), {"title": "Write the docs"})
 
 
 if __name__ == "__main__":

@@ -1,7 +1,8 @@
 from agentapp.management.base import BaseCommand, for_ai
+from viewpoint import machine
 
 
-@for_ai(transition="propose", keeps=("title", "check"))
+@for_ai(transition=machine.PROPOSE, keeps=("title", "check"))
 class Command(BaseCommand):
     help = "Propose a review viewpoint (it is not in force until a human adopts it)."
 
@@ -10,12 +11,8 @@ class Command(BaseCommand):
         parser.add_argument("--check", required=True)
 
     def handle(self, *args, **options):
-        made = sum(
-            1 for r in self.ai.records
-            if r.transition is not None and r.transition.transition == "propose"
-        )
         return {
-            "subject": f"V-{made + 1}",
+            "subject": self.ai.next_id("V"),
             "title": options["title"],
             "check": options["check"],
         }

@@ -1,9 +1,10 @@
 from agentapp.management.base import BaseCommand, for_ai
+from viewpoint import machine
 
 
-@for_ai(transition="adopt", subject="viewpoint_id")
+@for_ai(transition=machine.ADOPT, subject="viewpoint_id")
 class Command(BaseCommand):
-    help = "Put a proposed viewpoint in force (a human decides)."
+    help = "Put a proposed viewpoint, or a revised check, in force (a human decides)."
 
     def add_arguments(self, parser):
         parser.add_argument("viewpoint_id")
