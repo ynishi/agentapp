@@ -11,7 +11,7 @@ from typing import Iterator
 
 from agentapp.app.ports import LedgerHandle
 from agentapp.domain.outcome import OkRun, Status
-from agentapp.domain.record import Record, RecordKind, verify
+from agentapp.domain.record import Record, RecordKind, Sound, verify
 from agentapp.infra.actor_env import EnvActor
 from agentapp.infra.ledger_file import FileLedger
 from agentapp.infra.runtime import default_runtime, ledger_path
@@ -174,7 +174,7 @@ class VersionTest(RunAppCase):
         ])
         changed = self.ledger.stored[2]
         self.assertEqual(changed.invocation.previous_version, "v1")
-        self.assertTrue(verify(self.ledger.stored).ok)
+        self.assertEqual(verify(self.ledger.stored), Sound())
 
 
 class BrokenLedgerTest(RunAppCase):
@@ -228,7 +228,7 @@ class FileLedgerTest(RunAppCase):
             with FileLedger(path).transact() as handle:
                 records = handle.records()
             self.assertEqual(len(records), 3)
-            self.assertTrue(verify(records).ok)
+            self.assertEqual(verify(records), Sound())
 
 
 class FoldedStateTest(RunAppCase):
@@ -330,7 +330,7 @@ class ThreadTest(RunAppCase):
             worker.join(5)
         self.assertEqual(outcomes, [Status.OK, Status.OK])
         self.assertEqual(len(self.ledger.stored), 2)
-        self.assertTrue(verify(self.ledger.stored).ok)
+        self.assertEqual(verify(self.ledger.stored), Sound())
 
 
 if __name__ == "__main__":

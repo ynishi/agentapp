@@ -15,7 +15,7 @@ from agentapp.app import audit
 from agentapp.domain.actor import Actor
 from agentapp.domain.outcome import Done, ErrorInfo, FailedRun
 from agentapp.domain.plain import WIRE, plain
-from agentapp.domain.record import Record
+from agentapp.domain.record import Record, RecordStored, stored
 from agentapp.management.base import BaseCommand, CommandError, CommandParser
 from agentapp.management.builtin import BuiltinContext, LedgerUse, Plan
 
@@ -28,14 +28,13 @@ ACTIONS = ("log", "why", "verify")
 
 @dataclass(frozen=True)
 class LogWire:
-    # Each record in its stored form (``Record.to_dict``): the ledger's own
-    # line, which is a later step to type.
-    records: tuple[dict[str, Any], ...]
+    # Each record in its stored form: the ledger's own line.
+    records: tuple[RecordStored, ...]
     total: int
 
 
 def _log_wire(chosen: tuple[Record, ...], total: int) -> LogWire:
-    return LogWire(tuple(r.to_dict() for r in chosen), total)
+    return LogWire(tuple(stored(r) for r in chosen), total)
 
 
 @dataclass(frozen=True)

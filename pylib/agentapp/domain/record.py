@@ -1,15 +1,23 @@
-"""Record: one ledger entry, and the hash chain that links entries (R4)."""
+"""Record: one ledger entry, and the hash chain that links entries (R4).
+
+A record is stored, and hashed, in its stored form: a storage DTO made by the
+one mapper ``stored_body`` (and ``stored``, which adds the hash), turned into a
+dict by ``plain``. ``from_dict`` reads that form back. The form is hashed, so
+the bytes of an existing ledger must not change; ``tests/golden/ledger.jsonl``
+pins them.
+"""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Mapping, Sequence
 
 from agentapp.domain.outcome import Status
+from agentapp.domain.plain import WIRE, plain
 
 GENESIS_PREV = "0" * 64
 
@@ -29,16 +37,6 @@ class Invocation:
     time: str
     app_version: str
     previous_version: str | None = None  # set on app-changed records
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "actor": self.actor,
-            "command": self.command,
-            "args": list(self.args),
-            "time": self.time,
-            "app_version": self.app_version,
-            "previous_version": self.previous_version,
-        }
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> Invocation:
@@ -99,10 +97,6 @@ class Fields:
     def as_dict(self) -> dict[str, Scalar]:
         return dict(self.pairs)
 
-    def to_dict(self) -> dict[str, Scalar]:
-        """The form that goes into a record's JSON."""
-        return self.as_dict()
-
 
 @dataclass(frozen=True)
 class TransitionRef:
@@ -113,18 +107,6 @@ class TransitionRef:
     from_state: str | None
     to_state: str
     fields: Fields = Fields()
-
-    def to_dict(self) -> dict[str, Any]:
-        body: dict[str, Any] = {
-            "subject": self.subject,
-            "transition": self.transition,
-            "from": self.from_state,
-            "to": self.to_state,
-        }
-        # Left out when empty, so a record made without fields hashes as it always did.
-        if self.fields.pairs:
-            body["fields"] = self.fields.to_dict()
-        return body
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> TransitionRef:
@@ -145,18 +127,12 @@ class Record:
     hash: str
 
     def body(self) -> dict[str, Any]:
-        """Everything except the hash itself."""
-        return {
-            "seq": self.seq,
-            "prev": self.prev,
-            "kind": self.kind.value,
-            "invocation": self.invocation.to_dict(),
-            "status": self.status.value,
-            "transition": self.transition.to_dict() if self.transition else None,
-        }
+        """The stored form without the hash: what the hash is computed over."""
+        return plain(stored_body(self))
 
     def to_dict(self) -> dict[str, Any]:
-        return {**self.body(), "hash": self.hash}
+        """The stored form: the ledger's line for this record, as a dict."""
+        return plain(stored(self))
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> Record:
@@ -170,6 +146,112 @@ class Record:
             transition=TransitionRef.from_dict(transition) if transition else None,
             hash=raw["hash"],
         )
+
+
+# The stored form. Each DTO's fields are the keys it is stored under (a key that
+# differs says so in its metadata), and ``plain`` turns it into the dict that is
+# written and hashed. Key order does not matter: the line and the hash are both
+# written with ``sort_keys``.
+
+@dataclass(frozen=True)
+class InvocationStored:
+    actor: str
+    command: str
+    args: tuple[str, ...]
+    time: str
+    app_version: str
+    previous_version: str | None  # null is written, not left out
+
+
+@dataclass(frozen=True)
+class TransitionStored:
+    """A transition that decided no fields: it has no ``fields`` key at all."""
+
+    subject: str
+    transition: str
+    from_state: str | None = field(metadata={WIRE: "from"})
+    to_state: str = field(metadata={WIRE: "to"})
+
+
+@dataclass(frozen=True)
+class TransitionStoredWithFields:
+    """A transition that decided fields. Its own type, not a subclass of
+    ``TransitionStored``, so a match on one never takes the other."""
+
+    subject: str
+    transition: str
+    from_state: str | None = field(metadata={WIRE: "from"})
+    to_state: str = field(metadata={WIRE: "to"})
+    fields: dict[str, Scalar]
+
+
+@dataclass(frozen=True)
+class RecordBody:
+    """Everything a record stores except its hash: what the hash is computed over."""
+
+    seq: int
+    prev: str
+    kind: str
+    invocation: InvocationStored
+    status: str
+    transition: TransitionStored | TransitionStoredWithFields | None
+
+
+@dataclass(frozen=True)
+class RecordStored(RecordBody):
+    """The whole stored record: the body and its hash."""
+
+    hash: str
+
+
+def stored_body(record: Record) -> RecordBody:
+    """The one mapper from a record to its stored form (without the hash)."""
+    invocation = record.invocation
+    return RecordBody(
+        seq=record.seq,
+        prev=record.prev,
+        kind=record.kind.value,
+        # By keyword: most of these fields are ``str``, so a positional slip
+        # would write (and hash) one value under another's key without an error.
+        invocation=InvocationStored(
+            actor=invocation.actor,
+            command=invocation.command,
+            args=invocation.args,
+            time=invocation.time,
+            app_version=invocation.app_version,
+            previous_version=invocation.previous_version,
+        ),
+        status=record.status.value,
+        transition=_transition_stored(record.transition) if record.transition else None,
+    )
+
+
+def stored(record: Record) -> RecordStored:
+    """The stored form of ``record`` with its hash: the ledger's line."""
+    body = stored_body(record)
+    return RecordStored(
+        seq=body.seq,
+        prev=body.prev,
+        kind=body.kind,
+        invocation=body.invocation,
+        status=body.status,
+        transition=body.transition,
+        hash=record.hash,
+    )
+
+
+def _transition_stored(ref: TransitionRef) -> TransitionStored | TransitionStoredWithFields:
+    # ``fields`` is left out when there are none, so a record made without
+    # fields hashes as it always did.
+    if not ref.fields.pairs:
+        return TransitionStored(
+            subject=ref.subject, transition=ref.transition,
+            from_state=ref.from_state, to_state=ref.to_state,
+        )
+    return TransitionStoredWithFields(
+        subject=ref.subject, transition=ref.transition,
+        from_state=ref.from_state, to_state=ref.to_state, fields=ref.fields.as_dict(),
+    )
 
 
 def compute_hash(body: dict[str, Any]) -> str:
@@ -195,9 +277,18 @@ def make_record(
 
 
 @dataclass(frozen=True)
-class Verification:
-    ok: bool
-    broken_seq: int | None = None  # the first seq that does not hold
+class Sound:
+    """Every record holds."""
+
+
+@dataclass(frozen=True)
+class BrokenAt:
+    """The chain does not hold from record ``seq`` on."""
+
+    seq: int  # the first seq that does not hold
+
+
+Verification = Sound | BrokenAt
 
 
 def verify(records: Sequence[Record]) -> Verification:
@@ -210,6 +301,6 @@ def verify(records: Sequence[Record]) -> Verification:
             and record.hash == compute_hash(record.body())
         )
         if not intact:
-            return Verification(False, index + 1)
+            return BrokenAt(index + 1)
         prev = record.hash
-    return Verification(True)
+    return Sound()

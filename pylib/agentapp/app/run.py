@@ -50,6 +50,7 @@ from agentapp.domain.outcome import (
 )
 from agentapp.domain.plain import plain
 from agentapp.domain.record import (
+    BrokenAt,
     Fields,
     Invocation,
     Record,
@@ -263,12 +264,12 @@ def _locked(
             raise
         return _unreadable(call, actor, exc)
     check = verify(records)
-    if not check.ok and not reads_raw:
+    if isinstance(check, BrokenAt) and not reads_raw:
         return unusable(call.command, str(actor), _broken(
-            f"record {check.broken_seq} does not match its hash chain"
+            f"record {check.seq} does not match its hash chain"
         ))
     decision = _decide(call, actor, tuple(records))
-    if not check.ok:
+    if isinstance(check, BrokenAt):
         # A broken ledger is read, never appended to: no record, no next steps.
         return Outcome(call.command, str(actor), decision.result)
     seq = _append(handle, records, call, actor, ports, decision)

@@ -9,7 +9,7 @@ from agentapp.app.ports import LedgerBroken
 from agentapp.domain.actor import Actor, ActorKind
 from agentapp.domain.machine import project
 from agentapp.domain.outcome import OkRun, Status
-from agentapp.domain.record import Record, RecordKind, TransitionRef, make_record, verify
+from agentapp.domain.record import Record, RecordKind, Sound, TransitionRef, make_record, verify
 from agentapp.infra.ledger_file import encode_record, parse_ledger
 from agentapp.management import run_command, run_from_argv, use_app
 from agentapp.testing import MemoryLedger, make_test_runtime
@@ -190,7 +190,7 @@ class SubjectsInACommandTest(KeepsCase):
             "fields": {"title": "Errors documented", "check": "second check"},
             "ids": ["V-1"],
         })
-        self.assertTrue(verify(self.ledger.stored).ok)
+        self.assertEqual(verify(self.ledger.stored), Sound())
 
     def test_a_refused_revise_leaves_the_kept_value_alone(self) -> None:
         self.cli("propose", "T", "--check", "first")
@@ -218,7 +218,7 @@ class SubjectsInACommandTest(KeepsCase):
         self.assertIn(b'"fields":{"check":"c","title":"T"}', data)
         again = parse_ledger(data)
         self.assertEqual(again, self.ledger.stored)
-        self.assertTrue(verify(again).ok)
+        self.assertEqual(verify(again), Sound())
 
     def test_a_ledger_with_a_field_that_is_not_a_scalar_cannot_be_read(self) -> None:
         self.cli("propose", "T", "--check", "c")

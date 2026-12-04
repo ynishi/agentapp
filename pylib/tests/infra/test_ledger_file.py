@@ -6,7 +6,7 @@ from pathlib import Path
 
 from agentapp.app.ports import LedgerBroken, LedgerMissing
 from agentapp.domain.outcome import Status
-from agentapp.domain.record import Record, RecordKind, make_record, verify
+from agentapp.domain.record import Record, RecordKind, Sound, make_record, verify
 from agentapp.infra.ledger_file import FileLedger
 from tests.domain.samples import invocation
 
@@ -125,4 +125,4 @@ class FileLedgerTest(unittest.TestCase):
         with self.ledger.transact() as tx:
             records = tx.records()
         self.assertEqual([r.seq for r in records], list(range(1, 41)))
-        self.assertTrue(verify(records).ok)
+        self.assertEqual(verify(records), Sound())

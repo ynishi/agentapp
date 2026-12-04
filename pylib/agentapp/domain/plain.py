@@ -1,5 +1,9 @@
 """plain: the one function that turns a wire DTO into JSON values.
 
+It also turns the ledger's storage DTOs (made by ``stored_body`` and ``stored``
+in ``domain/record.py``) into the dict a record is written as and its hash is
+computed over.
+
 A DTO is a frozen dataclass whose fields are the keys it is written under. A
 field written under another key says so in its metadata,
 ``field(metadata={WIRE: "from"})``; there is no naming convention to guess. A

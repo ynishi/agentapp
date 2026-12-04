@@ -9,10 +9,10 @@ failed run applied no transition, so it belongs to no subject here.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Sequence, assert_never
 
 from agentapp.domain.machine import applied
-from agentapp.domain.record import Record, RecordKind, verify
+from agentapp.domain.record import BrokenAt, Record, RecordKind, Sound, verify
 
 
 @dataclass(frozen=True)
@@ -87,11 +87,10 @@ def why(
 
 def check_chain(records: Sequence[Record]) -> VerifyResult:
     """R4 over the records: sound, or the number of the first record that does not hold."""
-    result = verify(records)
-    if result.ok:
-        return Verified(len(records), records[-1].hash if records else None)
-    # ``verify`` names the record whenever the chain does not hold. Checked
-    # with ``raise``, not ``assert``, so ``python -O`` cannot drop it.
-    if result.broken_seq is None:
-        raise RuntimeError("verify found a broken chain but named no record")
-    return Broken(len(records), result.broken_seq)
+    match verify(records):
+        case Sound():
+            return Verified(len(records), records[-1].hash if records else None)
+        case BrokenAt(seq=seq):
+            return Broken(len(records), seq)
+        case unknown:
+            assert_never(unknown)
