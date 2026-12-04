@@ -34,6 +34,7 @@ from agentapp.domain.actor import Actor
 from agentapp.domain.machine import Machine, fold, judge, next_steps
 from agentapp.domain.outcome import ErrorInfo, Outcome, StateChange, Status
 from agentapp.domain.record import (
+    Fields,
     Invocation,
     Record,
     RecordKind,
@@ -80,6 +81,10 @@ class Call:
       ledger, because a record would be glued onto a bad line or extend a bad
       chain, so that run has no record number. A sound ledger is recorded as
       usual.
+
+    ``fields`` are the values the transition decided, taken from the parsed
+    input (not from what ``handle`` returns). They go into the transition's
+    record when it is applied; a run with no transition does not use them.
     """
 
     command: str
@@ -90,6 +95,7 @@ class Call:
     subject: str | None = None
     creates_ledger: bool = False
     reads_raw: bool = False
+    fields: Fields = Fields()
 
 
 @dataclass(frozen=True)
@@ -278,7 +284,7 @@ def _apply(
             "give each new subject an id that no record names yet",
         )))
     change = StateChange(subject, state, transition.to_state)
-    ref = TransitionRef(subject, transition.name, state, transition.to_state)
+    ref = TransitionRef(subject, transition.name, state, transition.to_state, call.fields)
     return _Decision(replace(result, state=change), ref, subject, transition.to_state)
 
 

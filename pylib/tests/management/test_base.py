@@ -4,6 +4,8 @@ import io
 import unittest
 
 from agentapp.domain.actor import DEFAULT_ACTOR
+from agentapp.domain.outcome import Status
+from agentapp.domain.record import Fields, RecordKind, TransitionRef, make_record
 from agentapp.management.base import (
     UNSUPPORTED_FLAGS,
     UNSUPPORTED_OPTIONS,
@@ -17,6 +19,7 @@ from agentapp.management.base import (
     marker_of,
     parse_call_arguments,
 )
+from tests.domain.samples import invocation
 
 
 class Greeter(BaseCommand):
@@ -218,6 +221,31 @@ class MarkerTest(unittest.TestCase):
             for_ai(lambda: None)
         with self.assertRaises(ValueError):
             for_ai(subject="x")
+
+    def test_keeps_are_marked_on_the_class_and_need_a_transition(self) -> None:
+        @for_ai(transition="propose", keeps=("title", "check"))
+        class A(BaseCommand):
+            pass
+
+        @for_ai(transition="propose")
+        class B(BaseCommand):
+            pass
+
+        self.assertEqual(marker_of(A).keeps, ("title", "check"))
+        self.assertEqual(marker_of(B).keeps, ())
+        with self.assertRaises(ValueError):
+            for_ai(keeps=("title",))
+
+    def test_ai_subjects_fold_the_records_by_id(self) -> None:
+        ref = TransitionRef("V-1", "propose", None, "proposed", Fields.of({"title": "T"}))
+        record = make_record([], RecordKind.CALL, invocation("propose"), Status.OK, ref)
+        context = AiContext(DEFAULT_ACTOR, None, (record,))
+        self.assertEqual(list(context.subjects), ["V-1"])
+        self.assertEqual(context.subjects["V-1"].state, "proposed")
+        self.assertEqual(context.subjects["V-1"].fields.get("title"), "T")
+        with self.assertRaises(TypeError):
+            context.subjects["V-2"] = context.subjects["V-1"]  # type: ignore[index]
+        self.assertEqual(AiContext(DEFAULT_ACTOR, None, ()).subjects, {})
 
     def test_ai_is_read_only_and_set_by_the_run(self) -> None:
         command = Greeter()

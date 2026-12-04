@@ -7,7 +7,7 @@ from typing import Iterable
 
 from agentapp.domain.actor import Actor, ActorKind
 from agentapp.domain.outcome import NextStep, Status
-from agentapp.domain.record import Record
+from agentapp.domain.record import Fields, Record, Scalar
 from agentapp.domain.refusal import RefusalReason
 
 
@@ -58,23 +58,43 @@ def applied(record: Record) -> bool:
     return record.transition is not None and record.status is Status.OK
 
 
-def fold(records: Iterable[Record], subject: str) -> str | None:
-    """R2: the subject's state, derived from the records; ``None`` if it has none."""
-    state: str | None = None
+@dataclass(frozen=True)
+class Subject:
+    """A subject as the ledger leaves it: its state and the latest value of each field."""
+
+    id: str
+    state: str
+    fields: Fields
+
+
+def project(records: Iterable[Record]) -> tuple[Subject, ...]:
+    """R2: fold the records into the subjects that exist, in order of first appearance.
+
+    Only applied transitions are read. A subject's state is the ``to_state`` of
+    its last one; a field holds the value of the last transition that kept it.
+    This is the one place records are folded into subjects.
+    """
+    states: dict[str, str] = {}
+    kept: dict[str, dict[str, Scalar]] = {}
     for record in records:
         ref = record.transition
-        if ref is not None and ref.subject == subject and applied(record):
-            state = ref.to_state
-    return state
+        if ref is None or not applied(record):
+            continue
+        states[ref.subject] = ref.to_state
+        kept.setdefault(ref.subject, {}).update(ref.fields.as_dict())
+    return tuple(
+        Subject(subject, state, Fields.of(kept[subject])) for subject, state in states.items()
+    )
+
+
+def fold(records: Iterable[Record], subject: str) -> str | None:
+    """The subject's state, derived from the records; ``None`` if it has none."""
+    return next((s.state for s in project(records) if s.id == subject), None)
 
 
 def subjects(records: Iterable[Record]) -> tuple[str, ...]:
     """The subjects that exist (have an applied transition), in order of first appearance."""
-    seen: dict[str, None] = {}
-    for record in records:
-        if record.transition is not None and applied(record):
-            seen.setdefault(record.transition.subject)
-    return tuple(seen)
+    return tuple(s.id for s in project(records))
 
 
 def _state_fits(transition: Transition, state: str | None) -> bool:

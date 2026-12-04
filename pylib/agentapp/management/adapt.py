@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import Any, Sequence
 
 from agentapp.domain.outcome import ErrorInfo, Outcome, Status, exit_code
+from agentapp.domain.record import FieldError
 from agentapp.management.base import AiContext, BaseCommand, CommandError, Refused
 from agentapp.management.registry import (
     BASE_IMPORT,
@@ -137,6 +138,20 @@ def argument_error(name: str, exc: BaseException) -> ErrorInfo:
     return ErrorInfo(
         f"the arguments of '{name}' are wrong", message,
         f"run '{name} --help' to see the arguments",
+    )
+
+
+def fields_error(name: str, exc: FieldError) -> ErrorInfo:
+    """A kept argument whose value a record cannot hold (the rule is ``Fields.of``'s).
+
+    The value may be the caller's (``nan`` on the command line, ``None`` from
+    code) or the command's (an argument that parses to a list), so the fix
+    names both.
+    """
+    return ErrorInfo(
+        f"'{name}' cannot keep the argument '{exc.name}'", exc.why,
+        f"give '{exc.name}' a scalar value (a str, int, float or bool; a float must be "
+        "finite); if the command can never parse it to one, take it out of keeps",
     )
 
 

@@ -117,6 +117,91 @@ class DiscoverTest(AppTestCase):
         found = discover(self.package, self.root / "nowhere")
         self.assertEqual((found.specs, found.problems), ({}, ()))
 
+    def keeping(self, name: str, keeps: str, arguments: str, transition: str = "go") -> None:
+        self.add_command(
+            name,
+            "from agentapp.management.base import BaseCommand, for_ai\n"
+            f"@for_ai(transition={transition!r}, subject='sid', keeps={keeps})\n"
+            "class Command(BaseCommand):\n"
+            "    def add_arguments(self, parser):\n"
+            "        parser.add_argument('sid')\n"
+            f"        {arguments}\n"
+            "    def handle(self, *a, **o):\n        return {}\n",
+        )
+
+    def test_keeps_may_name_required_arguments_and_positionals_that_take_a_value(self) -> None:
+        self.keeping(
+            "go", "('title', 'check')",
+            "parser.add_argument('title')\n        parser.add_argument('--check', required=True)",
+        )
+        found = discover(self.package, self.commands_dir)
+        self.assertEqual(found.problems, ())
+        self.assertEqual(found.specs["go"].keeps, ("title", "check"))
+
+    def test_keeps_must_name_an_argument_the_command_has(self) -> None:
+        self.keeping("go", "('nothing',)", "pass")
+        found = discover(self.package, self.commands_dir)
+        self.assertEqual(found.specs, {})
+        self.assertIn("nothing", found.problems[0].why)
+
+    def test_keeps_must_not_name_the_subject(self) -> None:
+        self.keeping("go", "('sid',)", "pass")
+        found = discover(self.package, self.commands_dir)
+        self.assertEqual(found.specs, {})
+        self.assertIn("subject", found.problems[0].why)
+
+    def test_keeps_must_not_name_an_argument_that_is_not_required(self) -> None:
+        self.keeping("go", "('note',)", "parser.add_argument('--note')")
+        found = discover(self.package, self.commands_dir)
+        self.assertEqual(found.specs, {})
+        self.assertIn("not required", found.problems[0].why)
+
+    def test_keeps_must_not_name_an_optional_positional(self) -> None:
+        self.keeping("go", "('note',)", "parser.add_argument('note', nargs='?')")
+        found = discover(self.package, self.commands_dir)
+        self.assertEqual(found.specs, {})
+        self.assertIn("not required", found.problems[0].why)
+
+    def test_keeps_must_not_name_a_flag_that_takes_no_value(self) -> None:
+        self.keeping("go", "('loud',)", "parser.add_argument('--loud', action='store_true')")
+        found = discover(self.package, self.commands_dir)
+        self.assertEqual(found.specs, {})
+        self.assertIn("no value", found.problems[0].why)
+
+    def test_a_command_with_keeps_but_no_transition_is_a_problem_not_a_crash(self) -> None:
+        self.add_command(
+            "go",
+            "from agentapp.management.base import BaseCommand, for_ai\n"
+            "@for_ai(keeps=('title',))\n"
+            "class Command(BaseCommand):\n    pass\n",
+        )
+        found = discover(self.package, self.commands_dir)
+        self.assertEqual(found.specs, {})
+        self.assertIn("keeps needs a transition", found.problems[0].why)
+
+    def test_commands_of_one_transition_must_keep_the_same_names(self) -> None:
+        self.keeping("alpha", "('title',)", "parser.add_argument('--title', required=True)")
+        self.keeping("beta", "()", "parser.add_argument('--title', required=True)")
+        self.keeping("gamma", "('title',)", "parser.add_argument('--title', required=True)")
+        self.keeping("other", "()", "pass", transition="elsewhere")
+        found = discover(self.package, self.commands_dir)
+        self.assertEqual(sorted(found.specs), ["alpha", "gamma", "other"])
+        (problem,) = found.problems
+        self.assertEqual(problem.name, "beta")
+        self.assertFalse(problem.fatal)
+        self.assertIn("alpha", problem.what)
+        self.assertIn("go", problem.what)
+
+    def test_the_order_of_the_kept_names_does_not_matter_between_commands(self) -> None:
+        args = (
+            "parser.add_argument('--a', required=True)\n"
+            "        parser.add_argument('--b', required=True)"
+        )
+        self.keeping("one", "('a', 'b')", args)
+        self.keeping("two", "('b', 'a')", args)
+        found = discover(self.package, self.commands_dir)
+        self.assertEqual((sorted(found.specs), found.problems), (["one", "two"], ()))
+
 
 class SpecTest(unittest.TestCase):
     def test_spec_from_a_marked_class(self) -> None:
@@ -166,7 +251,15 @@ class SpecTest(unittest.TestCase):
 
         spec = spec_from_class("x", Command)
         self.assertEqual((spec.marked, spec.transition, spec.subject_arg), (False, None, None))
-        self.assertEqual(spec.arguments, ())
+        self.assertEqual((spec.arguments, spec.keeps), ((), ()))
+
+    def test_spec_carries_what_the_mark_keeps(self) -> None:
+        @for_ai(transition="propose", keeps=("title",))
+        class Command(BaseCommand):
+            def add_arguments(self, parser) -> None:
+                parser.add_argument("title")
+
+        self.assertEqual(spec_from_class("propose", Command).keeps, ("title",))
 
 
 class CommandsForTest(unittest.TestCase):

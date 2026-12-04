@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from agentapp.domain.actor import Actor
-from agentapp.domain.machine import fold, next_steps, subjects
+from agentapp.domain.machine import next_steps, project
 from agentapp.domain.outcome import ErrorInfo, Outcome, Status
 from agentapp.domain.record import Record
 from agentapp.management.base import BaseCommand, CommandParser
@@ -52,7 +52,8 @@ class Command(BaseCommand):
         wanted: str | None = parsed.get("subject")
 
         def execute(actor: Actor, state: str | None, records: tuple[Record, ...]) -> Outcome:
-            known = subjects(records)
+            states = {s.id: s.state for s in project(records)}  # one fold for every subject
+            known = tuple(states)
             if wanted is not None and wanted not in known:
                 return Outcome(Status.FAILED, "status", "", error=ErrorInfo(
                     f"no subject named '{wanted}'", "no applied transition names it",
@@ -61,7 +62,7 @@ class Command(BaseCommand):
             entries: list[dict[str, Any]] = []
             lines: list[str] = []
             for subject in [wanted] if wanted else known:
-                current = fold(records, subject)
+                current = states[subject]
                 views = _views(ctx, actor, current, subject)
                 entries.append(_entry(subject, current, views))
                 lines.append(_line(subject, current, views))

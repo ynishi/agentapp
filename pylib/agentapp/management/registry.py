@@ -43,6 +43,7 @@ class CommandSpec:
     marked: bool
     transition: str | None
     subject_arg: str | None
+    keeps: tuple[str, ...] = ()  # dests of the arguments the transition's record keeps
 
 
 @dataclass(frozen=True)
@@ -111,6 +112,7 @@ def spec_from_class(name: str, command: type[BaseCommand]) -> CommandSpec:
         marked=mark is not None,
         transition=mark.transition if mark else None,
         subject_arg=mark.subject if mark else None,
+        keeps=mark.keeps if mark else (),
     )
 
 
@@ -240,7 +242,61 @@ def _build(name: str, app_package: str) -> tuple[CommandSpec | None, CommandProb
             f"for_ai(subject={spec.subject_arg!r}) is a flag without a value",
             "make subject an argument that takes the subject's id",
         )
+    problem = _keeps_problem(spec)
+    if problem is not None:
+        return None, problem
     return spec, None
+
+
+def _keeps_problem(spec: CommandSpec) -> CommandProblem | None:
+    """The first kept name that cannot be kept, as a problem; ``None`` when all can.
+
+    A kept argument must be given every time and carry a value, so the parsed
+    value is always what the caller gave. The subject is left out: the record
+    already names it.
+    """
+    by_dest = {a.dest: a for a in spec.arguments}
+    for kept in spec.keeps:
+        argument = by_dest.get(kept)
+        if argument is None:
+            why = f"for_ai(keeps=...) names '{kept}' but add_arguments defines {sorted(by_dest)}"
+            fix = "name only dests of the command's arguments in keeps"
+        elif kept == spec.subject_arg:
+            why = f"'{kept}' is the subject, which the record already names"
+            fix = "remove the subject argument from keeps"
+        elif not argument.takes_value:
+            why = f"'{kept}' is a flag that takes no value"
+            fix = "keep only arguments that take a value"
+        elif not argument.required:
+            why = f"'{kept}' is not required, so it may not be given"
+            fix = "make it required (or a positional argument), or leave it out of keeps"
+        else:
+            continue
+        return CommandProblem(
+            spec.name, f"command '{spec.name}' keeps an argument it cannot", why, fix
+        )
+    return None
+
+
+def _keeps_mismatches(specs: dict[str, CommandSpec]) -> list[CommandProblem]:
+    """Commands of one transition must keep the same names, so a subject's fields line up.
+
+    The first command by name sets what the others are held to.
+    """
+    problems: list[CommandProblem] = []
+    for transition in sorted({s.transition for s in specs.values() if s.transition}):
+        first, *others = commands_for(transition, specs)
+        for spec in others:
+            if set(spec.keeps) != set(first.keeps):
+                problems.append(CommandProblem(
+                    spec.name,
+                    f"command '{spec.name}' keeps other arguments than '{first.name}' "
+                    f"for the same transition '{transition}'",
+                    f"'{spec.name}' keeps {sorted(spec.keeps)}, "
+                    f"'{first.name}' keeps {sorted(first.keeps)}",
+                    "make the commands of one transition keep the same arguments",
+                ))
+    return problems
 
 
 def _clash(name: str) -> CommandProblem:
@@ -266,4 +322,7 @@ def discover(app_package: str, commands_dir: Path | str) -> Discovery:
             specs[name] = spec
         if problem is not None:
             problems.append(problem)
+    for problem in _keeps_mismatches(specs):
+        del specs[problem.name]
+        problems.append(problem)
     return Discovery(specs, tuple(problems))

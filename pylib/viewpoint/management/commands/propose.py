@@ -1,7 +1,7 @@
 from agentapp.management.base import BaseCommand, for_ai
 
 
-@for_ai(transition="propose")
+@for_ai(transition="propose", keeps=("title", "check"))
 class Command(BaseCommand):
     help = "Propose a review viewpoint (it is not in force until a human adopts it)."
 

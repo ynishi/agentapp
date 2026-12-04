@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+from functools import cached_property
+from types import MappingProxyType
 from typing import Any, Callable, Mapping, NoReturn, Sequence, TextIO, TypeVar, overload
 
 from agentapp.domain.actor import Actor
+from agentapp.domain.machine import Subject, project
 from agentapp.domain.record import Record
 
 # Options of the documented form that this framework does not define. The
@@ -111,12 +114,18 @@ class AiContext:
     """What a running command may read: who runs it, the state, the records.
 
     ``state`` is the current state of the command's subject (``None`` when it
-    has none yet); ``records`` is the ledger so far. Both are read-only.
+    has none yet); ``records`` is the ledger so far; ``subjects`` is the same
+    ledger folded into the subjects that exist, by id, each with its state and
+    the latest value of every field a transition kept. All are read-only.
     """
 
     actor: Actor
     state: str | None
     records: tuple[Record, ...]
+
+    @cached_property
+    def subjects(self) -> Mapping[str, Subject]:
+        return MappingProxyType({s.id: s for s in project(self.records)})
 
 
 @dataclass(frozen=True)
@@ -125,6 +134,7 @@ class AiMarker:
 
     transition: str | None = None
     subject: str | None = None  # dest of the argument holding the subject id
+    keeps: tuple[str, ...] = ()  # dests of the arguments the transition's record keeps
 
 
 _MARKER_ATTR = "__for_ai__"
@@ -134,20 +144,37 @@ C = TypeVar("C", bound=type)
 @overload
 def for_ai(cls: C) -> C: ...
 @overload
-def for_ai(*, transition: str | None = None, subject: str | None = None) -> Callable[[C], C]: ...
-def for_ai(cls: Any = None, *, transition: str | None = None, subject: str | None = None) -> Any:
-    """Mark a command class. ``@for_ai`` or ``@for_ai(transition=..., subject=...)``.
+def for_ai(
+    *, transition: str | None = None, subject: str | None = None, keeps: tuple[str, ...] = ()
+) -> Callable[[C], C]: ...
+def for_ai(
+    cls: Any = None,
+    *,
+    transition: str | None = None,
+    subject: str | None = None,
+    keeps: tuple[str, ...] = (),
+) -> Any:
+    """Mark a command class. ``@for_ai`` or ``@for_ai(transition=..., subject=..., keeps=...)``.
 
     A marked command may return a dict from ``handle`` and may be tied to a
     transition. The mark sits on the class, not on its instances.
+
+    ``keeps`` names the arguments whose values the transition's record keeps
+    (a viewpoint's ``title`` and ``check``). What is kept is the parsed input,
+    not what ``handle`` returns, so a reader sees what was asked for. Each must
+    be a required argument that takes a value; discovery checks that.
     """
     if subject is not None and transition is None:
         raise ValueError("for_ai: subject needs a transition")
+    if isinstance(keeps, str):  # tuple("title") would keep 't', 'i', 't', 'l', 'e'
+        raise TypeError(f"for_ai: keeps must be a tuple of names, such as ({keeps!r},)")
+    if keeps and transition is None:
+        raise ValueError("for_ai: keeps needs a transition")
 
     def mark(target: C) -> C:
         if not isinstance(target, type):
             raise TypeError("for_ai marks a command class, not a function or instance")
-        setattr(target, _MARKER_ATTR, AiMarker(transition, subject))
+        setattr(target, _MARKER_ATTR, AiMarker(transition, subject, tuple(keeps)))
         return target
 
     return mark if cls is None else mark(cls)
@@ -248,10 +275,36 @@ def _resolve_option_names(
     return {names.get(k, k): v for k, v in options.items()}
 
 
+@dataclass(frozen=True)
+class Parsed:
+    """One command's arguments, as ``handle`` gets them and as the parser read them.
+
+    ``options`` is what ``handle`` receives. ``values`` is the parser's own
+    output. On the command line the two are the same. From code they differ:
+    Django hands ``handle`` the keyword values as given, while what a transition
+    keeps in the ledger must be the parsed value, so that a kept field has one
+    type however the command was called.
+    """
+
+    options: dict[str, Any]
+    values: dict[str, Any]
+
+    @classmethod
+    def same(cls, parsed: dict[str, Any]) -> Parsed:
+        return cls(parsed, parsed)
+
+
 def parse_call_arguments(
     parser: CommandParser, args: Sequence[Any], options: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """Resolve ``call_command(name, *args, **options)`` into the options for ``handle``.
+    """Resolve ``call_command(name, *args, **options)`` into the options for ``handle``."""
+    return parse_call(parser, args, options).options
+
+
+def parse_call(
+    parser: CommandParser, args: Sequence[Any], options: Mapping[str, Any]
+) -> Parsed:
+    """Resolve ``call_command(name, *args, **options)`` into ``Parsed``.
 
     A keyword is a dest or the dash-less form of an option string. A required
     option given by keyword, or one in a required mutually exclusive group, goes
@@ -269,6 +322,5 @@ def parse_call_arguments(
         must_parse = action.required or id(action) in in_required_group
         if action.option_strings and must_parse and action.dest in given:
             tokens += _required_tokens(action, given[action.dest])
-    parsed = vars(parser.parse_args(tokens))
-    parsed.update(given)
-    return parsed
+    values = vars(parser.parse_args(tokens))
+    return Parsed({**values, **given}, values)

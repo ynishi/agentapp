@@ -39,7 +39,7 @@ from agentapp.app.run import Call, run
 from agentapp.domain.actor import Actor
 from agentapp.domain.machine import Machine
 from agentapp.domain.outcome import ErrorInfo, Outcome, Status, exit_code
-from agentapp.domain.record import Record
+from agentapp.domain.record import FieldError, Fields, Record
 from agentapp.infra.runtime import Runtime, default_runtime
 from agentapp.management import adapt
 from agentapp.management.base import (
@@ -50,7 +50,8 @@ from agentapp.management.base import (
     CommandError,
     CommandParser,
     Refused,
-    parse_call_arguments,
+    Parsed,
+    parse_call,
 )
 from agentapp.management.builtin import BuiltinContext
 from agentapp.management.commands import builtin_class
@@ -210,7 +211,7 @@ def _prepare(
     binding: Binding,
     name: str,
     record_args: tuple[str, ...],
-    parse: Callable[[CommandParser], dict[str, Any]],
+    parse: Callable[[CommandParser], Parsed],
     stdout: TextIO | None,
     stderr: TextIO | None,
     echo_errors: bool,
@@ -229,7 +230,7 @@ def _prepare_resolved(
     error: ErrorInfo | None,
     name: str,
     record_args: tuple[str, ...],
-    parse: Callable[[CommandParser], dict[str, Any]],
+    parse: Callable[[CommandParser], Parsed],
     stdout: TextIO | None,
     stderr: TextIO | None,
     echo_errors: bool,
@@ -246,10 +247,15 @@ def _prepare_resolved(
     except Exception as exc:  # noqa: BLE001 - e.g. an __init__ without stdout and stderr
         box.error = exc
         return _Prepared(Call(name, record_args, problem=adapt.construct_error(name, exc)), box)
-    parsed = _parse(name, record_args, parser, parse, box)
-    if isinstance(parsed, _Prepared):
-        return parsed
+    read = _parse(name, record_args, parser, parse, box)
+    if isinstance(read, _Prepared):
+        return read
+    parsed = read.options
     subject = parsed.get(spec.subject_arg) if spec.subject_arg else None
+    try:
+        fields = Fields.of({kept: read.values.get(kept) for kept in spec.keeps})
+    except FieldError as exc:  # whether a value may be kept is Fields.of's call, not ours
+        return _Prepared(Call(name, record_args, problem=adapt.fields_error(name, exc)), box)
 
     def execute(actor: Actor, state: str | None, records: tuple[Record, ...]) -> Outcome:
         context = AiContext(actor, state, records)
@@ -257,7 +263,7 @@ def _prepare_resolved(
 
     call = Call(
         name, record_args, execute, None, spec.transition,
-        None if subject is None else str(subject),
+        None if subject is None else str(subject), fields=fields,
     )
     return _Prepared(call, box)
 
@@ -266,9 +272,9 @@ def _parse(
     name: str,
     record_args: tuple[str, ...],
     parser: CommandParser,
-    parse: Callable[[CommandParser], dict[str, Any]],
+    parse: Callable[[CommandParser], Parsed],
     box: adapt.Box,
-) -> dict[str, Any] | _Prepared:
+) -> Parsed | _Prepared:
     """The parsed arguments, or a ``_Prepared`` that ends the run early (help, bad arguments)."""
     try:
         return parse(parser)
@@ -287,15 +293,16 @@ def _prepare_builtin(
     discovery: Discovery,
     name: str,
     record_args: tuple[str, ...],
-    parse: Callable[[CommandParser], dict[str, Any]],
+    parse: Callable[[CommandParser], Parsed],
     box: adapt.Box,
 ) -> _Prepared:
     """A built-in is run through the same path as an app command, with its own executor."""
     command = builtin_class(name)()
     parser = command.create_parser(binding.prog, name)
-    parsed = _parse(name, record_args, parser, parse, box)
-    if isinstance(parsed, _Prepared):
-        return parsed
+    read = _parse(name, record_args, parser, parse, box)
+    if isinstance(read, _Prepared):
+        return read
+    parsed = read.options
     hasher = binding.runtime.hasher
     context = BuiltinContext(
         binding.app.machine, discovery.specs, binding.launch,
@@ -315,12 +322,12 @@ def _prepare_builtin(
 
 # The command line.
 
-def _cli_parser(rest: list[str]) -> Callable[[CommandParser], dict[str, Any]]:
-    def parse(parser: CommandParser) -> dict[str, Any]:
+def _cli_parser(rest: list[str]) -> Callable[[CommandParser], Parsed]:
+    def parse(parser: CommandParser) -> Parsed:
         for token in rest:
             if token.split("=")[0] in UNSUPPORTED_FLAGS:
                 raise CommandError(f"Error: {token.split('=')[0]} is not supported by this framework")
-        return vars(parser.parse_args(rest))
+        return Parsed.same(vars(parser.parse_args(rest)))
 
     return parse
 
@@ -399,11 +406,11 @@ def _api_call(
         f"--{k.replace('_', '-')}={v}" for k, v in sorted(options.items())
     )
 
-    def parse(parser: CommandParser) -> dict[str, Any]:
+    def parse(parser: CommandParser) -> Parsed:
         unsupported = [k for k in options if k in UNSUPPORTED_OPTIONS]
         if unsupported:
             raise CommandError(f"Error: {unsupported[0]} is not supported by this framework")
-        return parse_call_arguments(parser, args, options)
+        return parse_call(parser, args, options)
 
     prepared = _prepare(binding, name, record_args, parse, stdout, stderr, False)
     if prepared.call is None:

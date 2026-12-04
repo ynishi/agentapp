@@ -1,7 +1,7 @@
 from agentapp.management.base import BaseCommand, for_ai
 
 
-@for_ai(transition="revise", subject="viewpoint_id")
+@for_ai(transition="revise", subject="viewpoint_id", keeps=("check",))
 class Command(BaseCommand):
     help = "Change the check of an active viewpoint; it must be adopted again."
 

@@ -8,11 +8,13 @@ from agentapp.domain.machine import (
     fold,
     judge,
     next_steps,
+    project,
     subjects,
 )
 from agentapp.domain.outcome import Status
+from agentapp.domain.record import Fields, Record, RecordKind, TransitionRef, make_record
 from agentapp.domain.refusal import RefusalReason
-from tests.domain.samples import AI, HAPPY, HUMAN, PLAN, chain
+from tests.domain.samples import AI, HAPPY, HUMAN, PLAN, chain, invocation
 
 
 class JudgeTest(unittest.TestCase):
@@ -60,6 +62,83 @@ class FoldTest(unittest.TestCase):
     def test_r2_subjects_are_those_with_an_applied_transition(self) -> None:
         self.assertEqual(subjects(chain(*HAPPY)), ("P-1",))
         self.assertEqual(subjects([]), ())
+
+
+def history(*steps: tuple[str, str, str, Status, dict[str, object]]) -> list[Record]:
+    """A chain from (subject, command, to_state, status, fields) steps.
+
+    Every record names its transition, whatever its status, so that what keeps
+    a refused one out of the projection is ``applied``, not a missing name.
+    """
+    records: list[Record] = []
+    for subject, command, to_state, status, fields in steps:
+        ref = TransitionRef(subject, command, None, to_state, Fields.of(fields))
+        records.append(make_record(records, RecordKind.CALL, invocation(command), status, ref))
+    return records
+
+
+OK = Status.OK
+
+
+class ProjectTest(unittest.TestCase):
+    def test_the_state_is_the_last_to_state_and_a_field_is_the_last_value_kept(self) -> None:
+        records = history(
+            ("V-1", "propose", "proposed", OK, {"title": "T", "check": "c1"}),
+            ("V-1", "adopt", "active", OK, {}),
+            ("V-1", "revise", "proposed", OK, {"check": "c2"}),
+        )
+        (subject,) = project(records)
+        self.assertEqual((subject.id, subject.state), ("V-1", "proposed"))
+        self.assertEqual(subject.fields.as_dict(), {"title": "T", "check": "c2"})
+
+    def test_a_record_that_applied_nothing_is_not_read(self) -> None:
+        records = history(
+            ("V-1", "propose", "proposed", OK, {"check": "c1"}),
+            ("V-1", "revise", "proposed", Status.REFUSED, {"check": "ignored"}),
+            ("V-1", "revise", "proposed", Status.FAILED, {"check": "ignored"}),
+        )
+        (subject,) = project(records)
+        self.assertEqual(subject.fields.as_dict(), {"check": "c1"})
+
+    def test_a_call_without_a_transition_is_not_read(self) -> None:
+        records = [make_record([], RecordKind.CALL, invocation("hello"), Status.OK)]
+        self.assertEqual(project(records), ())
+
+    def test_subjects_come_in_the_order_they_first_appear(self) -> None:
+        records = history(
+            ("V-2", "propose", "proposed", OK, {}),
+            ("V-1", "propose", "proposed", OK, {}),
+            ("V-2", "adopt", "active", OK, {}),
+        )
+        self.assertEqual([(s.id, s.state) for s in project(records)],
+                         [("V-2", "active"), ("V-1", "proposed")])
+
+    def test_subjects_do_not_share_fields(self) -> None:
+        records = history(
+            ("V-1", "propose", "proposed", OK, {"title": "one"}),
+            ("V-2", "propose", "proposed", OK, {"title": "two"}),
+        )
+        self.assertEqual([s.fields.get("title") for s in project(records)], ["one", "two"])
+
+    def test_fold_and_subjects_agree_with_project(self) -> None:
+        records = history(
+            ("V-2", "propose", "proposed", OK, {"title": "x"}),
+            ("V-1", "propose", "proposed", OK, {}),
+            ("V-2", "adopt", "active", OK, {}),
+            ("V-1", "adopt", "active", Status.REFUSED, {}),
+        )
+        projected = project(records)
+        self.assertEqual(subjects(records), tuple(s.id for s in projected))
+        for subject in projected:
+            self.assertEqual(fold(records, subject.id), subject.state)
+        self.assertIsNone(fold(records, "V-3"))
+        self.assertEqual(project([]), ())
+
+    def test_records_may_be_given_as_any_iterable(self) -> None:
+        records = history(("V-1", "propose", "proposed", OK, {"title": "x"}))
+        self.assertEqual(project(iter(records)), project(records))
+        self.assertEqual(subjects(iter(records)), ("V-1",))
+        self.assertEqual(fold(iter(records), "V-1"), "proposed")
 
 
 class AllowedTest(unittest.TestCase):
