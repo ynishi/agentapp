@@ -60,6 +60,7 @@ from agentapp.management.registry import (
     Discovery,
     discover,
     load_command_class,
+    quiet,
 )
 
 __all__ = [
@@ -107,10 +108,11 @@ def load_app(app: str | ModuleType | App, machine: Machine | None = None) -> App
         return app
     package = app if isinstance(app, str) else app.__name__
     try:
-        module = importlib.import_module(package)
-        directory = Path(next(iter(module.__path__)))
-        return App(package, directory, machine or _load_machine(package))
-    except (ImportError, AttributeError, StopIteration) as exc:
+        with quiet():
+            module = importlib.import_module(package)
+            directory = Path(next(iter(module.__path__)))
+            return App(package, directory, machine or _load_machine(package))
+    except Exception as exc:  # noqa: BLE001 - any error in the app's own code
         raise AppError(f"{type(exc).__name__}: {exc}") from exc
 
 
@@ -121,7 +123,10 @@ def _load_machine(package: str) -> Machine:
         if exc.name == f"{package}.machine":
             return Machine((), ())
         raise
-    return module.MACHINE  # type: ignore[no-any-return]
+    found = module.MACHINE
+    if not isinstance(found, Machine):
+        raise TypeError(f"{package}.machine.MACHINE is a {type(found).__name__}, not a Machine")
+    return found
 
 
 def _binding(
@@ -215,8 +220,13 @@ def _prepare(
         return _prepare_builtin(binding, discovery, name, record_args, parse, box)
     if spec is None:
         return _Prepared(Call(name, record_args, problem=error), box)
-    command = load_command_class(binding.app.package, name)(stdout=stdout, stderr=stderr)
-    parser = command.create_parser(binding.prog, name)
+    try:
+        with quiet():
+            command = load_command_class(binding.app.package, name)(stdout=stdout, stderr=stderr)
+            parser = command.create_parser(binding.prog, name)
+    except Exception as exc:  # noqa: BLE001 - e.g. an __init__ without stdout and stderr
+        box.error = exc
+        return _Prepared(Call(name, record_args, problem=adapt.construct_error(name, exc)), box)
     parsed = _parse(name, record_args, parser, parse, box)
     if isinstance(parsed, _Prepared):
         return parsed

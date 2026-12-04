@@ -7,8 +7,10 @@ Discovery never raises for a bad command module: what is wrong is reported as a
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import pkgutil
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -180,9 +182,15 @@ def _check_class(name: str, command: Any) -> CommandProblem | None:
     return None
 
 
+def quiet() -> contextlib.AbstractContextManager[object]:
+    """Send what a command module prints while loading to stderr, off the envelope's stdout."""
+    return contextlib.redirect_stdout(sys.stderr)
+
+
 def _build(name: str, app_package: str) -> tuple[CommandSpec | None, CommandProblem | None]:
     try:
-        command = load_command_class(app_package, name)
+        with quiet():
+            command = load_command_class(app_package, name)
     except MissingCommandClass:
         return None, _check_class(name, None)
     except Exception as exc:  # noqa: BLE001 - a bad module must not stop discovery
@@ -190,7 +198,15 @@ def _build(name: str, app_package: str) -> tuple[CommandSpec | None, CommandProb
     problem = _check_class(name, command)
     if problem:
         return None, problem
-    spec = spec_from_class(name, command)
+    try:
+        with quiet():
+            spec = spec_from_class(name, command)
+    except Exception as exc:  # noqa: BLE001 - nor a bad constructor or add_arguments
+        return None, CommandProblem(
+            name, f"command '{name}' could not build its arguments",
+            f"{type(exc).__name__}: {exc}",
+            f"fix __init__ or add_arguments in management/commands/{name}.py",
+        )
     arg_dests = {a.dest for a in spec.arguments}
     if spec.subject_arg is not None and spec.subject_arg not in arg_dests:
         return None, CommandProblem(

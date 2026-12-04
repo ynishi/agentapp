@@ -26,6 +26,7 @@ class ExitCodeTest(unittest.TestCase):
 
     def test_r8_failed_uses_given_returncode(self) -> None:
         self.assertEqual(exit_code(outcome(Status.FAILED, returncode=7)), 7)
+        self.assertEqual(exit_code(outcome(Status.FAILED, returncode=0)), 1)  # never reads as ok
 
 
 class EnvelopeTest(unittest.TestCase):

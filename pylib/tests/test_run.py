@@ -1,7 +1,9 @@
 """V-1: the one execution path (R5-R7, R9, R14) and what it leaves in the ledger."""
 
 import dataclasses
+import importlib
 import tempfile
+import threading
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
@@ -242,6 +244,93 @@ class FoldedStateTest(RunAppCase):
         result = self.cli("spawn")
         self.assertEqual(result.envelope["state"]["subject"], "S-1")
         self.assertEqual(self.ledger.stored[0].transition.to_state, "draft")  # type: ignore[union-attr]
+
+    def test_a_creating_command_that_names_an_existing_subject_does_not_reset_it(self) -> None:
+        self.cli("spawn")
+        self.cli("propose", "S-1")
+        result = self.cli("spawn")  # names S-1 again
+        self.assertEqual((result.code, result.envelope["status"]), (2, "unusable"))
+        self.assertIn("already exists", result.envelope["error"]["what"])
+        self.assertEqual(len(self.ledger.stored), 3)
+        self.assertIsNone(self.ledger.stored[2].transition)
+        status = self.cli("status", "S-1").envelope["data"]["subjects"][0]
+        self.assertEqual(status["state"], "proposed")
+
+
+class RobustnessTest(RunAppCase):
+    def test_a_ledger_that_cannot_be_opened_gives_an_envelope_not_a_traceback(self) -> None:
+        class Unwritable(MemoryLedger):
+            @contextmanager
+            def transact(self) -> Iterator[LedgerHandle]:
+                raise PermissionError("read-only file system")
+                yield self  # pragma: no cover
+
+        runtime = make_test_runtime(actor=AI, ledger=Unwritable())
+        result = self.cli("hello", runtime=runtime)
+        self.assertEqual((result.code, result.envelope["status"]), (2, "unusable"))
+        self.assertIn("PermissionError", result.envelope["error"]["why"])
+        self.assertEqual(self.calls, [])
+
+    def test_a_bad_add_arguments_or_a_print_at_import_keeps_stdout_one_object(self) -> None:
+        self.add_command("clash", (
+            "from agentapp.management.base import BaseCommand\n"
+            "print('loading clash')\n"
+            "class Command(BaseCommand):\n"
+            "    def add_arguments(self, parser):\n"
+            "        parser.add_argument('--verbosity')\n"
+            "    def handle(self, *args, **options):\n"
+            "        return None\n"
+        ))
+        for words in (("clash",), ("hello",)):
+            result = self.cli(*words)
+            self.assertIsInstance(result.envelope, dict)  # the whole of stdout parses
+        self.assertEqual(self.cli("clash").envelope["status"], "unusable")
+        self.assertEqual(self.cli("hello").code, 0)
+
+    def test_data_that_is_not_strict_json_is_unusable(self) -> None:
+        self.add_command("nan", (
+            "from agentapp.management.base import BaseCommand, for_ai\n"
+            "@for_ai\n"
+            "class Command(BaseCommand):\n"
+            "    def handle(self, *args, **options):\n"
+            "        return {'x': float('nan')}\n"
+        ))
+        result = self.cli("nan")
+        self.assertEqual(result.envelope["status"], "unusable")
+        self.assertNotIn("NaN", result.out)
+
+    def test_an_app_whose_machine_is_not_a_machine_is_unusable(self) -> None:
+        (self.root / self.package / "machine.py").write_text("MACHINE = 'oops'\n")
+        result = self.cli("hello")
+        self.assertEqual((result.code, result.envelope["status"]), (2, "unusable"))
+        self.assertIn("not a Machine", result.envelope["error"]["why"])
+
+
+class ThreadTest(RunAppCase):
+    def test_a_run_in_another_thread_waits_instead_of_being_called_nested(self) -> None:
+        (self.root / self.package / "gate.py").write_text(
+            "import threading\nINSIDE = threading.Event()\n"
+        )
+        self.add_command("slow", (
+            "import time\n"
+            "from agentapp.management.base import BaseCommand\n"
+            "from ...gate import INSIDE\n"
+            "class Command(BaseCommand):\n"
+            "    def handle(self, *args, **options):\n"
+            "        INSIDE.set()\n"
+            "        time.sleep(0.05)\n"
+        ))
+        gate = importlib.import_module(f"{self.package}.gate")
+        outcomes: list[Status] = []
+        with use_app(self.package, runtime=self.runtime):
+            worker = threading.Thread(target=lambda: outcomes.append(run_command("slow").status))
+            worker.start()
+            self.assertTrue(gate.INSIDE.wait(5))
+            outcomes.append(run_command("hello").status)
+            worker.join(5)
+        self.assertEqual(outcomes, [Status.OK, Status.OK])
+        self.assertEqual(len(self.ledger.stored), 2)
+        self.assertTrue(verify(self.ledger.stored).ok)
 
 
 if __name__ == "__main__":

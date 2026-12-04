@@ -55,10 +55,25 @@ class FileLedgerTest(unittest.TestCase):
         with self.ledger.transact() as tx:
             self.assertEqual(tx.records(), [])
 
-    def test_directory_without_file_is_empty(self) -> None:
-        self.dir.mkdir(parents=True)
+    def test_a_removed_ledger_file_is_missing_not_a_new_empty_ledger(self) -> None:
+        self.ledger.create()
+        add_one(self.ledger)
+        self.ledger.path.unlink()
+        self.assertFalse(self.ledger.exists())
+        with self.assertRaises(LedgerMissing):
+            with self.ledger.transact():
+                pass
+        self.assertFalse(self.ledger.path.exists())  # nothing was recreated
+
+    def test_a_complete_last_line_without_its_newline_is_cut_short(self) -> None:
+        self.ledger.create()
+        add_one(self.ledger)
+        add_one(self.ledger)
+        self.ledger.path.write_bytes(self.ledger.path.read_bytes()[:-1])
         with self.ledger.transact() as tx:
-            self.assertEqual(tx.records(), [])
+            with self.assertRaises(LedgerBroken) as caught:
+                tx.records()
+        self.assertEqual(caught.exception.line, 2)
 
     def test_append_round_trips_and_one_line_per_record(self) -> None:
         self.ledger.create()

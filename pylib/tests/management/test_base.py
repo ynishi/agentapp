@@ -163,6 +163,24 @@ class CallOptionsTest(unittest.TestCase):
             parse_call_arguments(self.parser, ["a"], {"reason": "r", "nope": 1})
         self.assertIn("nope", str(ctx.exception))
 
+    def test_an_option_of_a_required_exclusive_group_given_by_keyword_satisfies_it(self) -> None:
+        class Either(BaseCommand):
+            def add_arguments(self, parser: CommandParser) -> None:
+                group = parser.add_mutually_exclusive_group(required=True)
+                group.add_argument("--by-id", type=int)
+                group.add_argument("--all", action="store_true")
+
+            def handle(self, *args, **options):
+                return None
+
+        parser = Either().create_parser("m", "either")
+        self.assertEqual(parse_call_arguments(parser, [], {"by_id": 3})["by_id"], 3)
+        self.assertTrue(parse_call_arguments(parser, [], {"all": True})["all"])
+        with self.assertRaises(CommandError):
+            parse_call_arguments(parser, [], {})
+        with self.assertRaises(CommandError):
+            parse_call_arguments(parser, [], {"by_id": 3, "all": True})
+
     def test_option_string_form_maps_to_dest(self) -> None:
         class Odd(BaseCommand):
             def add_arguments(self, parser: CommandParser) -> None:

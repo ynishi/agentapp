@@ -1,8 +1,9 @@
 """schema: the JSON Schema of the envelope, and each command's arguments.
 
 The envelope schema is not written by hand. It is inferred from what
-``to_envelope`` produces for two sample Outcomes, one bare and one with every
-part filled in: a key present in all samples is required, the types seen are the
+``to_envelope`` produces for sample Outcomes: one bare, one that created a
+subject (so ``state.from`` may be null), and one with every field set away from
+its default: a key present in all samples is required, the types seen are the
 types allowed, and the status enum comes from ``Status``. Adding a field to
 ``Outcome`` (and so to ``to_envelope``) therefore shows up here without a change.
 The only fixed choices are that ``data`` is any object and that ``status`` is one
@@ -34,15 +35,24 @@ from agentapp.management.registry import CommandSpec
 JSON_SCHEMA = "https://json-schema.org/draft/2020-12/schema"
 
 
-def _samples() -> list[dict[str, Any]]:
-    bare = Outcome(Status.OK, "c", "ai:a")
+def full_sample() -> Outcome:
+    """An Outcome with every field set to a value other than its default.
+
+    A test holds that this stays so, which is what lets a field added to
+    ``Outcome`` reach the schema without a change here.
+    """
     plain = NextStep("c", "t", (ActorKind.AI,), True, "a -> b")
     gated = NextStep("c", "t", (ActorKind.HUMAN,), False, "a -> b", needs="human")
-    full = Outcome(
+    return Outcome(
         Status.REFUSED, "c", "ai:a", "text", {"k": 1}, StateChange("s", "a", "b"),
-        (plain, gated), ErrorInfo("what", "why", "fix", ("dont",)), 1,
+        (plain, gated), ErrorInfo("what", "why", "fix", ("dont",)), 1, 3,
     )
-    return [to_envelope(bare), to_envelope(full)]
+
+
+def _samples() -> list[dict[str, Any]]:
+    bare = Outcome(Status.OK, "c", "ai:a")
+    created = Outcome(Status.OK, "c", "ai:a", state=StateChange("s", None, "b"))
+    return [to_envelope(bare), to_envelope(created), to_envelope(full_sample())]
 
 
 def _type_of(value: Any) -> str:

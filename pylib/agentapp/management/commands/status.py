@@ -10,20 +10,11 @@ from __future__ import annotations
 from typing import Any
 
 from agentapp.domain.actor import Actor
-from agentapp.domain.machine import fold, next_steps
+from agentapp.domain.machine import fold, next_steps, subjects
 from agentapp.domain.outcome import ErrorInfo, Outcome, Status
 from agentapp.domain.record import Record
 from agentapp.management.base import BaseCommand, CommandParser
 from agentapp.management.builtin import BuiltinContext, Plan
-
-
-def subjects_in(records: tuple[Record, ...]) -> list[str]:
-    """Subjects that have an applied transition, in order of first appearance."""
-    seen: dict[str, None] = {}
-    for record in records:
-        if record.transition is not None and record.status is Status.OK:
-            seen.setdefault(record.transition.subject)
-    return list(seen)
 
 
 def _entry(
@@ -42,11 +33,16 @@ def _creating(ctx: BuiltinContext, actor: Actor) -> list[dict[str, Any]]:
 
 def _line(entry: dict[str, Any]) -> str:
     allowed = [s["command"] for s in entry["next"] if s["allowed"]]
-    needs = [s["command"] for s in entry["next"] if not s["allowed"]]
+    needs = [s["command"] for s in entry["next"] if s.get("needs") == "human"]
+    other = [
+        s["command"] for s in entry["next"] if not s["allowed"] and s.get("needs") != "human"
+    ]
     parts = [f"{entry['subject']}: {entry['state']}"]
     parts.append("allowed: " + (", ".join(allowed) or "nothing"))
     if needs:
         parts.append("needs a human: " + ", ".join(needs))
+    if other:
+        parts.append("not for this actor: " + ", ".join(other))
     return "; ".join(parts)
 
 
@@ -60,7 +56,7 @@ class Command(BaseCommand):
         wanted: str | None = parsed.get("subject")
 
         def execute(actor: Actor, state: str | None, records: tuple[Record, ...]) -> Outcome:
-            known = subjects_in(records)
+            known = subjects(records)
             if wanted is not None and wanted not in known:
                 return Outcome(Status.FAILED, "status", "", error=ErrorInfo(
                     f"no subject named '{wanted}'", "no applied transition names it",

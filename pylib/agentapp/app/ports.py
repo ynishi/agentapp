@@ -14,9 +14,9 @@ from agentapp.domain.record import Record
 
 
 class LedgerMissing(Exception):
-    """The ledger's directory does not exist (``init`` has not run).
+    """The ledger does not exist (``init`` has not run, or the ledger was removed).
 
-    Distinct from an empty ledger, which has a directory and no records.
+    Distinct from an empty ledger, which exists and has no records.
     """
 
 
@@ -43,7 +43,7 @@ class LedgerHandle(Protocol):
 
 class LedgerStore(Protocol):
     def exists(self) -> bool:
-        """True when the ledger's directory exists (the ledger may be empty)."""
+        """True when the ledger exists (it may be empty)."""
         ...
 
     def create(self) -> None:

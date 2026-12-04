@@ -24,6 +24,11 @@ class Transition:
     def creates(self) -> bool:
         return not self.from_states
 
+    @property
+    def human_only(self) -> bool:
+        """Only a person may take it: the decision the record must show was a human's."""
+        return self.actors == frozenset({ActorKind.HUMAN})
+
 
 @dataclass(frozen=True)
 class Machine:
@@ -37,7 +42,8 @@ class Machine:
 class RefusalReason(Enum):
     UNKNOWN_TRANSITION = "unknown transition"
     STATE_DIFFERS = "state differs"
-    NEEDS_HUMAN = "needs human"
+    NEEDS_HUMAN = "needs human"  # a human may take it, and the actor is not one
+    ACTOR_KIND = "actor kind not allowed"  # any other mismatch (an ai-only step for a human)
 
 
 @dataclass(frozen=True)
@@ -54,14 +60,28 @@ class AllowedTransition:
     reason: RefusalReason | None = None
 
 
+def applied(record: Record) -> bool:
+    """The record applied a transition: a successful call that names one."""
+    return record.transition is not None and record.status is Status.OK
+
+
 def fold(records: Iterable[Record], subject: str) -> str | None:
     """R2: the subject's state, derived from the records; ``None`` if it has none."""
     state: str | None = None
     for record in records:
         ref = record.transition
-        if ref is not None and ref.subject == subject and record.status is Status.OK:
+        if ref is not None and ref.subject == subject and applied(record):
             state = ref.to_state
     return state
+
+
+def subjects(records: Iterable[Record]) -> tuple[str, ...]:
+    """The subjects that exist (have an applied transition), in order of first appearance."""
+    seen: dict[str, None] = {}
+    for record in records:
+        if record.transition is not None and applied(record):
+            seen.setdefault(record.transition.subject)
+    return tuple(seen)
 
 
 def _state_fits(transition: Transition, state: str | None) -> bool:
@@ -75,9 +95,11 @@ def _refusal(
 ) -> RefusalReason | None:
     if not _state_fits(transition, state):
         return RefusalReason.STATE_DIFFERS
-    if actor.kind not in transition.actors:
+    if actor.kind in transition.actors:
+        return None
+    if ActorKind.HUMAN in transition.actors:
         return RefusalReason.NEEDS_HUMAN
-    return None
+    return RefusalReason.ACTOR_KIND
 
 
 def judge(
@@ -98,7 +120,12 @@ def judge(
             "a new subject" if transition.creates else " or ".join(transition.from_states)
         )
         return Verdict(False, reason, f"state is {state!r}, needs {wanted}")
-    return Verdict(False, reason, f"{transition_name!r} needs a human decision")
+    if reason is RefusalReason.NEEDS_HUMAN:
+        return Verdict(False, reason, f"{transition_name!r} needs a human decision")
+    kinds = " or ".join(sorted(kind.value for kind in transition.actors)) or "no actor"
+    return Verdict(
+        False, reason, f"{transition_name!r} is for {kinds}, not {actor.kind.value}"
+    )
 
 
 def allowed(

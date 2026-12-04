@@ -17,6 +17,7 @@ ledger is missing or broken, and a run whose actor setting is malformed.
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, replace
 from typing import Callable, Protocol
 
@@ -104,7 +105,12 @@ class _Decision:
     state: str | None = None  # the subject's state after the run
 
 
-_running = False
+# One run at a time per process. The lock is a thread lock, so a run in another
+# thread waits as a run in another process waits on the file lock; ``_owner`` is
+# the thread holding it, so a run started from inside a run in the same thread
+# (which would wait for itself) is answered at once instead.
+_lock = threading.Lock()
+_owner: int | None = None
 
 
 def unusable(command: str, actor: str, error: ErrorInfo) -> Outcome:
@@ -113,18 +119,19 @@ def unusable(command: str, actor: str, error: ErrorInfo) -> Outcome:
 
 def run(call: Call, machine: Machine, ports: Ports) -> Outcome:
     """Run one call through the nine steps and return its Outcome."""
-    global _running
-    if _running:
+    global _owner
+    if _owner == threading.get_ident():
         return unusable(call.command, INVALID_ACTOR, ErrorInfo(
             "a command started another run while it was running",
             "the ledger lock is held for the whole run, so a nested run would wait for itself",
             "do the work in one command, or call the other command from outside any command",
         ))
-    _running = True
-    try:
-        return _guarded(call, machine, ports)
-    finally:
-        _running = False
+    with _lock:
+        _owner = threading.get_ident()
+        try:
+            return _guarded(call, machine, ports)
+        finally:
+            _owner = None
 
 
 def _guarded(call: Call, machine: Machine, ports: Ports) -> Outcome:
@@ -135,18 +142,23 @@ def _guarded(call: Call, machine: Machine, ports: Ports) -> Outcome:
             "the actor setting is malformed", str(exc),
             "set AGENTAPP_ACTOR to 'human:<name>' or 'ai:<name>', or unset it",
         ))
-    if call.creates_ledger and call.problem is None:
-        ports.ledger.create()
     try:
+        if call.creates_ledger and call.problem is None:
+            ports.ledger.create()
         with ports.ledger.transact() as handle:
             return _locked(call, machine, ports, actor, handle)
     except LedgerMissing:
         return unusable(call.command, str(actor), ErrorInfo(
-            "the ledger does not exist", "the state directory has not been created",
+            "the ledger does not exist", "the state directory or its ledger file is missing",
             "run the init command in the project root",
         ))
     except LedgerBroken as exc:
         return unusable(call.command, str(actor), _broken(str(exc)))
+    except OSError as exc:
+        return unusable(call.command, str(actor), ErrorInfo(
+            "the ledger cannot be opened or written", f"{type(exc).__name__}: {exc}",
+            "check that the state directory is writable and the disk has room, then run again",
+        ))
 
 
 def _broken(detail: str) -> ErrorInfo:
@@ -211,7 +223,7 @@ def _decide(
     result = replace(call.execute(actor, state, records), command=name, actor=who)
     if result.status is not Status.OK or call.transition is None:
         return replace(base, outcome=result)
-    return _apply(call, machine, result, base)
+    return _apply(call, machine, actor, records, result, base)
 
 
 def _no_executor() -> ErrorInfo:
@@ -226,40 +238,55 @@ def _gate(call: Call, machine: Machine, actor: Actor, state: str | None) -> Outc
         return unusable(name, who, ErrorInfo(
             f"'{name}' is tied to the transition '{call.transition}', which the machine lacks",
             "the app's machine and its commands disagree",
-            f"add '{call.transition}' to the machine, or change the for_ai mark",
+            f"add '{call.transition}' to the machine, or tie '{name}' to a transition it has",
         ))
     if call.subject is None and not transition.creates:
         return unusable(name, who, ErrorInfo(
             f"'{name}' changes '{transition.name}' but names no subject",
             "a transition that does not create a subject needs one",
-            "give for_ai(transition=..., subject=<argument name>) the argument holding the id",
+            f"tie '{name}' to the argument that holds the subject's id",
         ))
     verdict = judge(machine, state, transition.name, actor)
     if verdict.allowed:
         return None
-    fix = (
-        "a human must take this step; take one of the allowed steps in next instead"
-        if verdict.reason is RefusalReason.NEEDS_HUMAN
-        else "take one of the allowed steps in next"
-    )
+    fix = "take one of the allowed steps in next"
+    if verdict.reason is RefusalReason.NEEDS_HUMAN:
+        fix = "a human must take this step; " + fix + " instead"
+    elif verdict.reason is RefusalReason.ACTOR_KIND:
+        fix = "this step is for another kind of actor; " + fix
     return Outcome(
         Status.REFUSED, name, who,
         error=ErrorInfo.refused(f"'{name}' is refused", verdict.message, fix),
     )
 
 
-def _apply(call: Call, machine: Machine, result: Outcome, base: _Decision) -> _Decision:
-    """A successful run with a transition: find the subject, write the transition."""
+def _apply(
+    call: Call, machine: Machine, actor: Actor, records: tuple[Record, ...],
+    result: Outcome, base: _Decision,
+) -> _Decision:
+    """A successful run with a transition: find the subject, write the transition.
+
+    A subject the command named only after it ran (one it created) is judged
+    then: creating a subject that already exists would overwrite its state.
+    """
     transition = machine.find(call.transition or "")
     subject = call.subject or result.data.get("subject")
     if transition is None or not isinstance(subject, str) or not subject:
         return replace(base, outcome=unusable(result.command, result.actor, ErrorInfo(
             f"'{call.command}' ran but did not say which subject it created",
-            "a command that creates a subject must return a dict with a 'subject' entry",
-            "return {'subject': <id>, ...} from handle()",
+            "a command that creates a subject must name it in its data under 'subject'",
+            "put the new subject's id under 'subject' in the data the command returns",
         )))
-    change = StateChange(subject, base.state, transition.to_state)
-    ref = TransitionRef(subject, transition.name, base.state, transition.to_state)
+    state = base.state if call.subject else fold(records, subject)
+    verdict = judge(machine, state, transition.name, actor)
+    if not verdict.allowed:
+        return replace(base, outcome=unusable(result.command, result.actor, ErrorInfo(
+            f"'{call.command}' named the subject '{subject}', which already exists",
+            verdict.message,
+            "give each new subject an id that no record names yet",
+        )))
+    change = StateChange(subject, state, transition.to_state)
+    ref = TransitionRef(subject, transition.name, state, transition.to_state)
     return _Decision(replace(result, state=change), ref, subject, transition.to_state)
 
 

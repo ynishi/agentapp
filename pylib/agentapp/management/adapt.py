@@ -19,7 +19,7 @@ import traceback
 from dataclasses import dataclass
 from typing import Any, Sequence
 
-from agentapp.domain.outcome import ErrorInfo, Outcome, Status
+from agentapp.domain.outcome import ErrorInfo, Outcome, Status, exit_code
 from agentapp.management.base import AiContext, BaseCommand, CommandError, Refused
 from agentapp.management.registry import (
     BASE_IMPORT,
@@ -108,11 +108,11 @@ def _returned(
         command.stdout.write(value)
     data = value if isinstance(value, dict) else {}
     try:
-        json.dumps(data)
+        json.dumps(data, allow_nan=False)
     except (TypeError, ValueError) as exc:
         return _unusable(spec.name, ErrorInfo(
             f"'{spec.name}' returned data that is not JSON", str(exc),
-            "return only dicts, lists, strings, numbers, booleans and None",
+            "return only dicts, lists, strings, finite numbers, booleans and None",
         ))
     box.value = value
     return Outcome(Status.OK, spec.name, "", text=command.stdout.getvalue() + printed, data=data)
@@ -140,6 +140,14 @@ def argument_error(name: str, exc: BaseException) -> ErrorInfo:
     )
 
 
+def construct_error(name: str, exc: BaseException) -> ErrorInfo:
+    return ErrorInfo(
+        f"command '{name}' could not be set up", f"{type(exc).__name__}: {exc}",
+        f"fix __init__ or add_arguments in management/commands/{name}.py; "
+        "__init__ must accept stdout and stderr",
+    )
+
+
 def app_error(detail: str) -> ErrorInfo:
     return ErrorInfo(
         "the app could not be loaded", detail,
@@ -156,14 +164,12 @@ def bare_outcome(command: str, error: ErrorInfo) -> Outcome:
 
 def caller_error(outcome: Outcome, box: Box) -> BaseException:
     """The exception ``call_command`` raises for an Outcome that is not ``ok``."""
-    error = outcome.error
+    message, code = _message(outcome.error), exit_code(outcome)
     if outcome.status is Status.REFUSED:
-        return Refused(_message(error), returncode=1)
+        return Refused(message, returncode=code)
     if box.error is not None:
         return box.error
-    if outcome.status is Status.FAILED:
-        return CommandError(_message(error), returncode=outcome.returncode)
-    return CommandError(_message(error), returncode=2)
+    return CommandError(message, returncode=code)
 
 
 def _message(error: ErrorInfo | None) -> str:

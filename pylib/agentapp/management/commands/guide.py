@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from agentapp.domain.actor import Actor, ActorKind
+from agentapp.domain.actor import Actor
 from agentapp.domain.machine import Machine, Transition
 from agentapp.domain.outcome import Outcome, Status
 from agentapp.domain.record import Record
@@ -45,7 +45,7 @@ def _row(transition: Transition, specs: Mapping[str, CommandSpec]) -> dict[str, 
         "to": transition.to_state,
         "commands": commands,
         "actors": kinds,
-        "needs_human": transition.actors == frozenset({ActorKind.HUMAN}),
+        "needs_human": transition.human_only,
     }
 
 

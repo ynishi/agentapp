@@ -95,13 +95,17 @@ class Outcome:
 
 
 def exit_code(outcome: Outcome) -> int:
-    """R8: ok 0, refused 1, failed its own returncode (default 1), unusable 2."""
+    """R8: ok 0, refused 1, failed its own returncode (default 1), unusable 2.
+
+    A failed run never exits 0: a returncode of 0 would read as success, so it
+    becomes 1.
+    """
     if outcome.status is Status.OK:
         return 0
     if outcome.status is Status.REFUSED:
         return 1
     if outcome.status is Status.FAILED:
-        return outcome.returncode
+        return outcome.returncode or 1
     return 2
 
 
@@ -122,5 +126,6 @@ def to_envelope(outcome: Outcome) -> dict[str, Any]:
 def to_json(outcome: Outcome) -> str:
     """R9 (domain part): the envelope as one deterministic JSON object."""
     return json.dumps(
-        to_envelope(outcome), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        to_envelope(outcome), sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        allow_nan=False,
     )

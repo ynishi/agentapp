@@ -254,14 +254,20 @@ def parse_call_arguments(
     """Resolve ``call_command(name, *args, **options)`` into the options for ``handle``.
 
     A keyword is a dest or the dash-less form of an option string. A required
-    option given by keyword goes through the parser, so the parser's own checks
-    apply. An unknown keyword raises ``TypeError``; a parser error raises
-    ``CommandError("Error: ...")``.
+    option given by keyword, or one in a required mutually exclusive group, goes
+    through the parser, so the parser's own checks apply. An unknown keyword
+    raises ``TypeError``; a parser error raises ``CommandError("Error: ...")``.
     """
     given = _resolve_option_names(parser, options)
     tokens = [str(a) for a in args]
+    in_required_group = {
+        id(action)
+        for group in parser._mutually_exclusive_groups if group.required
+        for action in group._group_actions
+    }
     for action in parser._actions:
-        if action.option_strings and action.required and action.dest in given:
+        must_parse = action.required or id(action) in in_required_group
+        if action.option_strings and must_parse and action.dest in given:
             tokens += _required_tokens(action, given[action.dest])
     parsed = vars(parser.parse_args(tokens))
     parsed.update(given)

@@ -14,12 +14,17 @@ from agentapp.domain.record import Record
 
 
 def parse_ledger(data: bytes) -> list[Record]:
-    """Parse the file's bytes; any bad line raises ``LedgerBroken`` with its number."""
+    """Parse the file's bytes; any bad line raises ``LedgerBroken`` with its number.
+
+    Every record is written with its newline in one write, so a last line
+    without one was cut short, even when what is left happens to parse.
+    """
     if not data:
         return []
     lines = data.split(b"\n")
-    if lines[-1] == b"":
-        lines.pop()  # the newline that ends the last line
+    if lines[-1] != b"":
+        raise LedgerBroken(len(lines), "last line is not terminated (cut short)")
+    lines.pop()  # the newline that ends the last line
     return [_parse_line(number, raw) for number, raw in enumerate(lines, 1)]
 
 
@@ -64,13 +69,18 @@ class _FileHandle:
 
 
 class FileLedger:
-    """LedgerStore over ``<dir>/ledger.jsonl``; the lock is on that file."""
+    """LedgerStore over ``<dir>/ledger.jsonl``; the lock is on that file.
+
+    Only ``create`` makes the file. A run that finds it gone is told to run
+    ``init`` rather than silently starting a new chain, which would hide that
+    the history was lost.
+    """
 
     def __init__(self, path: Path) -> None:
         self.path = path
 
     def exists(self) -> bool:
-        return self.path.parent.is_dir()
+        return self.path.is_file()
 
     def create(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -78,9 +88,10 @@ class FileLedger:
 
     @contextmanager
     def transact(self) -> Iterator[LedgerHandle]:
-        if not self.exists():
-            raise LedgerMissing(str(self.path.parent))
-        fd = os.open(self.path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o644)
+        try:
+            fd = os.open(self.path, os.O_RDWR | os.O_APPEND)
+        except FileNotFoundError:
+            raise LedgerMissing(str(self.path)) from None
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
             yield _FileHandle(fd)

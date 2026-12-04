@@ -57,6 +57,21 @@ class EnvelopeSchemaTest(BuiltinCase):
         self.assertEqual(refused["status"], "refused")
         self.assertEqual(jsonschema_subset.errors(refused, schema), [])
 
+    def test_a_run_that_creates_a_subject_validates_with_a_null_from(self) -> None:
+        schema = self.schema()
+        created = self.cli("new", "P-9").envelope
+        self.assertIsNone(created["state"]["from"])
+        self.assertEqual(jsonschema_subset.errors(created, schema), [])
+
+    def test_the_full_sample_sets_every_outcome_field_away_from_its_default(self) -> None:
+        from agentapp.domain.outcome import Outcome
+        from agentapp.management.commands.schema import full_sample
+
+        sample, bare = full_sample(), Outcome(Status.OK, "", "")
+        for item in dataclasses.fields(Outcome):
+            with self.subTest(field=item.name):
+                self.assertNotEqual(getattr(sample, item.name), getattr(bare, item.name))
+
     def test_the_schema_has_the_envelope_keys_and_the_status_values(self) -> None:
         schema = self.schema()
         self.assertEqual(set(schema["properties"]), KEYS)

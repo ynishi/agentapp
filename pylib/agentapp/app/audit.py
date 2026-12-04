@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Sequence
 
+from agentapp.domain.machine import applied
 from agentapp.domain.record import Record, RecordKind, verify
 
 
@@ -70,7 +71,9 @@ def why(
     entries: list[WhyEntry] = []
     for record in records:
         ref = record.transition
-        if record.kind is not RecordKind.CALL or ref is None or ref.subject != subject:
+        if record.kind is not RecordKind.CALL or not applied(record):
+            continue
+        if ref is None or ref.subject != subject:
             continue
         invocation = record.invocation
         entries.append(WhyEntry(
