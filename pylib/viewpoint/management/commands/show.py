@@ -1,7 +1,5 @@
-from dataclasses import asdict
-
 from agentapp.management.base import BaseCommand, CommandError, for_ai
-from viewpoint.views import Unreadable, state_of, viewpoints
+from viewpoint.views import Unreadable, as_data, viewpoints
 
 
 @for_ai
@@ -19,9 +17,7 @@ class Command(BaseCommand):
         (found,) = matching
         if isinstance(found, Unreadable):
             raise CommandError(f"{found.id} cannot be read: {found.why}. {found.fix}.")
-        # The variant holds exactly the values it has: id, title, and a check or
-        # a proposed check when it has them.
-        data = {**asdict(found), "state": state_of(found)}
+        data = as_data(found)
         for name, value in data.items():
             self.stdout.write(f"{name}: {value}")
         return data

@@ -1,4 +1,7 @@
+from dataclasses import asdict
+
 from agentapp.management.base import BaseCommand, for_ai
+from plan.wire import Created
 
 
 @for_ai(transition="new", keeps=("title",))
@@ -9,4 +12,4 @@ class Command(BaseCommand):
         parser.add_argument("title")
 
     def handle(self, *args, **options):
-        return {"subject": self.ai.next_id("P"), "title": options["title"]}
+        return asdict(Created(self.ai.next_id("P"), options["title"]))

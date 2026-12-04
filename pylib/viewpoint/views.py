@@ -8,7 +8,7 @@ Pure: it reads only ``agentapp.domain`` types.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Iterable
 
 from agentapp.domain.machine import Step, Subject
@@ -160,6 +160,15 @@ def state_of(viewpoint: Viewpoint) -> str:
             return machine.RETIRED
         case Unreadable(state=state):
             return state
+
+
+def as_data(viewpoint: Viewpoint) -> dict[str, str]:
+    """``viewpoint`` as data: the fields of its variant, and its ``state``.
+
+    The one place a variant becomes keys. Each variant holds exactly the values
+    it has, so the keys differ by variant, as a tagged union's do.
+    """
+    return {**asdict(viewpoint), "state": state_of(viewpoint)}
 
 
 def viewpoints(subjects: Iterable[Subject]) -> tuple[Viewpoint, ...]:

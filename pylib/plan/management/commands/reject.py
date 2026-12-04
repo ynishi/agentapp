@@ -1,4 +1,7 @@
+from dataclasses import asdict
+
 from agentapp.management.base import BaseCommand, for_ai
+from plan.wire import Decision
 
 
 @for_ai(transition="reject", subject="plan_id")
@@ -10,4 +13,4 @@ class Command(BaseCommand):
         parser.add_argument("--reason", required=True)
 
     def handle(self, *args, **options):
-        return {"plan": options["plan_id"], "reason": options["reason"]}
+        return asdict(Decision(options["plan_id"], options["reason"]))

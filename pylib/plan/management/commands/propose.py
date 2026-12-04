@@ -1,4 +1,7 @@
+from dataclasses import asdict
+
 from agentapp.management.base import BaseCommand, for_ai
+from plan.wire import PlanRef
 
 
 @for_ai(transition="propose", subject="plan_id")
@@ -9,4 +12,4 @@ class Command(BaseCommand):
         parser.add_argument("plan_id")
 
     def handle(self, *args, **options):
-        return {"plan": options["plan_id"]}
+        return asdict(PlanRef(options["plan_id"]))

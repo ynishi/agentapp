@@ -10,6 +10,7 @@ from viewpoint.views import (
     Retired,
     Revising,
     Unreadable,
+    as_data,
     in_force,
     state_of,
     view_of,
@@ -135,6 +136,17 @@ class StateOfTest(unittest.TestCase):
 
     def test_an_unreadable_one_names_the_state_it_is_recorded_in(self) -> None:
         self.assertEqual(state_of(Unreadable("V-1", "active", "w", "f")), "active")
+
+
+class AsDataTest(unittest.TestCase):
+    def test_a_variant_is_its_own_fields_and_its_state(self) -> None:
+        self.assertEqual(
+            as_data(Revising("V-1", "t", "c", "p")),
+            {"id": "V-1", "title": "t", "check": "c", "proposed": "p", "state": "revising"},
+        )
+        self.assertEqual(
+            as_data(Rejected("V-1", "t")), {"id": "V-1", "title": "t", "state": "rejected"}
+        )
 
 
 class ViewpointsTest(unittest.TestCase):

@@ -1,5 +1,8 @@
+from dataclasses import asdict
+
 from agentapp.management.base import BaseCommand, for_ai
 from viewpoint import machine
+from viewpoint.wire import Revision
 
 
 @for_ai(transition=machine.REVISE, subject="viewpoint_id", keeps=("check",))
@@ -11,4 +14,4 @@ class Command(BaseCommand):
         parser.add_argument("--check", required=True)
 
     def handle(self, *args, **options):
-        return {"viewpoint": options["viewpoint_id"], "check": options["check"]}
+        return asdict(Revision(options["viewpoint_id"], options["check"]))
