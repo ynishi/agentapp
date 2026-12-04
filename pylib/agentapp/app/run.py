@@ -21,7 +21,7 @@ ledger is missing or broken, and a run whose actor setting is malformed.
 from __future__ import annotations
 
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Callable, Protocol, assert_never
 
@@ -48,6 +48,7 @@ from agentapp.domain.outcome import (
     Status,
     UnusableRun,
 )
+from agentapp.domain.plain import plain
 from agentapp.domain.record import (
     Fields,
     Invocation,
@@ -277,6 +278,18 @@ def _locked(
     return Outcome(call.command, str(actor), decision.result, steps, seq)
 
 
+@dataclass(frozen=True)
+class UnreadableWire:
+    """The data of a run whose ledger has a line that is not a record.
+
+    It has ``broken_line`` where ``audit verify`` on a readable ledger has
+    ``records`` and ``head`` or ``broken_record``; ``ok`` is the tag.
+    """
+
+    broken_line: int
+    ok: bool = field(default=False, init=False)
+
+
 def _unreadable(call: Call, actor: Actor, exc: LedgerBroken) -> Outcome:
     """A ``RAW`` run on a ledger with an unparsable line: failed, nothing appended."""
     error = ErrorInfo(
@@ -284,7 +297,7 @@ def _unreadable(call: Call, actor: Actor, exc: LedgerBroken) -> Outcome:
         "repair the ledger before anything else",
         ("do not delete or edit the ledger to get past this",),
     )
-    data = {"ok": False, "broken_line": exc.line}
+    data = plain(UnreadableWire(exc.line))
     return Outcome(call.command, str(actor), FailedRun(error, data=data))
 
 

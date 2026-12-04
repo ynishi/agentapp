@@ -9,7 +9,7 @@ failed run applied no transition, so it belongs to no subject here.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Sequence
 
 from agentapp.domain.machine import applied
 from agentapp.domain.record import Record, RecordKind, verify
@@ -17,7 +17,10 @@ from agentapp.domain.record import Record, RecordKind, verify
 
 @dataclass(frozen=True)
 class WhyEntry:
-    """One applied transition of a subject: who, when, under which app version."""
+    """One applied transition of a subject: who, when, under which app version.
+
+    It knows nothing of the wire; the ``audit`` command maps it to its own DTO.
+    """
 
     seq: int
     actor: str
@@ -29,26 +32,24 @@ class WhyEntry:
     app_version: str
     version_differs: bool  # the record was made under another app version than now
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "record": self.seq,
-            "actor": self.actor,
-            "time": self.time,
-            "command": self.command,
-            "transition": self.transition,
-            "from": self.from_state,
-            "to": self.to_state,
-            "app_version": self.app_version,
-            "version_differs": self.version_differs,
-        }
+
+@dataclass(frozen=True)
+class Verified:
+    """The chain holds over ``records`` records."""
+
+    records: int
+    head: str | None  # hash of the last record; None only for an empty ledger
 
 
 @dataclass(frozen=True)
-class VerifyResult:
-    ok: bool
+class Broken:
+    """The chain does not hold over ``records`` records."""
+
     records: int
-    broken_seq: int | None = None  # the first record that does not hold
-    head: str | None = None  # hash of the last record of a sound ledger
+    broken_seq: int  # the first record that does not hold
+
+
+VerifyResult = Verified | Broken
 
 
 def log(
@@ -87,6 +88,10 @@ def why(
 def check_chain(records: Sequence[Record]) -> VerifyResult:
     """R4 over the records: sound, or the number of the first record that does not hold."""
     result = verify(records)
-    if not result.ok:
-        return VerifyResult(False, len(records), result.broken_seq)
-    return VerifyResult(True, len(records), None, records[-1].hash if records else None)
+    if result.ok:
+        return Verified(len(records), records[-1].hash if records else None)
+    # ``verify`` names the record whenever the chain does not hold. Checked
+    # with ``raise``, not ``assert``, so ``python -O`` cannot drop it.
+    if result.broken_seq is None:
+        raise RuntimeError("verify found a broken chain but named no record")
+    return Broken(len(records), result.broken_seq)

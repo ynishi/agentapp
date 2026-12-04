@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from agentapp.domain.outcome import OkRun, Status
+from agentapp.domain.plain import plain as plain_of
 from agentapp.infra.runtime import default_runtime, ledger_path
 from agentapp.management import run_command, use_app
 from agentapp.testing import MemoryLedger, make_test_runtime
@@ -164,6 +165,21 @@ class EnvelopeSchemaTest(BuiltinCase):
         )
         self.assertIn("action", [a["name"] for a in data["builtins"]["audit"]["arguments"]])
 
+    def test_the_data_has_exactly_the_documented_keys(self) -> None:
+        data = self.cli("schema").envelope["data"]
+        self.assertEqual(set(data), {"envelope", "commands", "builtins"})
+        for table in (data["commands"], data["builtins"]):
+            for name, entry in table.items():
+                with self.subTest(command=name):
+                    self.assertEqual(
+                        set(entry), {"help", "transition", "subject_argument", "arguments"}
+                    )
+                    for argument in entry["arguments"]:
+                        self.assertEqual(set(argument), {"name", "flags", "required", "help"})
+                        self.assertIsInstance(argument["flags"], list)
+        self.assertIsNone(data["commands"]["echo"]["transition"])
+        self.assertIsNone(data["commands"]["echo"]["subject_argument"])
+
 
 class InitTest(BuiltinCase):
     def test_init_creates_the_state_and_a_second_init_changes_nothing_but_records(self) -> None:
@@ -179,6 +195,11 @@ class InitTest(BuiltinCase):
         self.assertEqual((second.code, second.envelope["data"]["created"]), (0, False))
         self.assertEqual([r.invocation.command for r in ledger.stored], ["init", "init"])
         self.assertEqual(self.cli("status", runtime=runtime).code, 0)
+
+    def test_the_data_is_the_app_and_whether_the_state_was_created(self) -> None:
+        self.assertEqual(
+            self.cli("init").envelope["data"], {"app": self.package, "created": True}
+        )
 
     def test_init_makes_the_state_directory_of_a_file_ledger_and_is_repeatable(self) -> None:
         project, runtime = self.file_runtime()
@@ -403,6 +424,78 @@ class AuditTest(BuiltinCase):
         result = self.cli("audit", "verify", runtime=runtime)
         self.assertEqual(result.envelope["data"]["broken_record"], 1)
         self.assertEqual(path.read_bytes(), tampered)
+
+
+class AuditWireTest(BuiltinCase):
+    """The data of each audit action has one form, named by a DTO."""
+
+    def test_log_data_is_the_records_and_their_total(self) -> None:
+        self.seed()
+        data = self.cli("audit", "log", "--tail", "1").envelope["data"]
+        self.assertEqual(set(data), {"records", "total"})
+        self.assertEqual(data["total"], 3)
+        self.assertIsInstance(data["records"], list)
+        self.assertEqual(data["records"], [self.ledger.stored[2].to_dict()])
+
+    def test_a_why_entry_has_exactly_its_wire_keys(self) -> None:
+        self.seed()
+        data = self.cli("audit", "why", "P-1").envelope["data"]
+        self.assertEqual(set(data), {"subject", "history"})
+        self.assertEqual(data["subject"], "P-1")
+        self.assertEqual(
+            set(data["history"][0]),
+            {"record", "actor", "time", "command", "transition", "from", "to", "app_version",
+             "version_differs"},
+        )
+        self.assertEqual([h["record"] for h in data["history"]], [1, 2])
+
+    def test_a_sound_chain_has_a_head_and_a_broken_one_has_the_broken_record(self) -> None:
+        from agentapp.domain.plain import plain
+        from agentapp.management.commands.audit import BrokenWire, VerifiedWire
+
+        self.seed()
+        self.assertEqual(
+            set(self.cli("audit", "verify").envelope["data"]), {"ok", "records", "head"}
+        )
+        self.assertEqual(
+            plain(VerifiedWire(3, None)), {"ok": True, "records": 3, "head": None}
+        )
+        self.assertEqual(
+            plain(BrokenWire(3, 2)), {"ok": False, "records": 3, "broken_record": 2}
+        )
+        self.ledger.stored[1] = dataclasses.replace(self.ledger.stored[1], status=Status.FAILED)
+        broken = self.cli("audit", "verify").envelope["data"]
+        # The first verify was recorded, so the ledger now holds 4 records.
+        self.assertEqual(broken, {"ok": False, "records": 4, "broken_record": 2})
+
+    def test_check_chain_answers_a_variant_that_has_only_what_it_can_have(self) -> None:
+        from agentapp.app.audit import Broken, Verified, check_chain
+        from agentapp.management.commands.audit import _verify_wire
+
+        self.seed()
+        records = tuple(self.ledger.stored)
+        self.assertEqual(check_chain(records), Verified(3, records[-1].hash))
+        self.assertEqual(check_chain(()), Verified(0, None))
+        self.assertEqual(
+            plain_of(_verify_wire(check_chain(()))), {"ok": True, "records": 0, "head": None}
+        )
+        broken = dataclasses.replace(records[1], status=Status.FAILED)
+        self.assertEqual(check_chain((records[0], broken, records[2])), Broken(3, 2))
+
+    def test_the_data_of_an_unreadable_ledger_is_the_line_and_the_ok_tag(self) -> None:
+        from agentapp.app.run import UnreadableWire
+
+        self.assertEqual(plain_of(UnreadableWire(3)), {"ok": False, "broken_line": 3})
+        with self.assertRaises(TypeError):
+            UnreadableWire(3, True)  # type: ignore[call-arg]
+
+    def test_the_ok_tag_cannot_be_passed(self) -> None:
+        from agentapp.management.commands.audit import BrokenWire, VerifiedWire
+
+        with self.assertRaises(TypeError):
+            VerifiedWire(3, None, False)  # type: ignore[call-arg]
+        with self.assertRaises(TypeError):
+            BrokenWire(3, 2, True)  # type: ignore[call-arg]
 
 
 class HelpTest(BuiltinCase):

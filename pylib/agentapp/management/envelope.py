@@ -11,7 +11,9 @@ The JSON form is the wire DTOs below: one frozen dataclass per form, and one
 mapper (``_<form>_wire``) from the value it shows to the DTO. A tagged form is
 one DTO per variant, whose tag is an ``init=False`` field; a key that is present
 only sometimes is a variant of its own, not an omitted key. ``plain``
-(``agentapp/domain/plain.py``) is the only code that turns a DTO into a dict.
+(``agentapp/domain/plain.py``) is the only code that turns one of the
+framework's wire DTOs into a dict (an app's own commands are user code and
+use ``dataclasses.asdict``).
 The domain's names are never the wire's keys: ``ErrorInfo``, ``StateChange``
 and ``ActorRule`` are each mapped to a DTO of their own.
 """

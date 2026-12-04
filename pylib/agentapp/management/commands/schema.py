@@ -20,6 +20,7 @@ The schema uses only ``type``, ``required``, ``properties``, ``enum`` and
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -36,6 +37,7 @@ from agentapp.domain.outcome import (
     Status,
     UnusableRun,
 )
+from agentapp.domain.plain import plain
 from agentapp.domain.record import Record
 from agentapp.domain.refusal import NeedsHuman
 from agentapp.management.base import BaseCommand, SubjectArg, Tied
@@ -58,7 +60,7 @@ def schema_samples() -> tuple[Outcome, ...]:
     every field stays covered, which is what lets a field added to a result
     reach the schema without a change here.
     """
-    plain = NextStep("t", "s", (ActorKind.AI,), "a -> b")
+    open_step = NextStep("t", "s", (ActorKind.AI,), "a -> b")
     gated = NextStep(
         "t", None, (ActorKind.HUMAN,), "a -> b", NeedsHuman("'t' needs a human decision")
     )
@@ -66,7 +68,7 @@ def schema_samples() -> tuple[Outcome, ...]:
         Outcome("c", "ai:a", OkRun("", {}, None)),
         Outcome("c", "ai:a", OkRun("", {}, StateChange("s", None, "b"))),
         Outcome(
-            "c", "ai:a", OkRun("text", {"k": 1}, StateChange("s", "a", "b")), (plain, gated), 1
+            "c", "ai:a", OkRun("text", {"k": 1}, StateChange("s", "a", "b")), (open_step, gated), 1
         ),
         Outcome("c", "ai:a", RefusedRun(ErrorInfo("what", "why", "fix", ("dont",)))),
         Outcome("c", "ai:a", FailedRun(ErrorInfo("what", "why", "fix"), 3, {"k": 1})),
@@ -133,16 +135,49 @@ def envelope_schema() -> dict[str, Any]:
     return schema
 
 
-def arguments_schema(spec: CommandSpec) -> dict[str, Any]:
-    return {
-        "help": spec.help,
-        "transition": spec.transition,
-        "subject_argument": subject_dest(spec),
-        "arguments": [
-            {"name": a.dest, "flags": list(a.flags), "required": a.required, "help": a.help}
-            for a in spec.arguments
-        ],
-    }
+# The wire: what ``schema`` prints as its data. The envelope schema is inferred
+# (above), so it is passed through as it is; the rest is a DTO and one mapper.
+
+@dataclass(frozen=True)
+class ArgumentWire:
+    name: str
+    flags: tuple[str, ...]
+    required: bool
+    help: str
+
+
+@dataclass(frozen=True)
+class ArgumentsWire:
+    help: str
+    transition: str | None
+    subject_argument: str | None
+    arguments: tuple[ArgumentWire, ...]
+
+
+def _arguments_wire(spec: CommandSpec) -> ArgumentsWire:
+    return ArgumentsWire(
+        spec.help,
+        spec.transition,
+        subject_dest(spec),
+        tuple(ArgumentWire(a.dest, a.flags, a.required, a.help) for a in spec.arguments),
+    )
+
+
+@dataclass(frozen=True)
+class SchemaWire:
+    envelope: dict[str, Any]
+    commands: dict[str, ArgumentsWire]
+    builtins: dict[str, ArgumentsWire]
+
+
+def _schema_wire(
+    envelope: dict[str, Any], commands: Mapping[str, CommandSpec], builtins: Mapping[str, CommandSpec]
+) -> SchemaWire:
+    return SchemaWire(
+        envelope,
+        {name: _arguments_wire(spec) for name, spec in commands.items()},
+        {name: _arguments_wire(spec) for name, spec in builtins.items()},
+    )
 
 
 class Command(BaseCommand):
@@ -150,10 +185,10 @@ class Command(BaseCommand):
 
     def plan(self, ctx: BuiltinContext, parsed: dict[str, Any]) -> Plan:
         def execute(actor: Actor, state: str | None, records: tuple[Record, ...]) -> Done:
-            commands = {n: arguments_schema(s) for n, s in sorted(ctx.specs.items())}
-            builtins = {n: arguments_schema(s) for n, s in builtin_specs().items()}
-            data = {"envelope": envelope_schema(), "commands": commands, "builtins": builtins}
+            commands = dict(sorted(ctx.specs.items()))
+            builtins = builtin_specs()
+            wire = _schema_wire(envelope_schema(), commands, builtins)
             text = f"envelope schema; {len(commands)} app commands, {len(builtins)} built-in"
-            return Done(text, data)
+            return Done(text, plain(wire))
 
         return Plan(execute)

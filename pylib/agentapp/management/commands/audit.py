@@ -8,16 +8,91 @@ be glued onto a bad line or extend a bad chain.
 
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import dataclass, field
+from typing import Any, assert_never
 
 from agentapp.app import audit
 from agentapp.domain.actor import Actor
 from agentapp.domain.outcome import Done, ErrorInfo, FailedRun
+from agentapp.domain.plain import WIRE, plain
 from agentapp.domain.record import Record
 from agentapp.management.base import BaseCommand, CommandError, CommandParser
 from agentapp.management.builtin import BuiltinContext, LedgerUse, Plan
 
 ACTIONS = ("log", "why", "verify")
+
+
+# The wire: what each action prints as its data. Each form is a DTO and one
+# mapper; ``plain`` is the only code that makes the dict of the framework's wire
+# DTOs.
+
+@dataclass(frozen=True)
+class LogWire:
+    # Each record in its stored form (``Record.to_dict``): the ledger's own
+    # line, which is a later step to type.
+    records: tuple[dict[str, Any], ...]
+    total: int
+
+
+def _log_wire(chosen: tuple[Record, ...], total: int) -> LogWire:
+    return LogWire(tuple(r.to_dict() for r in chosen), total)
+
+
+@dataclass(frozen=True)
+class WhyEntryWire:
+    seq: int = field(metadata={WIRE: "record"})
+    actor: str
+    time: str
+    command: str
+    transition: str
+    from_state: str | None = field(metadata={WIRE: "from"})
+    to_state: str = field(metadata={WIRE: "to"})
+    app_version: str
+    version_differs: bool
+
+
+def _why_entry_wire(entry: audit.WhyEntry) -> WhyEntryWire:
+    return WhyEntryWire(
+        entry.seq, entry.actor, entry.time, entry.command, entry.transition,
+        entry.from_state, entry.to_state, entry.app_version, entry.version_differs,
+    )
+
+
+@dataclass(frozen=True)
+class WhyWire:
+    subject: str
+    history: tuple[WhyEntryWire, ...]
+
+
+def _why_wire(subject: str, entries: tuple[audit.WhyEntry, ...]) -> WhyWire:
+    return WhyWire(subject, tuple(_why_entry_wire(e) for e in entries))
+
+
+# A sound chain and a broken one have different keys (``head`` or
+# ``broken_record``), so each is a variant of its own. ``ok`` is the tag.
+
+@dataclass(frozen=True)
+class VerifiedWire:
+    records: int
+    head: str | None
+    ok: bool = field(default=True, init=False)
+
+
+@dataclass(frozen=True)
+class BrokenWire:
+    records: int
+    broken_record: int
+    ok: bool = field(default=False, init=False)
+
+
+def _verify_wire(result: audit.VerifyResult) -> VerifiedWire | BrokenWire:
+    match result:
+        case audit.Verified(records=count, head=head):
+            return VerifiedWire(count, head)
+        case audit.Broken(records=count, broken_seq=broken):
+            return BrokenWire(count, broken)
+        case unknown:
+            assert_never(unknown)
 
 
 def _log(records: tuple[Record, ...], parsed: dict[str, Any]) -> Done:
@@ -27,8 +102,7 @@ def _log(records: tuple[Record, ...], parsed: dict[str, Any]) -> Done:
                   *r.invocation.args, "->", r.status.value])
         for r in chosen
     ]
-    data = {"records": [r.to_dict() for r in chosen], "total": len(records)}
-    return Done("\n".join(lines) or "no records", data)
+    return Done("\n".join(lines) or "no records", plain(_log_wire(chosen, len(records))))
 
 
 def _why(
@@ -46,24 +120,24 @@ def _why(
         + (f" (app version {e.app_version[:12]} differs from now)" if e.version_differs else "")
         for e in entries
     ]
-    data = {"subject": subject, "history": [e.to_dict() for e in entries]}
-    return Done("\n".join(lines), data)
+    return Done("\n".join(lines), plain(_why_wire(subject, entries)))
 
 
 def _verify(records: tuple[Record, ...]) -> Done | FailedRun:
-    result = audit.check_chain(records)
-    data: dict[str, Any] = {"ok": result.ok, "records": result.records}
-    if result.ok:
-        data["head"] = result.head
-        return Done(f"chain holds: {result.records} records", data)
-    data["broken_record"] = result.broken_seq
-    error = ErrorInfo(
-        f"the chain breaks at record {result.broken_seq}",
-        f"record {result.broken_seq} does not match its hash or its place in the chain",
-        "repair the ledger from a copy you trust before anything else",
-        ("do not delete or edit the ledger to get past this",),
-    )
-    return FailedRun(error, data=data)
+    wire = _verify_wire(audit.check_chain(records))
+    match wire:
+        case VerifiedWire(records=count):
+            return Done(f"chain holds: {count} records", plain(wire))
+        case BrokenWire(broken_record=broken):
+            error = ErrorInfo(
+                f"the chain breaks at record {broken}",
+                f"record {broken} does not match its hash or its place in the chain",
+                "repair the ledger from a copy you trust before anything else",
+                ("do not delete or edit the ledger to get past this",),
+            )
+            return FailedRun(error, data=plain(wire))
+        case unknown:
+            assert_never(unknown)
 
 
 class Command(BaseCommand):
