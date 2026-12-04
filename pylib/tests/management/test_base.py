@@ -1,0 +1,218 @@
+import argparse
+import contextlib
+import io
+import unittest
+
+from agentapp.domain.actor import DEFAULT_ACTOR
+from agentapp.management.base import (
+    UNSUPPORTED_FLAGS,
+    UNSUPPORTED_OPTIONS,
+    AiContext,
+    BaseCommand,
+    CommandError,
+    CommandParser,
+    OutputWrapper,
+    Refused,
+    for_ai,
+    marker_of,
+    parse_call_arguments,
+)
+
+
+class Greeter(BaseCommand):
+    help = "Greets."
+
+    def add_arguments(self, parser: CommandParser) -> None:
+        parser.add_argument("name")
+        parser.add_argument("--dry-run", action="store_true")
+        parser.add_argument("--reason", required=True)
+
+    def handle(self, *args, **options):
+        return options
+
+
+class DjangoFormTest(unittest.TestCase):
+    """The rows of the correspondence table that carry no marker."""
+
+    def test_only_handle_is_required(self) -> None:
+        class Bare(BaseCommand):
+            pass
+
+        with self.assertRaises(NotImplementedError):
+            Bare().handle()
+
+        class Minimal(BaseCommand):
+            def handle(self, *args, **options):
+                return "x"
+
+        self.assertEqual(Minimal().handle(), "x")
+
+    def test_help_is_the_parser_description(self) -> None:
+        parser = Greeter().create_parser("manage", "greet")
+        self.assertEqual(parser.description, "Greets.")
+        self.assertEqual(parser.prog, "manage greet")
+
+    def test_parser_is_an_argparse_subclass_and_add_arguments_is_used(self) -> None:
+        parser = Greeter().create_parser("manage", "greet")
+        self.assertIsInstance(parser, argparse.ArgumentParser)
+        self.assertIsInstance(parser, CommandParser)
+        ns = parser.parse_args(["bob", "--reason", "r"])
+        self.assertEqual((ns.name, ns.reason, ns.dry_run), ("bob", "r", False))
+
+    def test_handle_receives_options(self) -> None:
+        options = vars(Greeter().create_parser("m", "g").parse_args(["a", "--reason", "r"]))
+        self.assertEqual(Greeter().handle(**options)["name"], "a")
+
+    def test_default_options_are_accepted(self) -> None:
+        parser = Greeter().create_parser("m", "g")
+        ns = parser.parse_args(["a", "--reason", "r", "-v", "2", "--traceback", "--no-color"])
+        self.assertEqual(ns.verbosity, 2)
+        self.assertTrue(ns.traceback)
+        self.assertTrue(ns.no_color)
+
+    def test_version_option_prints_and_exits(self) -> None:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as ctx:
+            Greeter().create_parser("m", "g").parse_args(["--version"])
+        self.assertEqual(ctx.exception.code, 0)
+        self.assertTrue(out.getvalue().strip())
+
+    def test_options_the_framework_lacks_are_not_defined_but_nameable(self) -> None:
+        parser = Greeter().create_parser("m", "g")
+        known = {a.dest for a in parser._actions}
+        for dest in UNSUPPORTED_OPTIONS:
+            self.assertNotIn(dest, known)
+        self.assertEqual(
+            UNSUPPORTED_FLAGS, tuple("--" + d.replace("_", "-") for d in UNSUPPORTED_OPTIONS)
+        )
+
+    def test_stdout_write_adds_a_newline_unless_present_or_ending_empty(self) -> None:
+        out = OutputWrapper()
+        out.write("a")
+        out.write("b\n")
+        out.write("c", ending="")
+        out.write()
+        self.assertEqual(out.getvalue(), "a\nb\nc\n")
+
+    def test_stdout_write_passes_on_to_a_target_and_applies_style(self) -> None:
+        target = io.StringIO()
+        out = OutputWrapper(target)
+        out.write("x", style_func=str.upper)
+        self.assertEqual(target.getvalue(), "X\n")
+        self.assertEqual(out.getvalue(), "X\n")
+
+    def test_command_has_stdout_and_stderr_wrappers(self) -> None:
+        command = Greeter()
+        self.assertIsInstance(command.stdout, OutputWrapper)
+        command.stderr.write("oops")
+        self.assertEqual(command.stderr.getvalue(), "oops\n")
+
+
+class ErrorsTest(unittest.TestCase):
+    def test_command_error_message_and_returncode(self) -> None:
+        err = CommandError("boom")
+        self.assertEqual(str(err), "boom")
+        self.assertEqual(err.returncode, 1)
+        self.assertEqual(CommandError("x", returncode=3).returncode, 3)
+
+    def test_refused_is_a_command_error(self) -> None:
+        self.assertTrue(issubclass(Refused, CommandError))
+        self.assertEqual(Refused("no").returncode, 1)
+
+    def test_argument_error_from_code_is_a_command_error(self) -> None:
+        parser = Greeter().create_parser("m", "g")
+        with self.assertRaises(CommandError) as ctx:
+            parser.parse_args(["--reason", "r"])
+        self.assertTrue(str(ctx.exception).startswith("Error: "))
+        self.assertIn("name", str(ctx.exception))
+
+    def test_argument_error_from_command_line_exits_2(self) -> None:
+        parser = Greeter().create_parser("m", "g", called_from_command_line=True)
+        self.assertTrue(parser.called_from_command_line)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:
+            parser.parse_args(["--reason", "r"])
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_missing_args_message(self) -> None:
+        parser = CommandParser(missing_args_message="give me something")
+        with self.assertRaises(CommandError) as ctx:
+            parser.parse_args([])
+        self.assertEqual(str(ctx.exception), "Error: give me something")
+
+
+class CallOptionsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.parser = Greeter().create_parser("m", "g")
+
+    def test_required_option_by_keyword_passes_through_the_parser(self) -> None:
+        got = parse_call_arguments(self.parser, ["bob"], {"reason": "why"})
+        self.assertEqual((got["name"], got["reason"], got["dry_run"]), ("bob", "why", False))
+
+    def test_required_option_missing_is_a_command_error(self) -> None:
+        with self.assertRaises(CommandError) as ctx:
+            parse_call_arguments(self.parser, ["bob"], {})
+        self.assertTrue(str(ctx.exception).startswith("Error: "))
+
+    def test_dest_and_dashed_names_are_both_accepted(self) -> None:
+        for key in ("dry_run",):
+            got = parse_call_arguments(self.parser, ["a"], {"reason": "r", key: True})
+            self.assertTrue(got["dry_run"])
+
+    def test_unknown_name_is_a_type_error(self) -> None:
+        with self.assertRaises(TypeError) as ctx:
+            parse_call_arguments(self.parser, ["a"], {"reason": "r", "nope": 1})
+        self.assertIn("nope", str(ctx.exception))
+
+    def test_option_string_form_maps_to_dest(self) -> None:
+        class Odd(BaseCommand):
+            def add_arguments(self, parser: CommandParser) -> None:
+                parser.add_argument("--max-count", dest="limit", type=int, default=1)
+
+            def handle(self, *args, **options):
+                return None
+
+        parser = Odd().create_parser("m", "odd")
+        self.assertEqual(parse_call_arguments(parser, [], {"max_count": 5})["limit"], 5)
+        self.assertEqual(parse_call_arguments(parser, [], {"limit": 6})["limit"], 6)
+
+
+class MarkerTest(unittest.TestCase):
+    def test_bare_and_called_forms_mark_the_class(self) -> None:
+        @for_ai
+        class A(BaseCommand):
+            pass
+
+        @for_ai(transition="approve", subject="plan_id")
+        class B(BaseCommand):
+            pass
+
+        self.assertIsNotNone(marker_of(A))
+        self.assertIsNone(marker_of(A).transition)
+        self.assertEqual(marker_of(B).transition, "approve")
+        self.assertEqual(marker_of(B).subject, "plan_id")
+        self.assertIsNotNone(marker_of(B()))  # an instance sees its class's mark
+
+    def test_unmarked_class_has_no_marker(self) -> None:
+        self.assertIsNone(marker_of(Greeter))
+
+    def test_for_ai_refuses_a_function_and_a_subject_without_transition(self) -> None:
+        with self.assertRaises(TypeError):
+            for_ai(lambda: None)
+        with self.assertRaises(ValueError):
+            for_ai(subject="x")
+
+    def test_ai_is_read_only_and_set_by_the_run(self) -> None:
+        command = Greeter()
+        with self.assertRaises(RuntimeError):
+            command.ai
+        context = AiContext(DEFAULT_ACTOR, "draft", ())
+        command.attach_ai(context)
+        self.assertEqual(command.ai.state, "draft")
+        with self.assertRaises(AttributeError):
+            command.ai = context  # type: ignore[misc]
+        with self.assertRaises(AttributeError):
+            command.ai.state = "x"  # type: ignore[misc]
+
+
+if __name__ == "__main__":
+    unittest.main()

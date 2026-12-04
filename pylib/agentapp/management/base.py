@@ -1,0 +1,268 @@
+"""What a command module imports: ``BaseCommand``, ``CommandError`` and friends.
+
+The shape follows the documented behaviour of management commands: a
+``Command`` class with ``help``, ``add_arguments`` and ``handle``. Everything
+this framework adds is reached through two names: the ``for_ai`` decorator and
+the ``self.ai`` attribute.
+"""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass
+from typing import Any, Callable, Mapping, NoReturn, Sequence, TextIO, TypeVar, overload
+
+from agentapp.domain.actor import Actor
+from agentapp.domain.record import Record
+
+# Options of the documented form that this framework does not define. The
+# execution path recognises them and answers "not supported".
+UNSUPPORTED_OPTIONS: tuple[str, ...] = ("settings", "pythonpath", "skip_checks")
+UNSUPPORTED_FLAGS: tuple[str, ...] = ("--settings", "--pythonpath", "--skip-checks")
+
+# Options every command accepts, by dest. ``--no-color`` does nothing.
+DEFAULT_OPTION_DESTS: tuple[str, ...] = (
+    "help", "version", "verbosity", "traceback", "no_color",
+)
+
+VERSION = "0"
+
+
+class CommandError(Exception):
+    """A command failed in a way its author expected; ``returncode`` is its exit code."""
+
+    def __init__(self, *args: object, returncode: int = 1) -> None:
+        super().__init__(*args)
+        self.returncode = returncode
+
+
+class Refused(CommandError):
+    """Raised by ``call_command`` when a transition is refused."""
+
+
+class CommandParser(argparse.ArgumentParser):
+    """An argument parser whose errors depend on where the command came from.
+
+    From the command line it behaves like ``argparse`` (message, exit 2).
+    Called from code it raises ``CommandError("Error: <message>")``.
+    """
+
+    def __init__(
+        self,
+        *,
+        missing_args_message: str | None = None,
+        called_from_command_line: bool = False,
+        **kwargs: Any,
+    ) -> None:
+        self.missing_args_message = missing_args_message
+        self.called_from_command_line = called_from_command_line
+        super().__init__(**kwargs)
+
+    def parse_args(  # type: ignore[override]
+        self, args: Sequence[str] | None = None, namespace: Any = None
+    ) -> Any:
+        if self.missing_args_message and not (args or ()):
+            self.error(self.missing_args_message)
+        return super().parse_args(args, namespace)
+
+    def error(self, message: str) -> NoReturn:
+        if self.called_from_command_line:
+            super().error(message)
+        raise CommandError(f"Error: {message}")
+
+
+class OutputWrapper:
+    """A writable that adds an ending to each message and keeps what it was given.
+
+    ``getvalue()`` returns everything written; the execution path puts it in the
+    envelope's ``text``. When ``out`` is given, writes are passed on to it too.
+    """
+
+    def __init__(self, out: TextIO | None = None, ending: str = "\n") -> None:
+        self._out = out
+        self.ending = ending
+        self._parts: list[str] = []
+
+    def write(
+        self,
+        msg: str = "",
+        style_func: Callable[[str], str] | None = None,
+        ending: str | None = None,
+    ) -> None:
+        ending = self.ending if ending is None else ending
+        if ending and not msg.endswith(ending):
+            msg += ending
+        if style_func is not None:
+            msg = style_func(msg)
+        self._parts.append(msg)
+        if self._out is not None:
+            self._out.write(msg)
+
+    def flush(self) -> None:
+        if self._out is not None:
+            self._out.flush()
+
+    def getvalue(self) -> str:
+        return "".join(self._parts)
+
+
+@dataclass(frozen=True)
+class AiContext:
+    """What a running command may read: who runs it, the state, the records.
+
+    ``state`` is the current state of the command's subject (``None`` when it
+    has none yet); ``records`` is the ledger so far. Both are read-only.
+    """
+
+    actor: Actor
+    state: str | None
+    records: tuple[Record, ...]
+
+
+@dataclass(frozen=True)
+class AiMarker:
+    """What ``for_ai`` records on a command class."""
+
+    transition: str | None = None
+    subject: str | None = None  # dest of the argument holding the subject id
+
+
+_MARKER_ATTR = "__for_ai__"
+C = TypeVar("C", bound=type)
+
+
+@overload
+def for_ai(cls: C) -> C: ...
+@overload
+def for_ai(*, transition: str | None = None, subject: str | None = None) -> Callable[[C], C]: ...
+def for_ai(cls: Any = None, *, transition: str | None = None, subject: str | None = None) -> Any:
+    """Mark a command class. ``@for_ai`` or ``@for_ai(transition=..., subject=...)``.
+
+    A marked command may return a dict from ``handle`` and may be tied to a
+    transition. The mark sits on the class, not on its instances.
+    """
+    if subject is not None and transition is None:
+        raise ValueError("for_ai: subject needs a transition")
+
+    def mark(target: C) -> C:
+        if not isinstance(target, type):
+            raise TypeError("for_ai marks a command class, not a function or instance")
+        setattr(target, _MARKER_ATTR, AiMarker(transition, subject))
+        return target
+
+    return mark if cls is None else mark(cls)
+
+
+def marker_of(command: Any) -> AiMarker | None:
+    """The ``for_ai`` mark of a command class or instance, or ``None``."""
+    found = getattr(command, _MARKER_ATTR, None)
+    return found if isinstance(found, AiMarker) else None
+
+
+class BaseCommand:
+    """Base of every command. Only ``handle`` must be written."""
+
+    help: str = ""
+
+    def __init__(self, stdout: TextIO | None = None, stderr: TextIO | None = None) -> None:
+        self.stdout = OutputWrapper(stdout)
+        self.stderr = OutputWrapper(stderr)
+        self._ai: AiContext | None = None
+
+    @property
+    def ai(self) -> AiContext:
+        """Actor, state and records of the running command (read-only)."""
+        if self._ai is None:
+            raise RuntimeError("self.ai is available only while a command runs")
+        return self._ai
+
+    def attach_ai(self, context: AiContext) -> None:
+        """Used by the execution path to give the command its ``self.ai``."""
+        self._ai = context
+
+    def get_version(self) -> str:
+        return VERSION
+
+    def create_parser(
+        self, prog_name: str, subcommand: str, called_from_command_line: bool = False
+    ) -> CommandParser:
+        parser = CommandParser(
+            prog=f"{prog_name} {subcommand}",
+            description=self.help or None,
+            called_from_command_line=called_from_command_line,
+        )
+        parser.add_argument("--version", action="version", version=self.get_version())
+        parser.add_argument(
+            "-v", "--verbosity", default=1, type=int, choices=[0, 1, 2, 3],
+            help="Verbosity level; 0=minimal output, 1=normal output, 2=verbose, 3=very verbose",
+        )
+        parser.add_argument(
+            "--traceback", action="store_true", help="Show the traceback of a failure."
+        )
+        parser.add_argument("--no-color", action="store_true", help="Accepted; does nothing.")
+        self.add_arguments(parser)
+        return parser
+
+    def add_arguments(self, parser: CommandParser) -> None:
+        """Add the command's own arguments to ``parser``."""
+
+    def handle(self, *args: Any, **options: Any) -> Any:
+        raise NotImplementedError("a command must define handle()")
+
+
+def option_names(parser: argparse.ArgumentParser) -> dict[str, str]:
+    """Map each keyword name for an option to its dest.
+
+    The name is the shortest option string without its leading dashes and with
+    ``-`` turned into ``_`` (so ``--dry-run`` is ``dry_run``).
+    """
+    return {
+        min(a.option_strings).lstrip("-").replace("-", "_"): a.dest
+        for a in parser._actions
+        if a.option_strings
+    }
+
+
+def _required_tokens(action: argparse.Action, value: Any) -> list[str]:
+    flag = min(action.option_strings)
+    if action.nargs == 0:
+        return [flag] if value else []
+    values = value if isinstance(value, (list, tuple)) else [value]
+    if isinstance(action, argparse._AppendAction):
+        return [t for v in values for t in (flag, str(v))]
+    return [flag, *(str(v) for v in values)]
+
+
+def _resolve_option_names(
+    parser: argparse.ArgumentParser, options: Mapping[str, Any]
+) -> dict[str, Any]:
+    names = option_names(parser)
+    dests = {a.dest for a in parser._actions}
+    unknown = sorted(k for k in options if k not in names and k not in dests)
+    if unknown:
+        valid = sorted(dests | set(names))
+        raise TypeError(
+            f"Unknown option(s) for command: {', '.join(unknown)}. "
+            f"Valid options are: {', '.join(valid)}."
+        )
+    return {names.get(k, k): v for k, v in options.items()}
+
+
+def parse_call_arguments(
+    parser: CommandParser, args: Sequence[Any], options: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Resolve ``call_command(name, *args, **options)`` into the options for ``handle``.
+
+    A keyword is a dest or the dash-less form of an option string. A required
+    option given by keyword goes through the parser, so the parser's own checks
+    apply. An unknown keyword raises ``TypeError``; a parser error raises
+    ``CommandError("Error: ...")``.
+    """
+    given = _resolve_option_names(parser, options)
+    tokens = [str(a) for a in args]
+    for action in parser._actions:
+        if action.option_strings and action.required and action.dest in given:
+            tokens += _required_tokens(action, given[action.dest])
+    parsed = vars(parser.parse_args(tokens))
+    parsed.update(given)
+    return parsed

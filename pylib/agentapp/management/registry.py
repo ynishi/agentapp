@@ -1,0 +1,228 @@
+"""Finding the commands of an app, loading them, and describing them (CommandSpec).
+
+Discovery never raises for a bad command module: what is wrong is reported as a
+``CommandProblem`` in the ``Discovery`` result, so the caller can answer with an
+``unusable`` outcome (R12) instead of crashing.
+"""
+
+from __future__ import annotations
+
+import importlib
+import pkgutil
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from agentapp.management.base import (
+    DEFAULT_OPTION_DESTS,
+    BaseCommand,
+    marker_of,
+)
+
+BUILTIN_NAMES: frozenset[str] = frozenset({"init", "status", "guide", "schema", "audit"})
+BASE_IMPORT = "agentapp.management.base"
+
+
+@dataclass(frozen=True)
+class ArgumentSpec:
+    dest: str
+    flags: tuple[str, ...]  # empty for a positional argument
+    required: bool
+    help: str
+
+
+@dataclass(frozen=True)
+class CommandSpec:
+    name: str
+    help: str
+    arguments: tuple[ArgumentSpec, ...]
+    marked: bool
+    transition: str | None
+    subject_arg: str | None
+
+
+@dataclass(frozen=True)
+class CommandProblem:
+    """Something wrong with one command module. ``fatal`` makes the whole run unusable."""
+
+    name: str
+    what: str
+    why: str
+    fix: str
+    fatal: bool = False
+
+
+@dataclass(frozen=True)
+class Discovery:
+    specs: dict[str, CommandSpec]
+    problems: tuple[CommandProblem, ...]
+
+    @property
+    def fatal(self) -> tuple[CommandProblem, ...]:
+        return tuple(p for p in self.problems if p.fatal)
+
+
+class MissingCommandClass(LookupError):
+    """The module of a command defines no ``Command``."""
+
+
+def find_commands(commands_dir: Path | str) -> list[str]:
+    """Module names in ``commands_dir``: no packages, none starting with ``_``."""
+    path = Path(commands_dir)
+    if not path.is_dir():
+        return []
+    return sorted(
+        info.name
+        for info in pkgutil.iter_modules([str(path)])
+        if not info.ispkg and not info.name.startswith("_")
+    )
+
+
+def load_command_class(app_package: str, name: str) -> type[BaseCommand]:
+    """Import ``<app_package>.management.commands.<name>`` and return its ``Command`` class."""
+    module = importlib.import_module(f"{app_package}.management.commands.{name}")
+    try:
+        return module.Command  # type: ignore[no-any-return]
+    except AttributeError:
+        raise MissingCommandClass(name) from None
+
+
+def spec_from_class(name: str, command: type[BaseCommand]) -> CommandSpec:
+    """Read a CommandSpec off a command class (its parser and its ``for_ai`` mark)."""
+    parser = command().create_parser("manage", name)
+    arguments = tuple(
+        ArgumentSpec(a.dest, tuple(a.option_strings), bool(a.required), a.help or "")
+        for a in parser._actions
+        if a.dest not in DEFAULT_OPTION_DESTS
+    )
+    mark = marker_of(command)
+    return CommandSpec(
+        name=name,
+        help=command.help,
+        arguments=arguments,
+        marked=mark is not None,
+        transition=mark.transition if mark else None,
+        subject_arg=mark.subject if mark else None,
+    )
+
+
+def return_problem(spec: CommandSpec, value: Any) -> tuple[str, str] | None:
+    """R11: ``(why, fix)`` when ``handle()`` returned something the spec does not allow.
+
+    A str or ``None`` is always fine; a dict only for a marked command.
+    """
+    if value is None or isinstance(value, str):
+        return None
+    if isinstance(value, dict) and spec.marked:
+        return None
+    kind = type(value).__name__
+    if isinstance(value, dict):
+        return (
+            f"handle() of '{spec.name}' returned a dict, which only a marked command may return",
+            f"add the @for_ai decorator to the Command class (from {BASE_IMPORT} import for_ai), "
+            "or return a str",
+        )
+    return (
+        f"handle() of '{spec.name}' returned a {kind}; only a str or None "
+        "(and a dict for a marked command) can be returned",
+        "return a str, or write to self.stdout",
+    )
+
+
+def return_acceptable(spec: CommandSpec, value: Any) -> bool:
+    return return_problem(spec, value) is None
+
+
+def return_text(value: Any) -> str:
+    """The text a returned value adds to the output: a true str only, else nothing."""
+    return value if isinstance(value, str) and value else ""
+
+
+def _is_framework_import(exc: BaseException) -> bool:
+    missing = getattr(exc, "name", None) or ""
+    return isinstance(exc, ImportError) and (
+        missing == "django" or missing.startswith("django.")
+    )
+
+
+def _framework_problem(name: str, detail: str) -> CommandProblem:
+    return CommandProblem(
+        name,
+        f"command '{name}' imports from a package this app does not have",
+        detail,
+        f"import BaseCommand and CommandError from {BASE_IMPORT}",
+    )
+
+
+def _load_problem(name: str, exc: BaseException) -> CommandProblem:
+    if _is_framework_import(exc):
+        return _framework_problem(name, str(exc))
+    return CommandProblem(
+        name,
+        f"command '{name}' could not be imported",
+        f"{type(exc).__name__}: {exc}",
+        f"fix the error in management/commands/{name}.py",
+    )
+
+
+def _check_class(name: str, command: Any) -> CommandProblem | None:
+    if not (isinstance(command, type) and issubclass(command, BaseCommand)):
+        modules = [getattr(b, "__module__", "") or "" for b in getattr(command, "__mro__", ())]
+        if any(m.split(".")[0] == "django" for m in modules):
+            return _framework_problem(name, "Command does not derive from BaseCommand")
+        return CommandProblem(
+            name,
+            f"command '{name}' has no usable Command class",
+            "Command must be a class derived from BaseCommand",
+            f"define class Command(BaseCommand) in management/commands/{name}.py, "
+            f"with BaseCommand imported from {BASE_IMPORT}",
+        )
+    return None
+
+
+def _build(name: str, app_package: str) -> tuple[CommandSpec | None, CommandProblem | None]:
+    try:
+        command = load_command_class(app_package, name)
+    except MissingCommandClass:
+        return None, _check_class(name, None)
+    except Exception as exc:  # noqa: BLE001 - a bad module must not stop discovery
+        return None, _load_problem(name, exc)
+    problem = _check_class(name, command)
+    if problem:
+        return None, problem
+    spec = spec_from_class(name, command)
+    arg_dests = {a.dest for a in spec.arguments}
+    if spec.subject_arg is not None and spec.subject_arg not in arg_dests:
+        return None, CommandProblem(
+            name,
+            f"command '{name}' names a subject argument it does not have",
+            f"for_ai(subject={spec.subject_arg!r}) but add_arguments defines {sorted(arg_dests)}",
+            "make subject the dest of one of the command's arguments",
+        )
+    return spec, None
+
+
+def _clash(name: str) -> CommandProblem:
+    return CommandProblem(
+        name,
+        f"command '{name}' has the name of a built-in command",
+        "built-in commands cannot be replaced by an app",
+        f"rename management/commands/{name}.py",
+        fatal=True,
+    )
+
+
+def discover(app_package: str, commands_dir: Path | str) -> Discovery:
+    """Find and describe the commands of an app; collect problems instead of raising (R12)."""
+    specs: dict[str, CommandSpec] = {}
+    problems: list[CommandProblem] = []
+    for name in find_commands(commands_dir):
+        if name in BUILTIN_NAMES:
+            problems.append(_clash(name))
+            continue
+        spec, problem = _build(name, app_package)
+        if spec is not None:
+            specs[name] = spec
+        if problem is not None:
+            problems.append(problem)
+    return Discovery(specs, tuple(problems))
