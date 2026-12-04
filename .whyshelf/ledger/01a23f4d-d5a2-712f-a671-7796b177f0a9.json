@@ -1,0 +1,67 @@
+{
+  "actor": "Yutaka Nishimura",
+  "artifacts": [
+    {
+      "address": "21dfb65eb9e3ca18538541014e3ba23ed6b432eb",
+      "hash": "sha256:3b01bb8b889710129b0bd0c9fe5cabac4d5a7f55fb8b2cc62f47e2f3654b5599",
+      "link": "tests",
+      "name": "pylib/tests/domain/test_machine.py",
+      "space": "file",
+      "state": "present"
+    },
+    {
+      "address": "559031179ed45a6b1060657e0c94cabc128c8dd1",
+      "hash": "sha256:9a43e7f6c4eb462a6375ebe05e72e157656aded2f42f662135d6f704a4413fc3",
+      "link": "tests",
+      "name": "pylib/tests/domain/test_record.py",
+      "space": "file",
+      "state": "present"
+    },
+    {
+      "address": "4ade2a996e987cb9e7ea0c8580ba8378f1399a1e",
+      "hash": "sha256:a29d82458a516c30296a0aebb924c0a3213751e8a4e69d3abed318de3c5ad35c",
+      "link": "tests",
+      "name": "pylib/tests/management/test_registry.py",
+      "space": "file",
+      "state": "present"
+    },
+    {
+      "address": "e8e8e60da834e20e5fff61d7cce986310afdb666",
+      "hash": "sha256:fb6ff8a51e1398e9ce438a96252eaf56b6ea37a711a8dd8135b4ec0165f6521f",
+      "link": "tests",
+      "name": "pylib/tests/test_keeps.py",
+      "space": "file",
+      "state": "present"
+    }
+  ],
+  "at": 1796358394518,
+  "expires": null,
+  "frame": [
+    {
+      "address": "fb8011db66bf7f2ff56cd0ca2939fb0bf99056d4",
+      "hash": "sha256:bff21216fe68876838802b60a380329094b8bab7f2cbbd583e1efb08e0f18f2e",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "11"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23f12-7207-755d-8499-f606aa888a9b"
+    }
+  ],
+  "id": "01a23f4d-d5a2-712f-a671-7796b177f0a9",
+  "kind": "decision",
+  "reason": "read DEC-14 and V-11, and DEC-5, V-1, V-2, V-4, V-7, V-8 and V-9 against the changed text and tests; they hold",
+  "revision": "d28136d9cfa004f843988e930a907c3d227bde78",
+  "seen": "sha256:3ebd04420bef55a0f608ed90398a9d2adf1d573f8be2d52076a849bcf4b0b558",
+  "seen_address": "8730650ae56f6a5ab9925f1d6334b0b65f3b5d3c",
+  "subject": "01a23f12-7207-755d-8499-f607e296809e",
+  "v": 1,
+  "verb": "approve"
+}

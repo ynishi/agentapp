@@ -1,0 +1,75 @@
+{
+  "actor": "Yutaka Nishimura",
+  "artifacts": [
+    {
+      "address": "03a982f0cac6529df0c6f4bc50c4c14e6bd8f2b4",
+      "hash": "sha256:e8a52a0004e77483e0cc562fad6e1f90fef2bc732948fdd22e619a0ae4e852a0",
+      "link": "tests",
+      "name": "pylib/tests/builtin/test_builtin.py",
+      "space": "file",
+      "state": "present"
+    },
+    {
+      "address": "b4a77e200fdbff775b873c744c1893f13cf7a8bc",
+      "hash": "sha256:0dabaf5816b0b4654003cbf2a7d924317168ed8325c2736278a53df146e77e15",
+      "link": "tests",
+      "name": "pylib/tests/domain/test_actor.py",
+      "space": "file",
+      "state": "present"
+    },
+    {
+      "address": "4b795f7cceeb9d0d63aed735d1438cf1ea027edf",
+      "hash": "sha256:7836d7386800500b19a1b81f9f31733243a126c0c6455270bc13c4875c2604bc",
+      "link": "tests",
+      "name": "pylib/tests/management/test_app_contract.py",
+      "space": "file",
+      "state": "present"
+    },
+    {
+      "address": "860a3201b9ca95122643372bc730404d6ce98f97",
+      "hash": "sha256:2f38c729ec2a7c00030c7e8a9ec5d87f185ea0d80a3b9a88c2bf7ae9b3387e51",
+      "link": "tests",
+      "name": "pylib/tests/management/test_emit.py",
+      "space": "file",
+      "state": "present"
+    },
+    {
+      "address": "99ec6b3b86b84fdd24d6c2f9884f93d839bec533",
+      "hash": "sha256:c654c056a3de3d6761b373e77a0e02387ab7a6511dd2d839f06f2b39212eed5e",
+      "link": "tests",
+      "name": "pylib/tests/management/test_envelope.py",
+      "space": "file",
+      "state": "present"
+    }
+  ],
+  "at": 1796358394518,
+  "expires": null,
+  "frame": [
+    {
+      "address": "bad55b95cc1729b7182d03828bf4dcebeaaa0dcb",
+      "hash": "sha256:6fb54bb754508f2f9e9d3adf4af2d8ad6c7028e9da4959112602f567f5ce728c",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "14"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23f49-645d-7151-98fe-4daa237cb990"
+    }
+  ],
+  "id": "01a23f4d-d702-7497-9f38-de15876fbd3d",
+  "kind": "decision",
+  "reason": "read DEC-14 and V-11, and DEC-5, V-1, V-2, V-4, V-7, V-8 and V-9 against the changed text and tests; they hold",
+  "revision": "d28136d9cfa004f843988e930a907c3d227bde78",
+  "seen": "sha256:6c1685c4481c5364d1cdd4d15fea6e9e64b69fe307dab71d6c0cba58db882f5b",
+  "seen_address": "0383bd9f9fee457097ad388d56da34c1d0985619",
+  "subject": "01a23f49-645d-7151-98fe-4dab40459b81",
+  "v": 1,
+  "verb": "approve"
+}

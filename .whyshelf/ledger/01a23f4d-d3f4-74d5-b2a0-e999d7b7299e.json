@@ -1,0 +1,77 @@
+{
+  "actor": "Yutaka Nishimura",
+  "artifacts": [
+    {
+      "address": "b440cf039ea8a3aacd33fe9db1903d171bdb41d0",
+      "hash": "sha256:0188528ff415da2d4e1d35923d3a985a7d264b9639a7926bd0b4b9a81784462e",
+      "link": "tests",
+      "name": "pylib/tests/test_run.py",
+      "space": "file",
+      "state": "present"
+    }
+  ],
+  "at": 1796358394518,
+  "expires": null,
+  "frame": [
+    {
+      "address": "90afbb537bf22f507fe1033fff068921cbf7ae40",
+      "hash": "sha256:a0912ff819e9b03f6ba70d3c2f47ad95f2d29ab3488e09bbb25c40b38e46e8bc",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "2"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23e9e-6d98-71b1-941e-4bb67e4f2673"
+    },
+    {
+      "address": "686140cdc2c3d00aeebd2a06c42e5b25969a54e9",
+      "hash": "sha256:a365b8ac7617b43befa84a633626e224d3bd5437c72437bfa11754e5610a8a27",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "3"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23e9e-6d98-71b1-941e-4bb78b79d100"
+    },
+    {
+      "address": "9eaadebe912ff8a64fd898dd5eb9b17fe0b7ae9f",
+      "hash": "sha256:82f7c036465a8c5726a5eda2de222007188cccb05b7bbaa5b7a3fe75d5b14667",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "5"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23e9e-6d98-71b1-941e-4bb94272a0a8"
+    }
+  ],
+  "id": "01a23f4d-d3f4-74d5-b2a0-e999d7b7299e",
+  "kind": "decision",
+  "reason": "read DEC-14 and V-11, and DEC-5, V-1, V-2, V-4, V-7, V-8 and V-9 against the changed text and tests; they hold",
+  "revision": "d28136d9cfa004f843988e930a907c3d227bde78",
+  "seen": "sha256:890e6d4b2027d195ddca0912499acd85937ecf8f164ce05b6ab08043f4a77b64",
+  "seen_address": "19236ef4d9402df5781eefcec669f3df8d576ab8",
+  "subject": "01a23e9e-6d98-71b1-941e-4bbe4c4bf564",
+  "v": 1,
+  "verb": "approve"
+}

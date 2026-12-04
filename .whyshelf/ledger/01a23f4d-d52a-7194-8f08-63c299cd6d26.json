@@ -1,0 +1,59 @@
+{
+  "actor": "Yutaka Nishimura",
+  "artifacts": [
+    {
+      "address": "e828ad4193128c88e5ae83f116259cfe9a6d7aa3",
+      "hash": "sha256:8244fdb7c7c6d89a38dae62d07fa1aeecd09ca02124d48d8e603db0f8ca97894",
+      "link": "tests",
+      "name": "pylib/tests/management/test_contract.py",
+      "space": "file",
+      "state": "present"
+    },
+    {
+      "address": "99ec6b3b86b84fdd24d6c2f9884f93d839bec533",
+      "hash": "sha256:c654c056a3de3d6761b373e77a0e02387ab7a6511dd2d839f06f2b39212eed5e",
+      "link": "tests",
+      "name": "pylib/tests/management/test_envelope.py",
+      "space": "file",
+      "state": "present"
+    },
+    {
+      "address": "31b48761363b64da592dfacf76aa32f4caf77262",
+      "hash": "sha256:002eaa0d5762d42578bc4eeae0adc467bbc95d05ae45a516be1571d64d64dac2",
+      "link": "tests",
+      "name": "pylib/tests/viewpoint/test_end_to_end.py",
+      "space": "file",
+      "state": "present"
+    }
+  ],
+  "at": 1796358394518,
+  "expires": null,
+  "frame": [
+    {
+      "address": "38c0a166fca6e2c4216650daa203a450a56830ac",
+      "hash": "sha256:0d8dd6a59bc099acb72b76557b6b6291fc346ff76dfcfb0382834d4e36e41e38",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "10"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23efd-64b2-76ef-ad89-fa66e9623be2"
+    }
+  ],
+  "id": "01a23f4d-d52a-7194-8f08-63c299cd6d26",
+  "kind": "decision",
+  "reason": "read DEC-14 and V-11, and DEC-5, V-1, V-2, V-4, V-7, V-8 and V-9 against the changed text and tests; they hold",
+  "revision": "d28136d9cfa004f843988e930a907c3d227bde78",
+  "seen": "sha256:21e77de3b1f98eeaab10990b80aa94c101d74a879ca807b1579d210863681951",
+  "seen_address": "c10f5f2519624a75dae8b671febd14eacca16e95",
+  "subject": "01a23efd-64b2-76ef-ad89-fa675279f672",
+  "v": 1,
+  "verb": "approve"
+}
