@@ -44,7 +44,6 @@ class ErrorInfoTest(unittest.TestCase):
         error = ErrorInfo.refused("approve", "needs human", "ask a human")
         self.assertIn("do not write the ledger directly", error.dont)
         self.assertIn("do not claim a different actor", error.dont)
-        self.assertEqual(error.to_dict()["dont"], list(error.dont))
 
 
 class NextStepTest(unittest.TestCase):

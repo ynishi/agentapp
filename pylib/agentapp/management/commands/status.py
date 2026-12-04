@@ -20,8 +20,8 @@ from agentapp.management.envelope import (
     MayTake,
     OtherActorStep,
     StepView,
+    status_data,
     step_view,
-    step_wire,
 )
 
 
@@ -30,10 +30,6 @@ def _views(
 ) -> list[StepView]:
     steps = next_steps(ctx.machine, state, actor, subject)
     return [step_view(step, ctx.specs, ctx.launch) for step in steps]
-
-
-def _entry(subject: str, state: str | None, views: list[StepView]) -> dict[str, Any]:
-    return {"subject": subject, "state": state, "next": [step_wire(v) for v in views]}
 
 
 def _line(subject: str, state: str | None, views: list[StepView]) -> str:
@@ -78,16 +74,16 @@ class Command(BaseCommand):
                     f"no subject named '{wanted}'", "no applied transition names it",
                     "run status without a subject to list the subjects that exist",
                 ))
-            entries: list[dict[str, Any]] = []
+            entries: list[tuple[str, str | None, list[StepView]]] = []
             lines: list[str] = []
             for subject in [wanted] if wanted else known:
                 current = states[subject]
                 views = _views(ctx, actor, current, subject)
-                entries.append(_entry(subject, current, views))
+                entries.append((subject, current, views))
                 lines.append(_line(subject, current, views))
             # The steps that make a new subject, as the actor may take them now.
-            new = [step_wire(v) for v in _views(ctx, actor, None, None)]
+            new = _views(ctx, actor, None, None)
             text = "\n".join(lines) or "no subjects yet"
-            return Done(text, {"subjects": entries, "new": new})
+            return Done(text, status_data(entries, new))
 
         return Plan(execute)

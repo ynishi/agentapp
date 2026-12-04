@@ -56,23 +56,12 @@ class ErrorInfo:
         """An error for a refusal, carrying the default entries in ``dont``."""
         return cls(what, why, fix, REFUSED_DONT)
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "what": self.what,
-            "why": self.why,
-            "fix": self.fix,
-            "dont": list(self.dont),
-        }
-
 
 @dataclass(frozen=True)
 class StateChange:
     subject: str
     from_state: str | None
     to_state: str
-
-    def to_dict(self) -> dict[str, Any]:
-        return {"subject": self.subject, "from": self.from_state, "to": self.to_state}
 
 
 @dataclass(frozen=True)

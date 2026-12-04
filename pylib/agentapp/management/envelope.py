@@ -5,13 +5,21 @@ what leaves the process: each next step gets the command that takes it (from
 ``contract``) and, for a step that needs a human, the line to hand to them. The
 envelope and its steps are plain values first (``Envelope``, ``StepView``), so
 a caller that needs the steps (``status``) and the printer (``dumps``) read the
-same thing, and only ``step_wire`` and ``to_wire`` know the JSON keys.
+same thing.
+
+The JSON form is the wire DTOs below: one frozen dataclass per form, and one
+mapper (``_<form>_wire``) from the value it shows to the DTO. A tagged form is
+one DTO per variant, whose tag is an ``init=False`` field; a key that is present
+only sometimes is a variant of its own, not an omitted key. ``plain``
+(``agentapp/domain/plain.py``) is the only code that turns a DTO into a dict.
+The domain's names are never the wire's keys: ``ErrorInfo``, ``StateChange``
+and ``ActorRule`` are each mapped to a DTO of their own.
 """
 
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping, assert_never
 
 from agentapp.domain.outcome import (
@@ -25,8 +33,10 @@ from agentapp.domain.outcome import (
     StateChange,
     UnusableRun,
 )
+from agentapp.domain.plain import WIRE, plain
 from agentapp.domain.refusal import Allowed, NeedsHuman, NotForActor
 from agentapp.management.contract import (
+    ActorRule,
     AppContract,
     CommandLine,
     HandOff,
@@ -35,12 +45,15 @@ from agentapp.management.contract import (
     Literal,
     NoCommand,
     NoLaunch,
+    Open,
     OptionParam,
+    OtherCommand,
     Param,
     PersonLine,
     Positional,
     Slot,
     SubjectWord,
+    TransitionEntry,
     Who,
     Word,
     command_line,
@@ -79,7 +92,7 @@ class StepView:
     ``argv`` is the command name and the words it needs; ``params`` are all the
     arguments it accepts. ``access`` says how the step looks to the running
     actor; the hand-off line goes on the wire only for a ``HumanStep``
-    (``step_wire``).
+    (``_step_wire``).
     """
 
     command: str
@@ -149,139 +162,375 @@ def envelope(
     )
 
 
-def _word_wire(word: Word) -> str | dict[str, str]:
-    if isinstance(word, Slot):
-        return {"slot": word.param}
-    return word.value if isinstance(word, SubjectWord) else word.text
+# The wire: words and params.
+
+@dataclass(frozen=True)
+class SlotWire:
+    slot: str
 
 
-def _param_wire(param: Param) -> dict[str, Any]:
-    choices = None if param.choices is None else list(param.choices)
-    if isinstance(param, Positional):
-        return {
-            "kind": "positional", "name": param.name, "required": param.required,
-            "help": param.help, "choices": choices,
-        }
-    assert isinstance(param, OptionParam)
-    return {
-        "kind": "option", "name": param.name, "flag": param.flag,
-        "required": param.required, "takes_value": param.takes_value,
-        "help": param.help, "choices": choices,
-    }
+# A word the caller types as it is is a string; one it must supply is a slot.
+WordWire = str | SlotWire
+
+
+def _word_wire(word: Word) -> WordWire:
+    match word:
+        case Literal(text=text):
+            return text
+        case SubjectWord(value=value):
+            return value
+        case Slot(param=param):
+            return SlotWire(param)
+        case unknown:
+            assert_never(unknown)
+
+
+@dataclass(frozen=True)
+class PositionalWire:
+    name: str
+    required: bool
+    help: str
+    choices: tuple[str, ...] | None
+    kind: str = field(default="positional", init=False)
+
+
+@dataclass(frozen=True)
+class OptionWire:
+    name: str
+    flag: str
+    required: bool
+    takes_value: bool
+    help: str
+    choices: tuple[str, ...] | None
+    kind: str = field(default="option", init=False)
+
+
+ParamWire = PositionalWire | OptionWire
+
+
+def _param_wire(param: Param) -> ParamWire:
+    match param:
+        case Positional():
+            return PositionalWire(param.name, param.required, param.help, param.choices)
+        case OptionParam():
+            return OptionWire(
+                param.name, param.flag, param.required, param.takes_value, param.help,
+                param.choices,
+            )
+        case unknown:
+            assert_never(unknown)
+
+
+def _argv_wire(words: Iterable[Word]) -> tuple[WordWire, ...]:
+    return tuple(_word_wire(w) for w in words)
+
+
+def _params_wire(params: Iterable[Param]) -> tuple[ParamWire, ...]:
+    return tuple(_param_wire(p) for p in params)
+
+
+# The wire: a next step. Which variant a step is decided in ``_step_wire`` only.
+
+@dataclass(frozen=True)
+class StepWire:
+    """A step the running actor may take (``allowed``), or one for another kind of actor."""
+
+    command: str
+    transition: str
+    actor: str
+    allowed: bool
+    effect: str
+    argv: tuple[WordWire, ...]
+    params: tuple[ParamWire, ...]
+
+
+@dataclass(frozen=True)
+class HumanStepWire:
+    """A step only a person may take, with no line to hand over."""
+
+    command: str
+    transition: str
+    actor: str
+    effect: str
+    argv: tuple[WordWire, ...]
+    params: tuple[ParamWire, ...]
+    allowed: bool = field(default=False, init=False)
+    needs: str = field(default="human", init=False)
+
+
+@dataclass(frozen=True)
+class HandOffStepWire:
+    """A step only a person may take, with the line to hand them."""
+
+    command: str
+    transition: str
+    actor: str
+    effect: str
+    argv: tuple[WordWire, ...]
+    params: tuple[ParamWire, ...]
+    hand_off: str
+    allowed: bool = field(default=False, init=False)
+    needs: str = field(default="human", init=False)
+
+
+AnyStepWire = StepWire | HumanStepWire | HandOffStepWire
+
+
+def _step_wire(view: StepView) -> AnyStepWire:
+    """``needs`` is on the wire only when a human is needed, and ``hand_off`` only
+    when there is a line to hand over: each is a variant of its own."""
+    argv, params = _argv_wire(view.argv), _params_wire(view.params)
+    match view.access:
+        case MayTake():
+            return StepWire(
+                view.command, view.transition, view.actor, True, view.effect, argv, params
+            )
+        case OtherActorStep():
+            return StepWire(
+                view.command, view.transition, view.actor, False, view.effect, argv, params
+            )
+        case HumanStep(hand_off=PersonLine(text=line)):
+            return HandOffStepWire(
+                view.command, view.transition, view.actor, view.effect, argv, params, line
+            )
+        case HumanStep():
+            return HumanStepWire(
+                view.command, view.transition, view.actor, view.effect, argv, params
+            )
+        case unknown:
+            assert_never(unknown)
 
 
 def step_wire(view: StepView) -> dict[str, Any]:
-    """A step as JSON: the keys a caller has always read, and ``argv`` and ``params``.
+    """A step as JSON: the keys a caller has always read, and ``argv`` and ``params``."""
+    return plain(_step_wire(view))  # type: ignore[no-any-return]
 
-    ``needs`` is present only when a human is needed, and ``hand_off`` only when
-    there is a line to hand over.
-    """
-    allowed: bool
-    needs: dict[str, str]
-    match view.access:
-        case MayTake():
-            allowed, needs = True, {}
-        case OtherActorStep():
-            allowed, needs = False, {}
-        case HumanStep(hand_off=PersonLine(text=line)):
-            allowed, needs = False, {"needs": "human", "hand_off": line}
-        case HumanStep():
-            allowed, needs = False, {"needs": "human"}
+
+# The wire: what status prints as its data.
+
+@dataclass(frozen=True)
+class SubjectStatusWire:
+    subject: str
+    state: str | None
+    next: tuple[AnyStepWire, ...]
+
+
+@dataclass(frozen=True)
+class StatusWire:
+    subjects: tuple[SubjectStatusWire, ...]
+    new: tuple[AnyStepWire, ...]
+
+
+def _status_wire(
+    subjects: Iterable[tuple[str, str | None, Iterable[StepView]]], new: Iterable[StepView]
+) -> StatusWire:
+    return StatusWire(
+        tuple(
+            SubjectStatusWire(subject, state, tuple(_step_wire(v) for v in views))
+            for subject, state, views in subjects
+        ),
+        tuple(_step_wire(v) for v in new),
+    )
+
+
+def status_data(
+    subjects: Iterable[tuple[str, str | None, Iterable[StepView]]], new: Iterable[StepView]
+) -> dict[str, Any]:
+    """What ``status`` prints as its data: each subject with its state and steps, and
+    the steps that make a new subject."""
+    return plain(_status_wire(subjects, new))  # type: ignore[no-any-return]
+
+
+# The wire: an app's contract, as ``guide`` prints it.
+
+@dataclass(frozen=True)
+class PersonLineWire:
+    text: str
+    kind: str = field(default="person_line", init=False)
+
+
+@dataclass(frozen=True)
+class NoLaunchWire:
+    kind: str = field(default="no_launch", init=False)
+
+
+@dataclass(frozen=True)
+class NoCommandWire:
+    kind: str = field(default="no_command", init=False)
+
+
+HandOffWire = PersonLineWire | NoLaunchWire | NoCommandWire
+
+
+def _hand_off_wire(handed: HandOff) -> HandOffWire:
+    match handed:
+        case PersonLine(text=text):
+            return PersonLineWire(text)
+        case NoLaunch():
+            return NoLaunchWire()
+        case NoCommand():
+            return NoCommandWire()
         case unknown:
             assert_never(unknown)
-    return {
-        "command": view.command,
-        "transition": view.transition,
-        "actor": view.actor,
-        "allowed": allowed,
-        "effect": view.effect,
-        "argv": [_word_wire(w) for w in view.argv],
-        "params": [_param_wire(p) for p in view.params],
-        **needs,
-    }
 
 
-def _hand_off_wire(handed: HandOff) -> dict[str, Any]:
-    if isinstance(handed, PersonLine):
-        return {"kind": "person_line", "text": handed.text}
-    if isinstance(handed, NoLaunch):
-        return {"kind": "no_launch"}
-    assert isinstance(handed, NoCommand)
-    return {"kind": "no_command"}
+@dataclass(frozen=True)
+class OpenWire:
+    actors: tuple[str, ...]
+    kind: str = field(default="open", init=False)
 
 
-def _who_wire(who: Who) -> dict[str, Any]:
-    if not isinstance(who, HumanOnly):
-        return {"kind": "open", "actors": sorted(kind.value for kind in who.actors)}
-    return {"kind": "human_only", "hand_off": _hand_off_wire(who.hand_off)}
+@dataclass(frozen=True)
+class HumanOnlyWire:
+    hand_off: HandOffWire
+    kind: str = field(default="human_only", init=False)
 
 
-def hook_rules_data(
-    env_var: str,
-    entry: str | None,
-    human_prefix: str,
-    claiming: str,
-    commands: Iterable[tuple[str, str]],
-) -> dict[str, Any]:
-    """The rules of the emitted hook as JSON, in the form the hook script reads them.
-
-    ``entry`` is the entry script's file name, ``None`` when it is not known;
-    ``human_prefix`` is how a person's actor value starts and ``claiming`` the
-    reason to print when a caller claims to be one; ``commands`` are the
-    commands only a person may run, each with the reason to print for it.
-    """
-    return {
-        "env_var": env_var,
-        "entry": entry,
-        "human_prefix": human_prefix,
-        "claiming": claiming,
-        "commands": [{"command": name, "reason": reason} for name, reason in commands],
-    }
+WhoWire = OpenWire | HumanOnlyWire
 
 
-def _line_wire(line: CommandLine) -> dict[str, Any]:
-    """The words and the params of a command line, as a step has them."""
-    return {
-        "argv": [_word_wire(Literal(line.name)), *(_word_wire(w) for w in line.words)],
-        "params": [_param_wire(p) for p in line.params],
-    }
+def _who_wire(who: Who) -> WhoWire:
+    match who:
+        case Open(actors=actors):
+            return OpenWire(tuple(sorted(kind.value for kind in actors)))
+        case HumanOnly(hand_off=handed):
+            return HumanOnlyWire(_hand_off_wire(handed))
+        case unknown:
+            assert_never(unknown)
+
+
+@dataclass(frozen=True)
+class TransitionWire:
+    name: str = field(metadata={WIRE: "transition"})
+    from_states: tuple[str, ...] = field(metadata={WIRE: "from"})
+    to_state: str = field(metadata={WIRE: "to"})
+    argv: tuple[WordWire, ...]
+    params: tuple[ParamWire, ...]
+    taken_by: tuple[str, ...]
+    who: WhoWire
+
+
+def _transition_wire(entry: TransitionEntry) -> TransitionWire:
+    return TransitionWire(
+        entry.name,
+        entry.from_states,
+        entry.to_state,
+        _argv_wire((Literal(entry.line.name), *entry.line.words)),
+        _params_wire(entry.line.params),
+        entry.taken_by,
+        _who_wire(entry.who),
+    )
+
+
+@dataclass(frozen=True)
+class OtherWire:
+    name: str
+    help: str
+    argv: tuple[WordWire, ...]
+    params: tuple[ParamWire, ...]
+
+
+def _other_wire(other: OtherCommand) -> OtherWire:
+    return OtherWire(
+        other.name,
+        other.help,
+        _argv_wire((Literal(other.line.name), *other.line.words)),
+        _params_wire(other.line.params),
+    )
+
+
+@dataclass(frozen=True)
+class ActorRuleWire:
+    env_var: str
+    ai_form: str
+    human_form: str
+
+
+def _actor_rule_wire(rule: ActorRule) -> ActorRuleWire:
+    return ActorRuleWire(rule.env_var, rule.ai_form, rule.human_form)
+
+
+@dataclass(frozen=True)
+class LaunchWire:
+    entry: str
+    root: str
+
+
+def _launch_wire(launch: Launch | None) -> LaunchWire | None:
+    return None if launch is None else LaunchWire(str(launch.entry), str(launch.root))
+
+
+@dataclass(frozen=True)
+class ContractWire:
+    package: str
+    summary: str
+    states: tuple[str, ...]
+    transitions: tuple[TransitionWire, ...]
+    others: tuple[OtherWire, ...]
+    actor: ActorRuleWire
+    launch: LaunchWire | None
+
+
+def _contract_wire(contract: AppContract) -> ContractWire:
+    return ContractWire(
+        contract.package,
+        contract.summary,
+        contract.states,
+        tuple(_transition_wire(t) for t in contract.transitions),
+        tuple(_other_wire(o) for o in contract.others),
+        _actor_rule_wire(contract.actor),
+        _launch_wire(contract.launch),
+    )
 
 
 def contract_data(contract: AppContract) -> dict[str, Any]:
     """An app's contract as JSON: what ``guide`` prints as its data."""
-    return {
-        "package": contract.package,
-        "summary": contract.summary,
-        "states": list(contract.states),
-        "transitions": [
-            {
-                "transition": t.name,
-                "from": list(t.from_states),
-                "to": t.to_state,
-                **_line_wire(t.line),
-                "taken_by": list(t.taken_by),
-                "who": _who_wire(t.who),
-            }
-            for t in contract.transitions
-        ],
-        "others": [
-            {"name": o.name, "help": o.help, **_line_wire(o.line)} for o in contract.others
-        ],
-        "actor": {
-            "env_var": contract.actor.env_var,
-            "ai_form": contract.actor.ai_form,
-            "human_form": contract.actor.human_form,
-        },
-        "launch": (
-            None if contract.launch is None
-            else {"entry": str(contract.launch.entry), "root": str(contract.launch.root)}
-        ),
-    }
+    return plain(_contract_wire(contract))  # type: ignore[no-any-return]
+
+
+# The wire: the envelope itself.
+
+@dataclass(frozen=True)
+class StateWire:
+    subject: str
+    from_state: str | None = field(metadata={WIRE: "from"})
+    to_state: str = field(metadata={WIRE: "to"})
+
+
+def _state_wire(change: StateChange) -> StateWire:
+    return StateWire(change.subject, change.from_state, change.to_state)
+
+
+@dataclass(frozen=True)
+class ErrorWire:
+    what: str
+    why: str
+    fix: str
+    dont: tuple[str, ...]
+
+
+def _error_wire(error: ErrorInfo) -> ErrorWire:
+    return ErrorWire(error.what, error.why, error.fix, error.dont)
+
+
+@dataclass(frozen=True)
+class EnvelopeWire:
+    status: str
+    command: str
+    actor: str
+    text: str
+    # The command's own data. ``plain`` still walks it: tuples become lists, a
+    # dict subclass a dict, and a dataclass in it a dict like any DTO.
+    data: dict[str, Any]
+    state: StateWire | None
+    next: tuple[AnyStepWire, ...]
+    error: ErrorWire | None
+    record: int | None
 
 
 def _result_wire(
     result: RunResult,
-) -> tuple[str, Mapping[str, Any], StateChange | None, ErrorInfo | None]:
+) -> tuple[str, Mapping[str, Any], StateWire | None, ErrorWire | None]:
     """The text, data, state change and error every envelope has, from the result.
 
     A kind of result that has no such field writes its empty value (``""``,
@@ -289,28 +538,32 @@ def _result_wire(
     """
     match result:
         case OkRun(text=text, data=data, state=state):
-            return text, data, state, None
+            return text, data, None if state is None else _state_wire(state), None
         case FailedRun(error=error, data=data):
-            return "", data, None, error
+            return "", data, None, _error_wire(error)
         case RefusedRun(error=error) | UnusableRun(error=error):
-            return "", {}, None, error
+            return "", {}, None, _error_wire(error)
         case unknown:
             assert_never(unknown)
 
 
-def to_wire(env: Envelope) -> dict[str, Any]:
+def _envelope_wire(env: Envelope) -> EnvelopeWire:
     text, data, state, error = _result_wire(env.result)
-    return {
-        "status": env.result.STATUS.value,
-        "command": env.command,
-        "actor": env.actor,
-        "text": text,
-        "data": dict(data),
-        "state": state.to_dict() if state else None,
-        "next": [step_wire(view) for view in env.next],
-        "error": error.to_dict() if error else None,
-        "record": env.record,
-    }
+    return EnvelopeWire(
+        env.result.STATUS.value,
+        env.command,
+        env.actor,
+        text,
+        dict(data),
+        state,
+        tuple(_step_wire(view) for view in env.next),
+        error,
+        env.record,
+    )
+
+
+def to_wire(env: Envelope) -> dict[str, Any]:
+    return plain(_envelope_wire(env))  # type: ignore[no-any-return]
 
 
 def dumps(env: Envelope) -> str:

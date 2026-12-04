@@ -22,10 +22,11 @@ import json
 import re
 import shlex
 from dataclasses import dataclass
-from typing import Callable
+from typing import Callable, assert_never
 
 from agentapp.domain.actor import ActorKind, actor_text
 from agentapp.domain.outcome import Status
+from agentapp.domain.plain import plain
 from agentapp.management.contract import (
     HAND_OFF_PREFIX,
     AppContract,
@@ -43,7 +44,6 @@ from agentapp.management.contract import (
     Who,
     Word,
 )
-from agentapp.management.envelope import hook_rules_data
 
 SKILL_NAME_MAX = 64
 SKILL_DESCRIPTION_MAX = 1024
@@ -244,6 +244,47 @@ def hook_rules(contract: AppContract) -> HookRules:
         NoEntry() if contract.launch is None else Entry(contract.launch.entry.name)
     )
     return HookRules(contract.actor.env_var, entry, commands)
+
+
+# The rules as the hook script reads them (``RULES``): a wire DTO each, made by
+# ``hook_rules_wire`` only and turned into JSON values by ``plain``.
+
+@dataclass(frozen=True)
+class HookCommandWire:
+    command: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class HookRulesWire:
+    env_var: str
+    entry: str | None  # the entry script's file name, null when it is not known
+    human_prefix: str
+    claiming: str
+    commands: tuple[HookCommandWire, ...]
+
+
+def hook_rules_wire(rules: HookRules, human_prefix: str, claiming: str) -> HookRulesWire:
+    """The rules of the hook in the form the script reads them.
+
+    ``human_prefix`` is how a person's actor value starts and ``claiming`` the
+    reason to print when a caller claims to be one. Each command carries the
+    reason to print for it (``hand_off_reason``).
+    """
+    match rules.entry:
+        case Entry(basename=basename):
+            entry: str | None = basename
+        case NoEntry():
+            entry = None
+        case unknown:
+            assert_never(unknown)
+    return HookRulesWire(
+        rules.env_var,
+        entry,
+        human_prefix,
+        claiming,
+        tuple(HookCommandWire(c.command, hand_off_reason(c.hand_off)) for c in rules.commands),
+    )
 
 
 _HOOK_BODY = r'''
@@ -471,15 +512,8 @@ def _hook_header(contract: AppContract, rules: HookRules) -> str:
 
 def render_hook(contract: AppContract) -> Rendered:
     rules = hook_rules(contract)
-    entry = None if isinstance(rules.entry, NoEntry) else rules.entry.basename
-    data = hook_rules_data(
-        rules.env_var,
-        entry,
-        actor_text(ActorKind.HUMAN, ""),
-        _claiming_text(contract),
-        ((c.command, hand_off_reason(c.hand_off)) for c in rules.commands),
-    )
-    line = f"RULES = json.loads({json.dumps(data, sort_keys=True)!r})"
+    wire = hook_rules_wire(rules, actor_text(ActorKind.HUMAN, ""), _claiming_text(contract))
+    line = f"RULES = json.loads({json.dumps(plain(wire), sort_keys=True)!r})"
     content = _hook_header(contract, rules) + _HOOK_BODY.replace("@@RULES@@", line)
     steps = (
         f"Save this as {HOOK_FILENAME} (for example in .claude/hooks/), then add it to "
