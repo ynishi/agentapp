@@ -31,7 +31,7 @@ from agentapp.domain.outcome import (
     Status,
 )
 from agentapp.domain.record import Record
-from agentapp.domain.refusal import RefusalReason
+from agentapp.domain.refusal import NeedsHuman
 from agentapp.management.base import BaseCommand
 from agentapp.management.builtin import BuiltinContext, Plan
 from agentapp.management.commands import builtin_specs
@@ -49,7 +49,9 @@ def full_sample() -> Outcome:
     ``Outcome`` reach the schema without a change here.
     """
     plain = NextStep("t", "s", (ActorKind.AI,), "a -> b")
-    gated = NextStep("t", None, (ActorKind.HUMAN,), "a -> b", RefusalReason.NEEDS_HUMAN)
+    gated = NextStep(
+        "t", None, (ActorKind.HUMAN,), "a -> b", NeedsHuman("'t' needs a human decision")
+    )
     return Outcome(
         Status.REFUSED, "c", "ai:a", "text", {"k": 1}, StateChange("s", "a", "b"),
         (plain, gated), ErrorInfo("what", "why", "fix", ("dont",)), 1, 3,

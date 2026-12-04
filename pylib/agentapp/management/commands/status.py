@@ -7,7 +7,7 @@ asked.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, assert_never
 
 from agentapp.domain.actor import Actor
 from agentapp.domain.machine import next_steps, project
@@ -15,7 +15,14 @@ from agentapp.domain.outcome import ErrorInfo, Outcome, Status
 from agentapp.domain.record import Record
 from agentapp.management.base import BaseCommand, CommandParser
 from agentapp.management.builtin import BuiltinContext, Plan
-from agentapp.management.envelope import StepView, step_view, step_wire
+from agentapp.management.envelope import (
+    HumanStep,
+    MayTake,
+    OtherActorStep,
+    StepView,
+    step_view,
+    step_wire,
+)
 
 
 def _views(
@@ -30,9 +37,19 @@ def _entry(subject: str, state: str | None, views: list[StepView]) -> dict[str, 
 
 
 def _line(subject: str, state: str | None, views: list[StepView]) -> str:
-    allowed = [v.command for v in views if v.allowed]
-    needs = [v.command for v in views if v.needs_human]
-    other = [v.command for v in views if not v.allowed and not v.needs_human]
+    allowed: list[str] = []
+    needs: list[str] = []
+    other: list[str] = []
+    for view in views:
+        match view.access:
+            case MayTake():
+                allowed.append(view.command)
+            case HumanStep():
+                needs.append(view.command)
+            case OtherActorStep():
+                other.append(view.command)
+            case unknown:
+                assert_never(unknown)
     parts = [f"{subject}: {state}"]
     parts.append("allowed: " + (", ".join(allowed) or "nothing"))
     if needs:

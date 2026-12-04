@@ -43,7 +43,6 @@ from agentapp.domain.record import FieldError, Fields, Record
 from agentapp.infra.runtime import Runtime, default_runtime
 from agentapp.management import adapt
 from agentapp.management.base import (
-    UNSUPPORTED_FLAGS,
     UNSUPPORTED_OPTIONS,
     VERSION,
     AiContext,
@@ -52,6 +51,7 @@ from agentapp.management.base import (
     Refused,
     Parsed,
     parse_call,
+    refuse_unsupported_flags,
     unsupported_error,
 )
 from agentapp.management.builtin import BuiltinContext
@@ -334,12 +334,7 @@ def _prepare_builtin(
 
 def _cli_parser(rest: list[str]) -> Callable[[CommandParser], Parsed]:
     def parse(parser: CommandParser) -> Parsed:
-        for token in rest:
-            if token == "--":
-                break  # what follows is positional, as argparse reads it
-            flag = token.split("=")[0]
-            if flag in UNSUPPORTED_FLAGS:
-                raise unsupported_error(flag)
+        refuse_unsupported_flags(rest)
         return Parsed.same(vars(parser.parse_args(rest)))
 
     return parse
@@ -423,12 +418,7 @@ def _api_call(
         unsupported = [k for k in options if k.replace("-", "_") in UNSUPPORTED_OPTIONS]
         if unsupported:
             raise unsupported_error(unsupported[0])
-        for token in (str(a) for a in args):
-            if token == "--":
-                break
-            flag = token.split("=")[0]
-            if flag in UNSUPPORTED_FLAGS:
-                raise unsupported_error(flag)
+        refuse_unsupported_flags(args)
         return parse_call(parser, args, options)
 
     prepared = _prepare(binding, name, record_args, parse, stdout, stderr, False)

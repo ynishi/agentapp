@@ -1,4 +1,4 @@
-"""The contract of an app: ``hand_off_for``, ``app_contract`` and ``contract_data``."""
+"""The contract of an app: hand-off, ``app_contract`` and ``contract_data``."""
 
 import json
 import unittest
@@ -23,6 +23,7 @@ from agentapp.management.contract import (
     command_line,
     hand_off,
     hand_off_for,
+    hand_off_line,
 )
 from agentapp.management.envelope import contract_data
 from agentapp.management.registry import ArgumentSpec, CommandSpec
@@ -80,6 +81,31 @@ class HandOffForTest(unittest.TestCase):
         self.assertIsInstance(who, HumanOnly)
         who = hand_off_for(iter([ActorKind.AI, ActorKind.HUMAN]), self.line(), {"go": GO}, LAUNCH, "go")
         self.assertEqual(who, Open(BOTH))
+
+
+class HandOffLineTest(unittest.TestCase):
+    """The one decision whether a line can be handed to a person, whoever asks."""
+
+    def line(self) -> CommandLine:
+        return command_line("go", None, {"go": GO})
+
+    def test_a_command_and_a_launch_give_the_line(self) -> None:
+        self.assertEqual(
+            hand_off_line(self.line(), {"go": GO}, LAUNCH, "go"),
+            PersonLine(hand_off(self.line(), LAUNCH)),
+        )
+
+    def test_without_a_launch_or_a_command_it_says_why_there_is_no_line(self) -> None:
+        self.assertEqual(hand_off_line(self.line(), {"go": GO}, None, "go"), NoLaunch())
+        ghost = command_line("ghost", None, {"go": GO})
+        for launch in (LAUNCH, None):
+            self.assertEqual(hand_off_line(ghost, {"go": GO}, launch, "ghost"), NoCommand())
+
+    def test_hand_off_for_is_this_answer_for_a_human_only_transition(self) -> None:
+        self.assertEqual(
+            hand_off_for(HUMAN, self.line(), {"go": GO}, LAUNCH, "go"),
+            HumanOnly(hand_off_line(self.line(), {"go": GO}, LAUNCH, "go")),
+        )
 
 
 class ViewpointContractTest(unittest.TestCase):

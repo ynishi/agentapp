@@ -18,6 +18,7 @@ from agentapp.management.base import (
     for_ai,
     marker_of,
     parse_call_arguments,
+    refuse_unsupported_flags,
     unsupported_error,
     unsupported_flag,
 )
@@ -103,6 +104,12 @@ class DjangoFormTest(unittest.TestCase):
         self.assertEqual(
             str(unsupported_error("settings")), "Error: settings is not supported by this framework"
         )
+
+    def test_one_function_scans_tokens_for_an_unsupported_flag(self) -> None:
+        with self.assertRaises(CommandError) as raised:
+            refuse_unsupported_flags(["P-1", "--skip-checks=1"])
+        self.assertEqual(str(raised.exception), str(unsupported_error("--skip-checks")))
+        refuse_unsupported_flags(["settings", "--", "--settings"])  # positional, not refused
 
     def test_stdout_write_adds_a_newline_unless_present_or_ending_empty(self) -> None:
         out = OutputWrapper()

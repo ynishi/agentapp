@@ -11,7 +11,7 @@ from enum import Enum
 from typing import Any, Mapping
 
 from agentapp.domain.actor import ActorKind
-from agentapp.domain.refusal import RefusalReason
+from agentapp.domain.refusal import Allowed, StepVerdict
 
 
 class Status(Enum):
@@ -32,24 +32,16 @@ class NextStep:
     """A transition reachable from the state after a run, and who may take it.
 
     ``subject`` is the subject it would act on, ``None`` for a step that creates
-    one. ``reason`` is why the running actor may not take it, ``None`` when it
-    may. How a step is spelled as a command is not known here.
+    one. ``verdict`` says whether the running actor may take it and, if not,
+    why (it needs a human, or it is for another kind of actor). How a step is
+    spelled as a command is not known here.
     """
 
     transition: str
     subject: str | None
     actors: tuple[ActorKind, ...]
     effect: str
-    reason: RefusalReason | None = None
-
-    @property
-    def allowed(self) -> bool:
-        return self.reason is None
-
-    @property
-    def needs_human(self) -> bool:
-        """A human may take it and the running actor is not one."""
-        return self.reason is RefusalReason.NEEDS_HUMAN
+    verdict: StepVerdict = Allowed()
 
 
 @dataclass(frozen=True)

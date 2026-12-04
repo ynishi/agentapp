@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import threading
 from dataclasses import dataclass, replace
-from typing import Callable, Protocol
+from typing import Callable, Protocol, assert_never
 
 from agentapp.app.ports import (
     ActorSource,
@@ -42,7 +42,7 @@ from agentapp.domain.record import (
     make_record,
     verify,
 )
-from agentapp.domain.refusal import RefusalReason
+from agentapp.domain.refusal import Allowed, NeedsHuman, NotForActor, StateDiffers
 
 # What the executor gets: the actor, the subject's state before the run, and the
 # ledger so far. It returns an Outcome (status, text, data, error, returncode);
@@ -244,17 +244,21 @@ def _gate(call: Call, machine: Machine, actor: Actor, state: str | None) -> Outc
             "a transition that does not create a subject needs one",
             f"tie '{name}' to the argument that holds the subject's id",
         ))
-    verdict = judge(machine, state, transition.name, actor)
-    if verdict.allowed:
-        return None
     fix = "take one of the allowed steps in next"
-    if verdict.reason is RefusalReason.NEEDS_HUMAN:
-        fix = "a human must take this step; " + fix + " instead"
-    elif verdict.reason is RefusalReason.ACTOR_KIND:
-        fix = "this step is for another kind of actor; " + fix
+    match judge(machine, state, transition, actor):
+        case Allowed():
+            return None
+        case StateDiffers(message):
+            pass
+        case NeedsHuman(message):
+            fix = "a human must take this step; " + fix + " instead"
+        case NotForActor(message):
+            fix = "this step is for another kind of actor; " + fix
+        case unknown:
+            assert_never(unknown)
     return Outcome(
         Status.REFUSED, name, who,
-        error=ErrorInfo.refused(f"'{name}' is refused", verdict.message, fix),
+        error=ErrorInfo.refused(f"'{name}' is refused", message, fix),
     )
 
 
@@ -276,16 +280,21 @@ def _apply(
             "put the new subject's id under 'subject' in the data the command returns",
         )))
     state = base.state if call.subject else fold(records, subject)
-    verdict = judge(machine, state, transition.name, actor)
-    if not verdict.allowed:
-        return replace(base, outcome=unusable(result.command, result.actor, ErrorInfo(
-            f"'{call.command}' named the subject '{subject}', which already exists",
-            verdict.message,
-            "give each new subject an id that no record names yet",
-        )))
-    change = StateChange(subject, state, transition.to_state)
-    ref = TransitionRef(subject, transition.name, state, transition.to_state, call.fields)
-    return _Decision(replace(result, state=change), ref, subject, transition.to_state)
+    match judge(machine, state, transition, actor):
+        case Allowed():
+            change = StateChange(subject, state, transition.to_state)
+            ref = TransitionRef(
+                subject, transition.name, state, transition.to_state, call.fields
+            )
+            return _Decision(replace(result, state=change), ref, subject, transition.to_state)
+        case StateDiffers(message) | NeedsHuman(message) | NotForActor(message):
+            return replace(base, outcome=unusable(result.command, result.actor, ErrorInfo(
+                f"'{call.command}' named the subject '{subject}', which already exists",
+                message,
+                "give each new subject an id that no record names yet",
+            )))
+        case unknown:
+            assert_never(unknown)
 
 
 def _append(

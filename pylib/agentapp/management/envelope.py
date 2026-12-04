@@ -12,9 +12,10 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, assert_never
 
 from agentapp.domain.outcome import ErrorInfo, NextStep, Outcome, StateChange, Status
+from agentapp.domain.refusal import Allowed, NeedsHuman, NotForActor
 from agentapp.management.contract import (
     AppContract,
     CommandLine,
@@ -33,9 +34,32 @@ from agentapp.management.contract import (
     Who,
     Word,
     command_line,
-    hand_off_for,
+    hand_off_line,
 )
 from agentapp.management.registry import CommandSpec
+
+
+@dataclass(frozen=True)
+class MayTake:
+    """The running actor may take the step."""
+
+
+@dataclass(frozen=True)
+class HumanStep:
+    """Only a person may take it, and the running actor is not one.
+
+    ``hand_off`` says whether a line can be handed to a person.
+    """
+
+    hand_off: HandOff
+
+
+@dataclass(frozen=True)
+class OtherActorStep:
+    """The step is for another kind of actor than the running one."""
+
+
+StepAccess = MayTake | HumanStep | OtherActorStep
 
 
 @dataclass(frozen=True)
@@ -43,20 +67,18 @@ class StepView:
     """A next step as it leaves the process.
 
     ``argv`` is the command name and the words it needs; ``params`` are all the
-    arguments it accepts. ``who`` says who may take the step and, for a person's
-    step, whether a line can be handed over; it goes on the wire as ``hand_off``
-    only for a step that needs a human now (``step_wire``).
+    arguments it accepts. ``access`` says how the step looks to the running
+    actor; the hand-off line goes on the wire only for a ``HumanStep``
+    (``step_wire``).
     """
 
     command: str
     transition: str
     actor: str
-    allowed: bool
     effect: str
     argv: tuple[Word, ...]
     params: tuple[Param, ...]
-    needs_human: bool
-    who: Who
+    access: StepAccess
 
 
 @dataclass(frozen=True)
@@ -77,22 +99,33 @@ def _actor(step: NextStep) -> str:
     return kinds[0] if len(kinds) == 1 else "any"
 
 
+def _access(
+    step: NextStep, line: CommandLine, specs: Mapping[str, CommandSpec], launch: Launch | None
+) -> StepAccess:
+    match step.verdict:
+        case Allowed():
+            return MayTake()
+        case NeedsHuman():
+            return HumanStep(hand_off_line(line, specs, launch, step.transition))
+        case NotForActor():
+            return OtherActorStep()
+        case unknown:
+            assert_never(unknown)
+
+
 def step_view(
     step: NextStep, specs: Mapping[str, CommandSpec], launch: Launch | None
 ) -> StepView:
     """The step with its command: what to run, what to fill in, and for a human, the line."""
     line = command_line(step.transition, step.subject, specs)
-    who = hand_off_for(step.actors, line, specs, launch, step.transition)
     return StepView(
         command=line.command,
         transition=step.transition,
         actor=_actor(step),
-        allowed=step.allowed,
         effect=step.effect,
         argv=(Literal(line.name), *line.words),
         params=line.params,
-        needs_human=step.needs_human,
-        who=who,
+        access=_access(step, line, specs, launch),
     )
 
 
@@ -139,21 +172,29 @@ def step_wire(view: StepView) -> dict[str, Any]:
     ``needs`` is present only when a human is needed, and ``hand_off`` only when
     there is a line to hand over.
     """
-    out: dict[str, Any] = {
+    allowed: bool
+    needs: dict[str, str]
+    match view.access:
+        case MayTake():
+            allowed, needs = True, {}
+        case OtherActorStep():
+            allowed, needs = False, {}
+        case HumanStep(hand_off=PersonLine(text=line)):
+            allowed, needs = False, {"needs": "human", "hand_off": line}
+        case HumanStep():
+            allowed, needs = False, {"needs": "human"}
+        case unknown:
+            assert_never(unknown)
+    return {
         "command": view.command,
         "transition": view.transition,
         "actor": view.actor,
-        "allowed": view.allowed,
+        "allowed": allowed,
         "effect": view.effect,
         "argv": [_word_wire(w) for w in view.argv],
         "params": [_param_wire(p) for p in view.params],
+        **needs,
     }
-    if view.needs_human:
-        out["needs"] = "human"
-        # A step the running actor may take itself has no line to hand over.
-        if isinstance(view.who, HumanOnly) and isinstance(view.who.hand_off, PersonLine):
-            out["hand_off"] = view.who.hand_off.text
-    return out
 
 
 def _hand_off_wire(handed: HandOff) -> dict[str, Any]:

@@ -18,7 +18,7 @@ A word is one of three things, because each is handled differently by a caller:
 its transitions (each with the command that takes it and ``Who`` may), its
 other commands and the rule for naming the actor. ``app_contract`` is the only
 builder; ``guide`` and the emitters (skill, agents, hook) read it and never
-look at the machine and the commands again. ``hand_off_for`` is the one place
+look at the machine and the commands again. ``hand_off_line`` is the one place
 that decides whether a line can be handed to a person.
 """
 
@@ -234,6 +234,26 @@ class Open:
 Who = HumanOnly | Open
 
 
+def hand_off_line(
+    line: CommandLine,
+    specs: Mapping[str, CommandSpec],
+    launch: Launch | None,
+    transition: str,
+) -> HandOff:
+    """Whether a line can be handed to a person for ``transition``, and the line if so.
+
+    This is the one place that decides it: the step in an envelope and the
+    contract of an app read the same answer. ``line`` is the command line of
+    the command that takes the transition. Whether the transition is a
+    person's at all is not decided here (see ``human_only``).
+    """
+    if not commands_for(transition, specs):
+        return NoCommand()
+    if launch is None:
+        return NoLaunch()
+    return PersonLine(hand_off(line, launch))
+
+
 def hand_off_for(
     actors: Iterable[ActorKind],
     line: CommandLine,
@@ -241,20 +261,11 @@ def hand_off_for(
     launch: Launch | None,
     transition: str,
 ) -> Who:
-    """Who may take ``transition``, and for a person's step whether a line can be handed over.
-
-    This is the one place that decides it: the step in an envelope and the
-    contract of an app read the same answer. ``line`` is the command line of
-    the command that takes the transition.
-    """
+    """Who may take ``transition``, and for a person's step whether a line can be handed over."""
     kinds = frozenset(actors)
     if not human_only(kinds):
         return Open(kinds)
-    if not commands_for(transition, specs):
-        return HumanOnly(NoCommand())
-    if launch is None:
-        return HumanOnly(NoLaunch())
-    return HumanOnly(PersonLine(hand_off(line, launch)))
+    return HumanOnly(hand_off_line(line, specs, launch, transition))
 
 
 # What an app offers.

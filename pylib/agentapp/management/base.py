@@ -44,6 +44,21 @@ def unsupported_error(shown: str) -> CommandError:
     """
     return CommandError(f"Error: {shown} is not supported by this framework")
 
+
+def refuse_unsupported_flags(tokens: Sequence[Any]) -> None:
+    """Raise ``unsupported_error`` for the first token that is an unsupported flag.
+
+    The command line and ``call_command``'s positional arguments both go through
+    here, so the same input is refused the same way. What follows ``--`` is
+    positional, as argparse reads it, and is never refused.
+    """
+    for token in (str(t) for t in tokens):
+        if token == "--":
+            break
+        flag = token.split("=")[0]
+        if flag in UNSUPPORTED_FLAGS:
+            raise unsupported_error(flag)
+
 # Options every command accepts, by dest. ``--no-color`` does nothing.
 DEFAULT_OPTION_DESTS: tuple[str, ...] = (
     "help", "version", "verbosity", "traceback", "no_color",

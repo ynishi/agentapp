@@ -8,7 +8,7 @@ from typing import Iterable
 from agentapp.domain.actor import Actor, ActorKind, human_only
 from agentapp.domain.outcome import NextStep, Status
 from agentapp.domain.record import Fields, Record, Scalar
-from agentapp.domain.refusal import RefusalReason
+from agentapp.domain.refusal import Allowed, NeedsHuman, NotForActor, StateDiffers, Verdict
 
 
 @dataclass(frozen=True)
@@ -59,17 +59,9 @@ def work_order(machine: Machine) -> tuple[tuple[str, ...], tuple[Transition, ...
 
 
 @dataclass(frozen=True)
-class Verdict:
-    allowed: bool
-    reason: RefusalReason | None = None
-    message: str = ""
-
-
-@dataclass(frozen=True)
 class AllowedTransition:
     transition: Transition
-    allowed: bool
-    reason: RefusalReason | None = None  # None exactly when allowed
+    verdict: Verdict
 
 
 def applied(record: Record) -> bool:
@@ -145,58 +137,52 @@ def _state_fits(transition: Transition, state: str | None) -> bool:
     return state is not None and state in transition.from_states
 
 
-def _refusal(
-    transition: Transition, state: str | None, actor: Actor
-) -> RefusalReason | None:
+def _verdict(transition: Transition, state: str | None, actor: Actor) -> Verdict:
+    """The one place that decides whether ``actor`` may take ``transition`` from ``state``.
+
+    "Only a person may" is ``human_only``, the same answer the contract gives.
+    """
     if not _state_fits(transition, state):
-        return RefusalReason.STATE_DIFFERS
-    if actor.kind in transition.actors:
-        return None
-    if ActorKind.HUMAN in transition.actors:
-        return RefusalReason.NEEDS_HUMAN
-    return RefusalReason.ACTOR_KIND
-
-
-def judge(
-    machine: Machine, state: str | None, transition_name: str, actor: Actor
-) -> Verdict:
-    """R1: allow only if the state fits the transition and the actor kind may."""
-    transition = machine.find(transition_name)
-    if transition is None:
-        return Verdict(
-            False, RefusalReason.UNKNOWN_TRANSITION,
-            f"no transition named {transition_name!r}",
-        )
-    reason = _refusal(transition, state, actor)
-    if reason is None:
-        return Verdict(True)
-    if reason is RefusalReason.STATE_DIFFERS:
         wanted = (
             "a new subject" if transition.creates else " or ".join(transition.from_states)
         )
-        return Verdict(False, reason, f"state is {state!r}, needs {wanted}")
-    if reason is RefusalReason.NEEDS_HUMAN:
-        return Verdict(False, reason, f"{transition_name!r} needs a human decision")
+        return StateDiffers(f"state is {state!r}, needs {wanted}")
+    if actor.kind in transition.actors:
+        return Allowed()
+    if human_only(transition.actors):
+        return NeedsHuman(f"{transition.name!r} needs a human decision")
     kinds = " or ".join(sorted(kind.value for kind in transition.actors)) or "no actor"
-    return Verdict(
-        False, reason, f"{transition_name!r} is for {kinds}, not {actor.kind.value}"
-    )
+    return NotForActor(f"{transition.name!r} is for {kinds}, not {actor.kind.value}")
+
+
+def judge(
+    machine: Machine, state: str | None, transition: Transition, actor: Actor
+) -> Verdict:
+    """R1: allow only if the state fits the transition and the actor kind may.
+
+    ``transition`` is one of ``machine``'s; finding it by name is ``Machine.find``'s
+    job, so a name that the machine lacks never reaches a verdict. A transition
+    that is not ``machine``'s is a caller's bug and raises ``ValueError``.
+    """
+    if machine.find(transition.name) != transition:
+        raise ValueError(f"{transition.name!r} is not a transition of this machine")
+    return _verdict(transition, state, actor)
 
 
 def allowed(
     machine: Machine, state: str | None, actor: Actor, include_unreachable: bool = False
 ) -> tuple[AllowedTransition, ...]:
-    """R3: the transitions out of ``state``, each with an allowed flag and a reason.
+    """R3: the transitions out of ``state``, each with its verdict for ``actor``.
 
     Transitions whose from-states do not include ``state`` are left out unless
-    ``include_unreachable`` is set (then they carry ``STATE_DIFFERS``).
+    ``include_unreachable`` is set (then they carry ``StateDiffers``).
     """
     result: list[AllowedTransition] = []
     for transition in machine.transitions:
-        reason = _refusal(transition, state, actor)
-        if reason is RefusalReason.STATE_DIFFERS and not include_unreachable:
+        verdict = _verdict(transition, state, actor)
+        if isinstance(verdict, StateDiffers) and not include_unreachable:
             continue
-        result.append(AllowedTransition(transition, reason is None, reason))
+        result.append(AllowedTransition(transition, verdict))
     return tuple(result)
 
 
@@ -209,18 +195,23 @@ def next_steps(
     """R10: next steps derived from the state by R3, never written per command.
 
     ``subject`` is the subject the steps are for (``None`` when they create
-    one); each step carries it, and the reason it is not open to ``actor``.
+    one); each step carries it, and its verdict for ``actor``. A transition
+    the state does not fit is not a step.
     """
     steps: list[NextStep] = []
     for entry in allowed(machine, state, actor):
         transition = entry.transition
-        steps.append(
-            NextStep(
-                transition=transition.name,
-                subject=subject,
-                actors=tuple(sorted(transition.actors, key=lambda k: k.value)),
-                effect=f"{state or 'none'} -> {transition.to_state}",
-                reason=entry.reason,
-            )
-        )
+        match entry.verdict:
+            case StateDiffers():
+                continue
+            case Allowed() | NeedsHuman() | NotForActor() as verdict:
+                steps.append(
+                    NextStep(
+                        transition=transition.name,
+                        subject=subject,
+                        actors=tuple(sorted(transition.actors, key=lambda k: k.value)),
+                        effect=f"{state or 'none'} -> {transition.to_state}",
+                        verdict=verdict,
+                    )
+                )
     return tuple(steps)

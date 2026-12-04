@@ -7,20 +7,27 @@ from pathlib import Path
 
 from agentapp.domain.actor import ActorKind
 from agentapp.domain.outcome import ErrorInfo, NextStep, Outcome, StateChange, Status
-from agentapp.domain.refusal import RefusalReason
+from agentapp.domain.refusal import Allowed, NeedsHuman, NotForActor, StepVerdict
 from agentapp.infra.actor_env import ENV_VAR
 from agentapp.management.contract import (
-    HumanOnly,
     Launch,
     Literal,
     NoCommand,
     NoLaunch,
-    Open,
     PersonLine,
     Slot,
     SubjectWord,
 )
-from agentapp.management.envelope import dumps, envelope, step_view, step_wire, to_wire
+from agentapp.management.envelope import (
+    HumanStep,
+    MayTake,
+    OtherActorStep,
+    dumps,
+    envelope,
+    step_view,
+    step_wire,
+    to_wire,
+)
 from agentapp.management.registry import ArgumentSpec, CommandSpec
 from tests.runapps import HUMAN, RunAppCase
 
@@ -40,11 +47,15 @@ BOTH = (ActorKind.AI, ActorKind.HUMAN)
 HUMAN_ONLY = (ActorKind.HUMAN,)
 
 
+NEEDS_HUMAN = NeedsHuman("'approve' needs a human decision")
+NOT_FOR_ACTOR = NotForActor("'approve' is for human, not ai")
+
+
 def step(
-    reason: RefusalReason | None = None, subject: str | None = "P-1",
+    verdict: StepVerdict = Allowed(), subject: str | None = "P-1",
     actors: tuple[ActorKind, ...] = HUMAN_ONLY,
 ) -> NextStep:
-    return NextStep("approve", subject, actors, "proposed -> approved", reason)
+    return NextStep("approve", subject, actors, "proposed -> approved", verdict)
 
 
 class StepWireTest(unittest.TestCase):
@@ -52,7 +63,7 @@ class StepWireTest(unittest.TestCase):
         return step_wire(step_view(next_step, SPECS, launch))
 
     def test_a_step_keeps_the_keys_it_always_had_and_adds_argv_and_params(self) -> None:
-        wire = self.wire(step(None))
+        wire = self.wire(step(Allowed()))
         self.assertEqual(
             set(wire), {"command", "transition", "actor", "allowed", "effect", "argv", "params"}
         )
@@ -63,16 +74,16 @@ class StepWireTest(unittest.TestCase):
 
     def test_argv_is_the_name_and_the_words_with_a_slot_as_an_object(self) -> None:
         self.assertEqual(
-            self.wire(step(None))["argv"],
+            self.wire(step(Allowed()))["argv"],
             ["approve", "P-1", "--reason", {"slot": "reason"}],
         )
         self.assertEqual(
-            self.wire(step(None, subject=None))["argv"],
+            self.wire(step(Allowed(), subject=None))["argv"],
             ["approve", {"slot": "plan_id"}, "--reason", {"slot": "reason"}],
         )
 
     def test_params_are_positional_or_option_with_their_keys(self) -> None:
-        positional, reason, mode, force = self.wire(step(None))["params"]
+        positional, reason, mode, force = self.wire(step(Allowed()))["params"]
         self.assertEqual(
             positional,
             {"kind": "positional", "name": "plan_id", "required": True, "help": "the plan",
@@ -87,18 +98,15 @@ class StepWireTest(unittest.TestCase):
         self.assertEqual((force["takes_value"], force["required"]), (False, False))
 
     def test_needs_and_hand_off_are_there_only_for_a_step_that_needs_a_human(self) -> None:
-        refusals = {
-            "allowed": None,
-            "state differs": RefusalReason.STATE_DIFFERS,
-            "unknown": RefusalReason.UNKNOWN_TRANSITION,
-            "actor kind": RefusalReason.ACTOR_KIND,
-        }
-        for label, reason in refusals.items():
-            with self.subTest(reason=label):
-                wire = self.wire(step(reason))
+        verdicts: dict[str, StepVerdict] = {"allowed": Allowed(), "actor kind": NOT_FOR_ACTOR}
+        for label, verdict in verdicts.items():
+            with self.subTest(verdict=label):
+                wire = self.wire(step(verdict))
                 self.assertNotIn("needs", wire)
                 self.assertNotIn("hand_off", wire)
-        wire = self.wire(step(RefusalReason.NEEDS_HUMAN))
+        self.assertTrue(self.wire(step(Allowed()))["allowed"])
+        self.assertFalse(self.wire(step(NOT_FOR_ACTOR))["allowed"])
+        wire = self.wire(step(NEEDS_HUMAN))
         self.assertEqual((wire["needs"], wire["allowed"]), ("human", False))
         self.assertEqual(
             wire["hand_off"],
@@ -107,59 +115,61 @@ class StepWireTest(unittest.TestCase):
         )
 
     def test_without_a_launch_there_is_no_hand_off_but_still_needs(self) -> None:
-        wire = self.wire(step(RefusalReason.NEEDS_HUMAN), launch=None)
+        wire = self.wire(step(NEEDS_HUMAN), launch=None)
         self.assertEqual(wire["needs"], "human")
         self.assertNotIn("hand_off", wire)
 
     def test_actor_is_the_one_kind_or_any(self) -> None:
-        self.assertEqual(self.wire(step(None, actors=HUMAN_ONLY))["actor"], "human")
-        self.assertEqual(self.wire(step(None, actors=(ActorKind.AI,)))["actor"], "ai")
-        self.assertEqual(self.wire(step(None, actors=BOTH))["actor"], "any")
+        self.assertEqual(self.wire(step(Allowed(), actors=HUMAN_ONLY))["actor"], "human")
+        self.assertEqual(self.wire(step(Allowed(), actors=(ActorKind.AI,)))["actor"], "ai")
+        self.assertEqual(self.wire(step(Allowed(), actors=BOTH))["actor"], "any")
 
     def test_a_transition_with_no_command_is_named_with_no_words(self) -> None:
         view = step_view(NextStep("ghost", "P-1", BOTH, "a -> b"), SPECS, LAUNCH)
         self.assertEqual((view.command, view.argv, view.params), ("ghost", (Literal("ghost"),), ()))
 
     def test_a_human_step_no_command_takes_gets_no_hand_off_line(self) -> None:
-        ghost = NextStep("ghost", "P-1", HUMAN_ONLY, "a -> b", RefusalReason.NEEDS_HUMAN)
+        ghost = NextStep("ghost", "P-1", HUMAN_ONLY, "a -> b", NEEDS_HUMAN)
         wire = step_wire(step_view(ghost, SPECS, LAUNCH))
         self.assertEqual(wire["needs"], "human")
         self.assertNotIn("hand_off", wire)
 
     def test_the_view_holds_typed_words(self) -> None:
-        view = step_view(step(None, subject="P-1"), SPECS, LAUNCH)
+        view = step_view(step(Allowed(), subject="P-1"), SPECS, LAUNCH)
         self.assertEqual(
             view.argv, (Literal("approve"), SubjectWord("P-1"), Literal("--reason"), Slot("reason"))
         )
-        self.assertEqual((view.allowed, view.needs_human), (True, False))
+        self.assertEqual(view.access, MayTake())
 
-    def test_a_human_actors_own_step_has_no_hand_off_on_the_wire_though_the_view_has_the_line(
-        self,
-    ) -> None:
-        view = step_view(step(None), SPECS, LAUNCH)
-        self.assertIsInstance(view.who, HumanOnly)
-        self.assertIsInstance(view.who.hand_off, PersonLine)  # type: ignore[union-attr]
+    def test_a_human_actors_own_step_is_one_it_may_take_and_has_no_hand_off(self) -> None:
+        view = step_view(step(Allowed()), SPECS, LAUNCH)
+        self.assertEqual(view.access, MayTake())
         wire = step_wire(view)
         self.assertNotIn("hand_off", wire)
         self.assertNotIn("needs", wire)
 
     def test_an_ai_actors_human_only_step_has_the_line(self) -> None:
-        view = step_view(step(RefusalReason.NEEDS_HUMAN), SPECS, LAUNCH)
-        self.assertEqual(
-            view.who,
-            HumanOnly(PersonLine(
-                f"cd /work/app && {ENV_VAR}=human:<name> python3 -I /work/app/manage.py "
-                "approve P-1 --reason <reason>"
-            )),
+        view = step_view(step(NEEDS_HUMAN), SPECS, LAUNCH)
+        line = (
+            f"cd /work/app && {ENV_VAR}=human:<name> python3 -I /work/app/manage.py "
+            "approve P-1 --reason <reason>"
         )
-        self.assertEqual(step_wire(view)["hand_off"], view.who.hand_off.text)  # type: ignore[union-attr]
+        self.assertEqual(view.access, HumanStep(PersonLine(line)))
+        self.assertEqual(step_wire(view)["hand_off"], line)
 
-    def test_who_says_why_there_is_no_line(self) -> None:
-        needs = RefusalReason.NEEDS_HUMAN
-        ghost = NextStep("ghost", "P-1", HUMAN_ONLY, "a -> b", needs)
-        self.assertEqual(step_view(ghost, SPECS, LAUNCH).who, HumanOnly(NoCommand()))
-        self.assertEqual(step_view(step(needs), SPECS, None).who, HumanOnly(NoLaunch()))
-        self.assertEqual(step_view(step(None, actors=BOTH), SPECS, LAUNCH).who, Open(frozenset(BOTH)))
+    def test_a_step_for_another_actor_carries_no_message_and_no_line(self) -> None:
+        view = step_view(step(NOT_FOR_ACTOR, actors=(ActorKind.AI,)), SPECS, LAUNCH)
+        self.assertEqual(view.access, OtherActorStep())
+        wire = step_wire(view)
+        self.assertEqual(wire["allowed"], False)
+        self.assertNotIn("needs", wire)
+        self.assertNotIn("hand_off", wire)
+
+    def test_the_access_says_why_there_is_no_line(self) -> None:
+        ghost = NextStep("ghost", "P-1", HUMAN_ONLY, "a -> b", NEEDS_HUMAN)
+        self.assertEqual(step_view(ghost, SPECS, LAUNCH).access, HumanStep(NoCommand()))
+        self.assertEqual(step_view(step(NEEDS_HUMAN), SPECS, None).access, HumanStep(NoLaunch()))
+        self.assertEqual(step_view(step(Allowed(), actors=BOTH), SPECS, LAUNCH).access, MayTake())
 
 
 class EnvelopeTest(unittest.TestCase):
@@ -167,7 +177,7 @@ class EnvelopeTest(unittest.TestCase):
         return Outcome(
             Status.REFUSED, "approve", "ai:bot", "text", {"b": 1, "a": 2},
             StateChange("P-1", "proposed", "approved"),
-            (step(RefusalReason.NEEDS_HUMAN), step(None, actors=BOTH)),
+            (step(NEEDS_HUMAN), step(Allowed(), actors=BOTH)),
             ErrorInfo.refused("what", "why", "fix"), 12,
         )
 
@@ -203,8 +213,8 @@ class EnvelopeTest(unittest.TestCase):
 
     def test_the_envelope_holds_the_views_of_the_steps(self) -> None:
         env = envelope(self.outcome(), SPECS, LAUNCH)
-        self.assertEqual([v.needs_human for v in env.next], [True, False])
-        self.assertEqual(env.next[0], step_view(step(RefusalReason.NEEDS_HUMAN), SPECS, LAUNCH))
+        self.assertEqual([type(v.access) for v in env.next], [HumanStep, MayTake])
+        self.assertEqual(env.next[0], step_view(step(NEEDS_HUMAN), SPECS, LAUNCH))
 
 
 class LaunchedRunTest(RunAppCase):

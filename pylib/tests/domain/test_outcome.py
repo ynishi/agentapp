@@ -2,7 +2,7 @@ import unittest
 
 from agentapp.domain.actor import ActorKind
 from agentapp.domain.outcome import ErrorInfo, NextStep, Outcome, Status, exit_code
-from agentapp.domain.refusal import RefusalReason
+from agentapp.domain.refusal import Allowed, NeedsHuman, NotForActor, StepVerdict
 
 
 def outcome(status: Status, **kwargs: object) -> Outcome:
@@ -30,24 +30,19 @@ class ErrorInfoTest(unittest.TestCase):
 
 
 class NextStepTest(unittest.TestCase):
-    def step(self, reason: RefusalReason | None) -> NextStep:
-        return NextStep("approve", "P-1", (ActorKind.HUMAN,), "proposed -> approved", reason)
+    def step(self, verdict: StepVerdict | None = None) -> NextStep:
+        actors = (ActorKind.HUMAN,)
+        if verdict is None:
+            return NextStep("approve", "P-1", actors, "proposed -> approved")
+        return NextStep("approve", "P-1", actors, "proposed -> approved", verdict)
 
-    def test_a_step_with_no_reason_is_allowed_and_needs_no_human(self) -> None:
-        step = self.step(None)
-        self.assertEqual((step.allowed, step.needs_human), (True, False))
+    def test_a_step_is_allowed_unless_it_says_otherwise(self) -> None:
+        self.assertEqual(self.step().verdict, Allowed())
 
-    def test_a_step_refused_for_a_human_needs_one(self) -> None:
-        step = self.step(RefusalReason.NEEDS_HUMAN)
-        self.assertEqual((step.allowed, step.needs_human), (False, True))
-
-    def test_a_step_refused_for_any_other_reason_does_not_say_it_needs_a_human(self) -> None:
-        others = [r for r in RefusalReason if r.name != "NEEDS_HUMAN"]
-        self.assertEqual(len(others), len(RefusalReason) - 1)
-        for reason in others:
-            with self.subTest(reason=reason):
-                step = self.step(reason)
-                self.assertEqual((step.allowed, step.needs_human), (False, False))
+    def test_a_step_carries_the_verdict_it_was_given_with_its_message(self) -> None:
+        for verdict in (NeedsHuman("a person decides"), NotForActor("for another actor")):
+            with self.subTest(verdict=verdict):
+                self.assertEqual(self.step(verdict).verdict, verdict)
 
 
 if __name__ == "__main__":

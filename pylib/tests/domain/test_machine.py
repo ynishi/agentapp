@@ -5,6 +5,7 @@ from agentapp.domain.machine import (
     Machine,
     Step,
     Transition,
+    _verdict,
     allowed,
     fold,
     judge,
@@ -15,33 +16,79 @@ from agentapp.domain.machine import (
 )
 from agentapp.domain.outcome import Status
 from agentapp.domain.record import Fields, Record, RecordKind, TransitionRef, make_record
-from agentapp.domain.refusal import RefusalReason
+from agentapp.domain.refusal import Allowed, NeedsHuman, NotForActor, StateDiffers
 from tests.domain.samples import AI, HAPPY, HUMAN, PLAN, chain, invocation
+
+
+def transition(machine: Machine, name: str) -> Transition:
+    found = machine.find(name)
+    assert found is not None
+    return found
 
 
 class JudgeTest(unittest.TestCase):
     def test_r1_allows_when_state_and_actor_fit(self) -> None:
-        self.assertTrue(judge(PLAN, "draft", "propose", AI).allowed)
-        self.assertTrue(judge(PLAN, "proposed", "approve", HUMAN).allowed)
+        self.assertEqual(judge(PLAN, "draft", transition(PLAN, "propose"), AI), Allowed())
+        self.assertEqual(judge(PLAN, "proposed", transition(PLAN, "approve"), HUMAN), Allowed())
 
     def test_r1_creating_transition_needs_no_state(self) -> None:
-        self.assertTrue(judge(PLAN, None, "new", AI).allowed)
-        verdict = judge(PLAN, "draft", "new", AI)
-        self.assertEqual(verdict.reason, RefusalReason.STATE_DIFFERS)
+        self.assertEqual(judge(PLAN, None, transition(PLAN, "new"), AI), Allowed())
+        verdict = judge(PLAN, "draft", transition(PLAN, "new"), AI)
+        self.assertEqual(verdict, StateDiffers("state is 'draft', needs a new subject"))
 
     def test_r1_refuses_when_state_differs(self) -> None:
-        verdict = judge(PLAN, "draft", "approve", HUMAN)
-        self.assertFalse(verdict.allowed)
-        self.assertEqual(verdict.reason, RefusalReason.STATE_DIFFERS)
+        verdict = judge(PLAN, "draft", transition(PLAN, "approve"), HUMAN)
+        self.assertEqual(verdict, StateDiffers("state is 'draft', needs proposed"))
 
     def test_r1_refuses_ai_for_human_only_transition(self) -> None:
-        verdict = judge(PLAN, "proposed", "approve", AI)
-        self.assertFalse(verdict.allowed)
-        self.assertEqual(verdict.reason, RefusalReason.NEEDS_HUMAN)
+        verdict = judge(PLAN, "proposed", transition(PLAN, "approve"), AI)
+        self.assertEqual(verdict, NeedsHuman("'approve' needs a human decision"))
 
-    def test_r1_refuses_unknown_transition(self) -> None:
-        verdict = judge(PLAN, "draft", "nope", AI)
-        self.assertEqual(verdict.reason, RefusalReason.UNKNOWN_TRANSITION)
+    def test_r1_a_transition_of_another_machine_is_a_bug_not_a_verdict(self) -> None:
+        stranger = Transition("approve", ("proposed",), "approved", frozenset({ActorKind.AI}))
+        with self.assertRaises(ValueError):
+            judge(PLAN, "proposed", stranger, AI)
+
+
+class VerdictTest(unittest.TestCase):
+    """``_verdict`` is the one entry: four variants, and ``human_only`` decides which refusal."""
+
+    def machine(self) -> Machine:
+        return Machine(("a", "b"), (
+            Transition("make", (), "a", frozenset({ActorKind.AI})),
+            Transition("check", ("a",), "b", frozenset({ActorKind.AI})),
+            Transition("decide", ("a",), "b", frozenset({ActorKind.HUMAN})),
+            Transition("either", ("a",), "b", frozenset({ActorKind.AI, ActorKind.HUMAN})),
+        ))
+
+    def test_the_four_variants(self) -> None:
+        machine = self.machine()
+        self.assertEqual(_verdict(transition(machine, "check"), "a", AI), Allowed())
+        self.assertEqual(
+            _verdict(transition(machine, "check"), "b", AI),
+            StateDiffers("state is 'b', needs a"),
+        )
+        self.assertEqual(
+            _verdict(transition(machine, "decide"), "a", AI),
+            NeedsHuman("'decide' needs a human decision"),
+        )
+        self.assertEqual(
+            _verdict(transition(machine, "check"), "a", HUMAN),
+            NotForActor("'check' is for ai, not human"),
+        )
+
+    def test_the_state_is_judged_before_the_actor(self) -> None:
+        machine = self.machine()
+        self.assertIsInstance(_verdict(transition(machine, "decide"), "b", AI), StateDiffers)
+        self.assertIsInstance(_verdict(transition(machine, "check"), None, HUMAN), StateDiffers)
+
+    def test_human_only_decides_a_human_step_from_an_open_one(self) -> None:
+        machine = self.machine()
+        self.assertTrue(transition(machine, "decide").human_only)
+        self.assertFalse(transition(machine, "either").human_only)
+        self.assertEqual(_verdict(transition(machine, "either"), "a", AI), Allowed())
+        self.assertEqual(_verdict(transition(machine, "either"), "a", HUMAN), Allowed())
+        self.assertEqual(_verdict(transition(machine, "decide"), "a", HUMAN), Allowed())
 
 
 class FoldTest(unittest.TestCase):
@@ -181,23 +228,22 @@ class StepsTest(unittest.TestCase):
 
 
 class AllowedTest(unittest.TestCase):
-    def test_r3_lists_transitions_out_of_state_with_flags(self) -> None:
+    def test_r3_lists_transitions_out_of_state_with_verdicts(self) -> None:
         entries = {e.transition.name: e for e in allowed(PLAN, "proposed", AI)}
         self.assertEqual(set(entries), {"approve", "reject"})
-        self.assertFalse(entries["approve"].allowed)
-        self.assertEqual(entries["approve"].reason, RefusalReason.NEEDS_HUMAN)
+        self.assertIsInstance(entries["approve"].verdict, NeedsHuman)
 
     def test_r3_human_is_allowed_the_same_steps(self) -> None:
         entries = allowed(PLAN, "proposed", HUMAN)
-        self.assertTrue(all(e.allowed and e.reason is None for e in entries))
+        self.assertTrue(all(e.verdict == Allowed() for e in entries))
 
-    def test_r3_unreachable_transitions_carry_state_reason(self) -> None:
+    def test_r3_unreachable_transitions_carry_state_differs(self) -> None:
         entries = {
             e.transition.name: e
             for e in allowed(PLAN, "draft", AI, include_unreachable=True)
         }
-        self.assertEqual(entries["done"].reason, RefusalReason.STATE_DIFFERS)
-        self.assertTrue(entries["propose"].allowed)
+        self.assertIsInstance(entries["done"].verdict, StateDiffers)
+        self.assertEqual(entries["propose"].verdict, Allowed())
 
     def test_r3_no_state_offers_creating_transitions(self) -> None:
         names = [e.transition.name for e in allowed(PLAN, None, AI)]
@@ -209,34 +255,36 @@ class NextStepsTest(unittest.TestCase):
         steps = next_steps(PLAN, "proposed", AI, "P-1")
         by_name = {s.transition: s for s in steps}
         self.assertEqual(by_name["approve"].subject, "P-1")
-        self.assertFalse(by_name["approve"].allowed)
-        self.assertTrue(by_name["approve"].needs_human)
-        self.assertEqual(by_name["approve"].reason, RefusalReason.NEEDS_HUMAN)
+        self.assertEqual(by_name["approve"].verdict, NeedsHuman("'approve' needs a human decision"))
         self.assertEqual(by_name["approve"].effect, "proposed -> approved")
 
     def test_r10_steps_that_create_a_subject_carry_none(self) -> None:
         (step,) = next_steps(PLAN, None, AI, None)
-        self.assertEqual((step.transition, step.subject, step.allowed), ("new", None, True))
+        self.assertEqual((step.transition, step.subject, step.verdict), ("new", None, Allowed()))
 
     def test_r1_an_ai_only_step_refused_to_a_human_does_not_say_it_needs_a_human(self) -> None:
         machine = Machine(("a", "b"), (
             Transition("make", (), "a", frozenset({ActorKind.AI})),
             Transition("check", ("a",), "b", frozenset({ActorKind.AI})),
         ))
-        verdict = judge(machine, "a", "check", HUMAN)
-        self.assertEqual(verdict.reason, RefusalReason.ACTOR_KIND)
-        self.assertNotIn("human decision", verdict.message)
-        self.assertIn("for ai", verdict.message)
+        verdict = judge(machine, "a", transition(machine, "check"), HUMAN)
+        self.assertIsInstance(verdict, NotForActor)
+        self.assertEqual(verdict, NotForActor("'check' is for ai, not human"))
         (step,) = next_steps(machine, "a", HUMAN, "S-1")
-        self.assertEqual((step.allowed, step.needs_human), (False, False))
-        self.assertEqual(step.reason, RefusalReason.ACTOR_KIND)
+        # The message reaches the step, so a reader of the step can say why.
+        self.assertEqual(step.verdict, verdict)
         self.assertFalse(machine.transitions[1].human_only)
-        self.assertTrue(PLAN.find("approve").human_only)  # type: ignore[union-attr]
+        self.assertTrue(transition(PLAN, "approve").human_only)
 
-    def test_r10_allowed_step_has_no_reason_and_needs_no_human(self) -> None:
+    def test_r10_allowed_step_is_allowed(self) -> None:
         steps = next_steps(PLAN, "approved", AI, "P-1")
-        self.assertEqual([(s.transition, s.allowed, s.needs_human, s.reason) for s in steps],
-                         [("start", True, False, None)])
+        self.assertEqual([(s.transition, s.verdict) for s in steps], [("start", Allowed())])
+
+    def test_r10_a_step_never_carries_state_differs(self) -> None:
+        for state, subject in ((None, None), ("draft", "P-1"), ("proposed", "P-1")):
+            for actor in (AI, HUMAN):
+                for step in next_steps(PLAN, state, actor, subject):
+                    self.assertIsInstance(step.verdict, (Allowed, NeedsHuman, NotForActor))
 
 
 class WorkOrderTest(unittest.TestCase):
