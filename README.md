@@ -6,13 +6,44 @@ Commands are written in the shape of Django's management commands (`management/c
 
 ## Status
 
-Prototype, and not yet usable. The repository holds its skeleton and the books that state what the prototype is meant to do; the framework itself is not written. Nothing here is stable, and the known limitations are listed in [CONTRIBUTING.md](CONTRIBUTING.md#known-limitations-of-the-prototype).
+Prototype. The framework and a sample app run end to end, but nothing here is stable. The known limitations are listed in [CONTRIBUTING.md](CONTRIBUTING.md#known-limitations-of-the-prototype); read them before relying on any of it (for example, who is acting is a claim the caller makes, not something the framework checks).
+
+## The sample app
+
+`pylib/plan/` is a small app: a plan goes through `draft`, `proposed`, `approved`, `doing` and `done`, and only a human may approve or reject a proposal.
+
+```text
+(none) -new-> draft -propose-> proposed -approve (human)-> approved -start-> doing -done-> done
+                                  └-reject (human)-> draft
+```
+
+Run it from the project root (`init` creates the state directory there). The actor is set with `AGENTAPP_ACTOR` (`ai:<name>` or `human:<name>`; the default is an AI).
+
+```sh
+plan="python3 -I pylib/plan/manage.py"
+
+$plan init
+$plan new "first plan"                                   # P-1, draft
+$plan propose P-1                                        # proposed
+$plan approve P-1 --reason "fine"                        # refused (exit 1): an AI cannot approve
+AGENTAPP_ACTOR=human:alice $plan approve P-1 --reason "fine"
+$plan start P-1
+$plan done P-1
+$plan status                                             # every plan, its state, what is allowed
+$plan audit why P-1                                      # who took each step
+$plan audit verify                                       # the ledger's hash chain holds
+$plan --help
+```
+
+Every run prints one JSON object: `status` (`ok`, `refused`, `failed`, `unusable`), the `actor`, the command's `text` and `data`, the `state` change, the `next` steps (with `allowed` and, for a step that needs a person, `needs`), an `error` with `fix` and `dont`, and the `record` number in the ledger. `guide` and `schema` describe the app and the envelope.
+
+`pylib/plan/management/commands/hello.py` is written in Django's documented form only (no framework-specific names), to show that such a command runs unchanged; what it writes with `self.stdout` ends up in `text`.
 
 ## Layout
 
 ```text
-pylib/agentapp/   the framework (not written yet)
-pylib/plan/       a sample app (not written yet)
+pylib/agentapp/   the framework
+pylib/plan/       the sample app
 pylib/tests/      tests, run with unittest
 scripts/test.py   the test runner
 books/            requirements, decisions and verifications (whyshelf books)
