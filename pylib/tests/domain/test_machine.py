@@ -11,7 +11,6 @@ from agentapp.domain.machine import (
     judge,
     next_steps,
     project,
-    subjects,
     work_order,
 )
 from agentapp.domain.outcome import Status
@@ -104,8 +103,8 @@ class FoldTest(unittest.TestCase):
         self.assertEqual(fold(records, "P-1"), "proposed")
 
     def test_r2_subjects_are_those_with_an_applied_transition(self) -> None:
-        self.assertEqual(subjects(chain(*HAPPY)), ("P-1",))
-        self.assertEqual(subjects([]), ())
+        self.assertEqual([s.id for s in project(chain(*HAPPY))], ["P-1"])
+        self.assertEqual(project([]), ())
 
 
 def history(*steps: tuple[str, str, str, Status, dict[str, object]]) -> list[Record]:
@@ -164,7 +163,7 @@ class ProjectTest(unittest.TestCase):
         )
         self.assertEqual([s.last_kept.get("title") for s in project(records)], ["one", "two"])
 
-    def test_fold_and_subjects_agree_with_project(self) -> None:
+    def test_fold_agrees_with_project(self) -> None:
         records = history(
             ("V-2", "propose", "proposed", OK, {"title": "x"}),
             ("V-1", "propose", "proposed", OK, {}),
@@ -172,7 +171,6 @@ class ProjectTest(unittest.TestCase):
             ("V-1", "adopt", "active", Status.REFUSED, {}),
         )
         projected = project(records)
-        self.assertEqual(subjects(records), tuple(s.id for s in projected))
         for subject in projected:
             self.assertEqual(fold(records, subject.id), subject.state)
         self.assertIsNone(fold(records, "V-3"))
@@ -181,7 +179,6 @@ class ProjectTest(unittest.TestCase):
     def test_records_may_be_given_as_any_iterable(self) -> None:
         records = history(("V-1", "propose", "proposed", OK, {"title": "x"}))
         self.assertEqual(project(iter(records)), project(records))
-        self.assertEqual(subjects(iter(records)), ("V-1",))
         self.assertEqual(fold(iter(records), "V-1"), "proposed")
 
 

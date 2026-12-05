@@ -1,10 +1,11 @@
 from dataclasses import asdict
 
 from agentapp.management.base import BaseCommand, for_ai
+from plan import machine
 from plan.wire import PlanRef
 
 
-@for_ai(transition="start", subject="plan_id")
+@for_ai(transition=machine.START, subject="plan_id")
 class Command(BaseCommand):
     help = "Start work on an approved plan."
 

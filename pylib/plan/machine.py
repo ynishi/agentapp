@@ -11,14 +11,29 @@ from agentapp.domain.machine import Machine, Transition
 BOTH = frozenset({ActorKind.AI, ActorKind.HUMAN})
 HUMAN_ONLY = frozenset({ActorKind.HUMAN})
 
+# States.
+DRAFT = "draft"
+PROPOSED = "proposed"
+APPROVED = "approved"
+DOING = "doing"
+FINISHED = "done"
+
+# Transitions; each command names its transition with one of these.
+NEW = "new"
+PROPOSE = "propose"
+APPROVE = "approve"
+REJECT = "reject"
+START = "start"
+DONE = "done"
+
 MACHINE = Machine(
-    ("draft", "proposed", "approved", "doing", "done"),
+    (DRAFT, PROPOSED, APPROVED, DOING, FINISHED),
     (
-        Transition("new", (), "draft", BOTH),
-        Transition("propose", ("draft",), "proposed", BOTH),
-        Transition("approve", ("proposed",), "approved", HUMAN_ONLY),
-        Transition("reject", ("proposed",), "draft", HUMAN_ONLY),
-        Transition("start", ("approved",), "doing", BOTH),
-        Transition("done", ("doing",), "done", BOTH),
+        Transition(NEW, (), DRAFT, BOTH),
+        Transition(PROPOSE, (DRAFT,), PROPOSED, BOTH),
+        Transition(APPROVE, (PROPOSED,), APPROVED, HUMAN_ONLY),
+        Transition(REJECT, (PROPOSED,), DRAFT, HUMAN_ONLY),
+        Transition(START, (APPROVED,), DOING, BOTH),
+        Transition(DONE, (DOING,), FINISHED, BOTH),
     ),
 )

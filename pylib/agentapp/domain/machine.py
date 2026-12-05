@@ -126,11 +126,6 @@ def fold(records: Iterable[Record], subject: str) -> str | None:
     return next((s.state for s in project(records) if s.id == subject), None)
 
 
-def subjects(records: Iterable[Record]) -> tuple[str, ...]:
-    """The subjects that exist (have an applied transition), in order of first appearance."""
-    return tuple(s.id for s in project(records))
-
-
 def _state_fits(transition: Transition, state: str | None) -> bool:
     if transition.creates:
         return state is None
