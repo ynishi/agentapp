@@ -1,0 +1,60 @@
+{
+  "actor": "Yutaka Nishimura",
+  "artifacts": [
+    {
+      "address": "34fc033d5d71041aaba0af329261ac547ce7e76a",
+      "hash": "sha256:c341ebb5e68b174950d0b9b432f8eb3a556928805db38da1f47c286dc831fa59",
+      "link": "tests",
+      "name": "pylib/tests/test_transitions.py",
+      "space": "file",
+      "state": "present"
+    }
+  ],
+  "at": 1796463679245,
+  "expires": null,
+  "frame": [
+    {
+      "address": "6a5499c69833661415e2261c4908cd65dfd1f435",
+      "hash": "sha256:73e740a6fbf6d626a2a1d4b344c4b8f75822c978942995fd2a8b49836186d7d3",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "4"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23e9e-6d98-71b1-941e-4bb869919093"
+    },
+    {
+      "address": "163f7adb1aed635021ab62c128c732ff5b174b7d",
+      "hash": "sha256:d5f7acce9f6724fbcdb96bf31ea5fa6ad3a8f953076dad1f00f728639967014c",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "9"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23e9e-6d98-71b1-941e-4bbd5707eced"
+    }
+  ],
+  "id": "01a24594-5804-729f-96c8-de00e58e3bc8",
+  "kind": "decision",
+  "reason": "read DEC-15 and V-12, and V-1 to V-11 against the changed text and tests; they hold",
+  "revision": "f62e364402d0f41cb1dd655efeeb8b3b01e31eef",
+  "seen": "sha256:05a404b6374d5e9e494b1fa4602d9b6c8b92d38193c98f0d7a44411713a7dfce",
+  "seen_address": "49533279b3fd5bc8c26dfb124c50fc0b1a073aa7",
+  "subject": "01a23e9e-6d98-71b1-941e-4bc0771c6781",
+  "v": 1,
+  "verb": "approve"
+}

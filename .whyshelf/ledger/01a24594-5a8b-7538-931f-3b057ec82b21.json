@@ -1,0 +1,50 @@
+{
+  "actor": "Yutaka Nishimura",
+  "at": 1796463679245,
+  "expires": null,
+  "frame": [
+    {
+      "address": "3bc5096629da5eb65cf84c4e1a908696d0488f9b",
+      "hash": "sha256:7564d39b4968f415a8e1791d7831b10aa88bcfa69b58b950abc08e6817e1fc8e",
+      "key": {
+        "book": "requirement",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "REQ",
+          "tail": {
+            "kind": "number",
+            "value": "1"
+          }
+        }
+      },
+      "link": "serves",
+      "target": "01a23e9e-6d98-71b1-941e-4baf79c6feef"
+    },
+    {
+      "address": "349a015f5d725cdcecd356222d085aefd6722fda",
+      "hash": "sha256:77cdfd74cc7909b28dd94139168451c6ec04405f34426f39e5fc6bea6cc787a5",
+      "key": {
+        "book": "requirement",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "REQ",
+          "tail": {
+            "kind": "number",
+            "value": "4"
+          }
+        }
+      },
+      "link": "serves",
+      "target": "01a23e9e-6d98-71b1-941e-4bb2e1c5772e"
+    }
+  ],
+  "id": "01a24594-5a8b-7538-931f-3b057ec82b21",
+  "kind": "decision",
+  "reason": "read DEC-15 and V-12, and V-1 to V-11 against the changed text and tests; they hold",
+  "revision": "f62e364402d0f41cb1dd655efeeb8b3b01e31eef",
+  "seen": "sha256:7f9c52c3923aa498fc4a32444218c6e935ccc152af18a528a221b9fb22e80d10",
+  "seen_address": "1c5ea620a5ec9b45383fc457186f652e6d3674a0",
+  "subject": "01a2457b-f6da-7389-80a5-1cb4de45925e",
+  "v": 1,
+  "verb": "approve"
+}
