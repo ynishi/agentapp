@@ -299,6 +299,17 @@ class RobustnessTest(RunAppCase):
         self.assertEqual(result.envelope["status"], "unusable")
         self.assertNotIn("NaN", result.out)
 
+    def test_data_whose_keys_cannot_be_sorted_together_is_unusable(self) -> None:
+        self.add_command("mixed", (
+            "from agentapp.management.base import BaseCommand, for_ai\n"
+            "@for_ai\n"
+            "class Command(BaseCommand):\n"
+            "    def handle(self, *args, **options):\n"
+            "        return {1: 'a', 'b': 2}\n"
+        ))
+        result = self.cli("mixed")
+        self.assertEqual((result.code, result.envelope["status"]), (2, "unusable"))
+
     def test_an_app_whose_machine_is_not_a_machine_is_unusable(self) -> None:
         (self.root / self.package / "machine.py").write_text("MACHINE = 'oops'\n")
         result = self.cli("hello")

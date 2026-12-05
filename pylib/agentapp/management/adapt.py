@@ -113,7 +113,10 @@ def _returned(
         command.stdout.write(value)
     data = value if isinstance(value, dict) else {}
     try:
-        json.dumps(data, allow_nan=False)
+        # Checked as the envelope is written (``sort_keys``), so data whose keys
+        # cannot be sorted together (an int and a str) is refused here, not after
+        # the run is recorded.
+        json.dumps(data, allow_nan=False, sort_keys=True)
     except (TypeError, ValueError) as exc:
         return UnusableRun(ErrorInfo(
             f"'{spec.name}' returned data that is not JSON", str(exc),
