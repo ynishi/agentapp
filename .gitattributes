@@ -1,0 +1,3 @@
+# The golden ledger is compared byte for byte (its records are hashed), so no
+# checkout may rewrite its line endings.
+pylib/tests/golden/*.jsonl -text
