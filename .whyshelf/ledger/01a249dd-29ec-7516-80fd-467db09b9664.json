@@ -1,0 +1,64 @@
+{
+  "actor": "Yutaka Nishimura",
+  "artifacts": [
+    {
+      "hash": "sha256:a17ae8dc579dba7e76945030e256e8b4a4f5bd9be0e9093e55e68d83c1ba8737",
+      "link": "cases",
+      "name": "pylib/tests/test_django_form.py::DocumentedFormTest::test_hello_is_discovered_and_its_class_loads_unchanged",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:bfa56485271e36a2bee4823aab7cabb681a487f8ef791e36525482cdbc3205c2",
+      "link": "cases",
+      "name": "pylib/tests/test_django_form.py::DocumentedFormTest::test_hello_runs_through_parser_and_handle_with_output_captured",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:661838736107a3042ba0272a693a80c72da77af69e0254c06be5ef9c574441b2",
+      "link": "cases",
+      "name": "pylib/tests/test_django_form.py::NoBorrowedNamesTest::test_no_identifier_in_the_package_contains_the_other_framework_name",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "address": "925d157c362c16765cfbb8d754cf7a2df9fbdb4b",
+      "hash": "sha256:83b924d413bc8e9412884c8d7f623710e701aafdfbbfa88d3be458d74c7224fb",
+      "link": "tests",
+      "name": "pylib/tests/plan/test_end_to_end.py",
+      "space": "file",
+      "state": "present"
+    }
+  ],
+  "at": 1796535560562,
+  "expires": null,
+  "frame": [
+    {
+      "address": "a9f8ca48807c9d519fb5788db22032dafb65c9ee",
+      "hash": "sha256:9fb863849acce8f29a46923f872e541391df874da6ec3ff8024e6464690f8804",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "6"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23e9e-6d98-71b1-941e-4bbae3daec2e"
+    }
+  ],
+  "id": "01a249dd-29ec-7516-80fd-467db09b9664",
+  "kind": "decision",
+  "reason": "read the decisions and verifications T-25 and T-24 changed (kept values declared on the transition, a new subject's id decided by the framework and read as self.ai.subject) against their text, tests and named test functions; they hold",
+  "revision": "d1408226bebb4e0fec0d7d93894f26f6a7879668",
+  "seen": "sha256:0d98cc65ac042333aec090c72d45fcda28dcccd5b6df39a489cbea3e8803aaca",
+  "seen_address": "0749bc24eeaf37d66256157a3d51effd2d3c8525",
+  "subject": "01a23e9e-6d98-71b1-941e-4bc2a627f581",
+  "v": 1,
+  "verb": "approve"
+}

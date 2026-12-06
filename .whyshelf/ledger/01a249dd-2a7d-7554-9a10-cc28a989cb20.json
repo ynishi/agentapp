@@ -1,0 +1,280 @@
+{
+  "actor": "Yutaka Nishimura",
+  "artifacts": [
+    {
+      "hash": "sha256:3329b12d15d3ac8af443e7bdeba101db228de61df7726cad1169f1e5e0e494da",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_machine.py::ProjectTest::test_a_record_that_applied_nothing_is_not_read",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:72532ec2eacffc2f5d5f2b7a8a419fb47e902e35d93fcc05a59f024e2c264cf4",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_machine.py::ProjectTest::test_a_record_that_is_not_ok_and_names_a_transition_cannot_be_read",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:a7dbe2e51c576e31e130387d8be9cdca72097bfc6e24edf2fc1167161a40caee",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_machine.py::ProjectTest::test_fold_agrees_with_project",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:fa6352359b936a48536a4f7acae06bd7f3b3b2234899b48fe700905f3f641967",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_machine.py::ProjectTest::test_subjects_come_in_the_order_they_first_appear",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:fc09e7096f7cfdeb2abab26880c26bd0543e18951d529ab964c5dc81f033cdf9",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_machine.py::ProjectTest::test_the_state_is_the_last_to_state_and_a_field_is_the_last_value_kept",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:b8f3ebadd305dc65a9197cc78f6c5f4c6560f345f56fca6dbe96e90163e6fca1",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_machine.py::StepsTest::test_a_subject_stacks_only_its_applied_transitions_in_order",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:0a9a17b8a535dc54fd79c7641f34dcc84bc02ffcea440cbe6d806ef164fda62c",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_machine.py::StepsTest::test_last_kept_is_the_last_value_each_field_was_kept_with",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:8c5c1401c48c129a1e172b4ca34d94ad09ddcbf627039ba08ea33f4f597d6da0",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_machine.py::TransitionKeepsTest::test_a_machine_that_names_a_transition_twice_is_refused",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:31115d8b2292677ca17c1e3d351e3322423af0a49bf77cc835ae0ca8d77d0f59",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_machine.py::TransitionKeepsTest::test_a_name_kept_twice_is_refused",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:09992933c29da49ad0a16b03270bda4f05c6c1ca11b9d210998944bce48d66eb",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_machine.py::TransitionKeepsTest::test_a_name_that_is_not_a_str_is_refused",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:d48dd9bb84bbfc10b48bc92405254fb310f683948509d023d188945f2484bb45",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_machine.py::TransitionKeepsTest::test_keeps_given_as_a_str_is_refused",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:00c75124fce906b0a293f3c98ebbfe9e112f5bb2c9be099b16853cb0f6ca68fa",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_record.py::FieldsTest::test_a_float_that_is_not_finite_is_refused",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:b931488fc130d9b08440095e6f80abe4b27d3d7437fba6e1116060698ac667b4",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_record.py::FieldsTest::test_a_record_without_fields_has_no_fields_key_and_keeps_its_old_hash",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:f12c681441cef530ccbe001935f0563d6ec924c089c66456955246b4367010fd",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_record.py::FieldsTest::test_a_value_that_is_not_a_scalar_is_refused_naming_the_field",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:668b39ab51ee98f3e94086dd8377920e2aa8f007704cd227b9008ad7aaa5d5c0",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_record.py::FieldsTest::test_fields_are_written_sorted_and_read_back",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:e22ed97161b1cf9fc3394b11893ef4c6da91380c242e19c0802a380fb0b79668",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_record.py::StrictReadTest::test_a_line_of_a_pair_no_record_has_is_refused",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:60a043ce83a822e9666c0d7468cae9754bb8e45d54bf752e6836c23ad55325b4",
+      "link": "cases",
+      "name": "pylib/tests/management/test_registry.py::DiscoverTest::test_keeps_must_name_an_argument_the_command_has",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:61da1fbe2278009fd1ad7035fe666d629ed2fbd409c32ea01dde66213bf935ac",
+      "link": "cases",
+      "name": "pylib/tests/management/test_registry.py::DiscoverTest::test_keeps_must_not_name_a_flag_that_takes_no_value",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:25d8ac12a6e6afbbe10cc386eadb21ec96e7b28073783cd115b65b2c59034dba",
+      "link": "cases",
+      "name": "pylib/tests/management/test_registry.py::DiscoverTest::test_keeps_must_not_name_an_argument_that_is_not_required",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:403a7cc769bdf5f6e90d1fcf01a85296deab9757115aa45b4a901f91dfdcb183",
+      "link": "cases",
+      "name": "pylib/tests/management/test_registry.py::DiscoverTest::test_keeps_must_not_name_an_optional_positional",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:3fe035cb0028278c6704c2bc192523c2230ce3501029541541325e3506a80e53",
+      "link": "cases",
+      "name": "pylib/tests/management/test_registry.py::DiscoverTest::test_keeps_must_not_name_the_subject",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:bdd89f54653b750052141333555ba3269352a332d32e6be1f3f6123a5ccb493a",
+      "link": "cases",
+      "name": "pylib/tests/management/test_registry.py::DiscoverTest::test_only_a_command_lacking_an_argument_its_transition_keeps_is_refused",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:628e8a7a13c1840e517025cd17395e160f197d74466b6e58371db5a67363d52d",
+      "link": "cases",
+      "name": "pylib/tests/plan/test_structure.py::CommandsDiscoverWithTheMachineTest::test_every_command_discovers_with_no_problem_against_the_machine",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:f0b0a12b10880734d988e232febfa644e509c33865ca589604e582ad315841fd",
+      "link": "cases",
+      "name": "pylib/tests/test_keeps.py::KeepsInTheLedgerTest::test_a_call_from_code_keeps_the_parsed_value_not_the_keyword_as_given",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:591ef745157c653f4c43beabd14a51a5e67f1a15fcb48242dd50796dfefdd553",
+      "link": "cases",
+      "name": "pylib/tests/test_keeps.py::KeepsInTheLedgerTest::test_a_float_that_is_not_finite_makes_the_run_unusable",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:2e6a2f19d194a73c1e921119cdee564f402d90120f5c57912860b392941d16ee",
+      "link": "cases",
+      "name": "pylib/tests/test_keeps.py::KeepsInTheLedgerTest::test_keeping_an_argument_parsed_into_a_list_is_found_at_discovery",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:484ba6ec2bba8b9eb3751a64a115085e7623ea2f43d3852a8199f9be25719884",
+      "link": "cases",
+      "name": "pylib/tests/test_keeps.py::KeepsInTheLedgerTest::test_the_values_kept_are_the_parsed_input_not_what_handle_returned",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:2d3143a6da95bf585a73ec1a04f7ef850581ec01a646247ebff1b969a7ac8218",
+      "link": "cases",
+      "name": "pylib/tests/test_keeps.py::KeepsInTheLedgerTest::test_typed_values_are_kept_as_they_were_parsed",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:5c808517a9afcd0bca2ea7f4ca3b95fd49fc16205071faa9d40d78454773ca93",
+      "link": "cases",
+      "name": "pylib/tests/test_keeps.py::SubjectsInACommandTest::test_a_ledger_made_before_fields_existed_folds_and_verifies",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:9f19378bcacd614525096b9b3be931af5b91c336b53be91e964b89e82f243bc9",
+      "link": "cases",
+      "name": "pylib/tests/test_keeps.py::SubjectsInACommandTest::test_a_refused_revise_leaves_the_kept_value_alone",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:1a18b06c915b3874992890eb3d043157023ec51d14560f318e84b14893f3c3ad",
+      "link": "cases",
+      "name": "pylib/tests/test_keeps.py::SubjectsInACommandTest::test_after_propose_adopt_revise_the_title_is_the_first_and_the_check_the_last",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:d676e04969195f122d79e5ad6100bc7b53241d68563810181427255b39f48b64",
+      "link": "cases",
+      "name": "pylib/tests/viewpoint/test_structure.py::CommandsDiscoverWithTheMachineTest::test_every_command_discovers_with_no_problem_against_the_machine",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:674952d105ba7bb7be63448d1b87151230bf8d19ff7c715d64b5b697d86a2d82",
+      "link": "cases",
+      "name": "pylib/tests/viewpoint/test_structure.py::ViewsReadWhatKeepsPairsTest::test_a_step_with_exactly_the_kept_fields_reads",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:ad99a96e461391006581667cbd8032510f24199aeaac5562f3b82cbb3cd7d4ce",
+      "link": "cases",
+      "name": "pylib/tests/viewpoint/test_structure.py::ViewsReadWhatKeepsPairsTest::test_a_step_without_any_one_kept_field_does_not_read",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:d9aab2d009f0b860ae296789bd340f51f637aed9ff93112a95d58dce66b4287f",
+      "link": "cases",
+      "name": "pylib/tests/viewpoint/test_structure.py::ViewsReadWhatKeepsPairsTest::test_every_transition_that_keeps_fields_has_a_lead_in_here",
+      "space": "py-test",
+      "state": "present"
+    }
+  ],
+  "at": 1796535560562,
+  "expires": null,
+  "frame": [
+    {
+      "address": "e0eec9fe9a3bbadfffcdb4c34bf9aeb24b9d8d11",
+      "hash": "sha256:0a48cb0a67e52979d6790bb456fed7268910b67251d111136d4d11d64f8d742d",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "11"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23f12-7207-755d-8499-f606aa888a9b"
+    }
+  ],
+  "id": "01a249dd-2a7d-7554-9a10-cc28a989cb20",
+  "kind": "decision",
+  "reason": "read the decisions and verifications T-25 and T-24 changed (kept values declared on the transition, a new subject's id decided by the framework and read as self.ai.subject) against their text, tests and named test functions; they hold",
+  "revision": "d1408226bebb4e0fec0d7d93894f26f6a7879668",
+  "seen": "sha256:a97e6a02e85a09e29a37a340b5fbc20d31b6740eb8cbe564af762e7c2d30ef76",
+  "seen_address": "7e943d42cd7991c887cfb84bdc0a235537602d92",
+  "subject": "01a23f12-7207-755d-8499-f607e296809e",
+  "v": 1,
+  "verb": "approve"
+}

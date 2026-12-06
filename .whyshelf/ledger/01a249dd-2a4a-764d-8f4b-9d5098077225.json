@@ -1,0 +1,50 @@
+{
+  "actor": "Yutaka Nishimura",
+  "at": 1796535560562,
+  "expires": null,
+  "frame": [
+    {
+      "address": "e69cd374f1bb84b89aaaa788b3ce22cc8215b837",
+      "hash": "sha256:67a1eabafa6beee5dba61fc2f6f51e9b440f6003c8c187f5ba3f63c57266d232",
+      "key": {
+        "book": "requirement",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "REQ",
+          "tail": {
+            "kind": "number",
+            "value": "2"
+          }
+        }
+      },
+      "link": "serves",
+      "target": "01a23e9e-6d98-71b1-941e-4bb0a915bc56"
+    },
+    {
+      "address": "7f1730a685c81be62c5ef2f2cc9621d8a0f42db4",
+      "hash": "sha256:1229fd14be90ed24f02d6ceeee6d149cadbe39943aec8338e6ddfe3f71ba30b6",
+      "key": {
+        "book": "requirement",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "REQ",
+          "tail": {
+            "kind": "number",
+            "value": "6"
+          }
+        }
+      },
+      "link": "serves",
+      "target": "01a23e9e-6d98-71b1-941e-4bb40690e8eb"
+    }
+  ],
+  "id": "01a249dd-2a4a-764d-8f4b-9d5098077225",
+  "kind": "decision",
+  "reason": "read the decisions and verifications T-25 and T-24 changed (kept values declared on the transition, a new subject's id decided by the framework and read as self.ai.subject) against their text, tests and named test functions; they hold",
+  "revision": "d1408226bebb4e0fec0d7d93894f26f6a7879668",
+  "seen": "sha256:0a48cb0a67e52979d6790bb456fed7268910b67251d111136d4d11d64f8d742d",
+  "seen_address": "e0eec9fe9a3bbadfffcdb4c34bf9aeb24b9d8d11",
+  "subject": "01a23f12-7207-755d-8499-f606aa888a9b",
+  "v": 1,
+  "verb": "approve"
+}
