@@ -73,7 +73,7 @@ agentapp is a prototype. The framework and two sample apps run end to end, but n
 Run these in a checkout of the repository. The [quickstart](docs/getting-started/quickstart) explains each step.
 
 ```sh
-plan="python3 -I pylib/plan/manage.py"
+plan="python3 -I python/plan/manage.py"
 $plan init
 $plan new "first plan"
 $plan propose P-1

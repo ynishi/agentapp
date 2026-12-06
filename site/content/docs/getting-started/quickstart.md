@@ -24,7 +24,7 @@ A *plan* moves through five states. Only a person may approve or reject a propos
 ### Name the app's entry script
 
 ```sh
-plan="python3 -I pylib/plan/manage.py"
+plan="python3 -I python/plan/manage.py"
 ```
 
 The rest of the steps use `$plan`. Every run prints one JSON object, the envelope, on standard output.
@@ -88,5 +88,5 @@ $plan audit verify
 - Read the [envelope](../../envelope) that every run prints.
 - Run `$plan --help` to list the commands of the app and the built-in ones.
 - Run `$plan guide` to read the app's contract: the states, the transitions and who may take each.
-- Try the second sample app, `pylib/viewpoint/`, with `python3 -I pylib/viewpoint/manage.py`. It keeps review viewpoints. An AI may propose and revise them, and only a person decides which are in force.
+- Try the second sample app, `python/viewpoint/`, with `python3 -I python/viewpoint/manage.py`. It keeps review viewpoints. An AI may propose and revise them, and only a person decides which are in force.
 - Learn how to [write an app](../../writing-an-app).

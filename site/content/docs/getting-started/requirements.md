@@ -14,10 +14,10 @@ agentapp uses the Python standard library only. agentapp is not a pip package an
 
 ## How an app starts
 
-Each app has an entry script, such as `pylib/plan/manage.py`. The script puts `pylib/` on `sys.path` itself, so you run it with the interpreter's isolated mode:
+Each app has an entry script, such as `python/plan/manage.py`. The script puts `python/` on `sys.path` itself, so you run it with the interpreter's isolated mode:
 
 ```sh
-python3 -I pylib/plan/manage.py --help
+python3 -I python/plan/manage.py --help
 ```
 
 The `-I` flag leaves the current directory off `sys.path`. Run the app from the project root: the app keeps its state in `.agentapp/` under the current directory.

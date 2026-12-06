@@ -1,6 +1,6 @@
 """Golden test: a ledger file written before the stored form was typed.
 
-``tests/golden/ledger.jsonl`` was written once by the code of the time (the hand
+``conformance/golden/ledger.jsonl`` was written once by the code of the time (the hand
 built dicts of ``Record.to_dict``), from the records ``STEPS`` below describes
 (then as a kind, an invocation, a status and a transition; now as the entry of
 each record); it is not written by hand and this module does not regenerate it. The records are hashed over
@@ -41,7 +41,9 @@ from agentapp.domain.record import (
 )
 from agentapp.infra.ledger_file import encode_record, parse_ledger
 
-GOLDEN = Path(__file__).resolve().parents[1] / "golden" / "ledger.jsonl"
+# The goldens sit outside python/, at the root of the repository, because every
+# implementation of agentapp reads the same files.
+GOLDEN = Path(__file__).resolve().parents[3] / "conformance" / "golden" / "ledger.jsonl"
 
 AI = "ai:bot"
 HUMAN = "human:alice"

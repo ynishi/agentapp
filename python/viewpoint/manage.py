@@ -1,8 +1,8 @@
-"""Entry script of the viewpoint sample app: ``python3 -I pylib/viewpoint/manage.py <command>``.
+"""Entry script of the viewpoint sample app: ``python3 -I python/viewpoint/manage.py <command>``.
 
 Run it from the project root: the state is kept in ``.agentapp/`` under the
 current directory. ``-I`` leaves the script's directory off ``sys.path``, so
-this puts ``pylib/`` there itself.
+this puts ``python/`` there itself.
 """
 
 import sys

@@ -98,7 +98,7 @@ target = "artifact"
 name = "cases"              # depends: the test functions that show it holds, by name; editing one makes stale only what names it
 target = "artifact"
 preset = "py-test"
-cover = { strength = "warn", include = ["pylib/tests/**/*.py"], parts = { whole = "tests" } }
+cover = { strength = "warn", include = ["python/tests/**/*.py"], parts = { whole = "tests" } }
 [[book.link]]
 name = "for"                # informs: the requirement whose rule this check is about
 target = "requirement"
