@@ -102,12 +102,17 @@ class RefusedRun:
 
 @dataclass(frozen=True)
 class FailedRun:
-    """The command ran and failed. ``returncode`` is the exit code it asked for."""
+    """The command ran and failed. ``returncode`` is the exit code it asked for.
+
+    ``text`` is what the command wrote before it failed (to ``self.stdout`` or
+    with ``print``), kept so the envelope does not lose it.
+    """
 
     STATUS: ClassVar[Status] = Status.FAILED
     error: ErrorInfo
     returncode: int = 1
     data: Mapping[str, Any] = field(default_factory=dict)
+    text: str = ""
 
 
 @dataclass(frozen=True)

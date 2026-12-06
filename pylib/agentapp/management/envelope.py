@@ -541,8 +541,8 @@ def _result_wire(
     match result:
         case OkRun(text=text, data=data, state=state):
             return text, data, None if state is None else _state_wire(state), None
-        case FailedRun(error=error, data=data):
-            return "", data, None, _error_wire(error)
+        case FailedRun(error=error, data=data, text=text):
+            return text, data, None, _error_wire(error)
         case RefusedRun(error=error) | UnusableRun(error=error):
             return "", {}, None, _error_wire(error)
         case unknown:

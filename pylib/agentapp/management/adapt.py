@@ -75,7 +75,7 @@ def execute(
         box.error = exc
         if echo_errors:
             command.stderr.write(f"CommandError: {exc}")
-        return _failed(spec, exc)
+        return _failed(spec, exc, command.stdout.getvalue() + printed.getvalue())
     except (Exception, SystemExit) as exc:  # noqa: BLE001 - any failure is unusable
         box.error = exc
         if echo_errors:
@@ -84,13 +84,14 @@ def execute(
     return _returned(spec, command, value, printed.getvalue(), box)
 
 
-def _failed(spec: CommandSpec, exc: CommandError) -> FailedRun:
+def _failed(spec: CommandSpec, exc: CommandError, text: str) -> FailedRun:
+    """A ``CommandError``, with what the command wrote before it raised."""
     error = ErrorInfo(
         str(exc) or f"'{spec.name}' failed",
         f"'{spec.name}' raised CommandError",
         "read what and correct the input or the state it names",
     )
-    return FailedRun(error, exc.returncode)
+    return FailedRun(error, exc.returncode, text=text)
 
 
 def _raised(spec: CommandSpec, exc: BaseException) -> UnusableRun:

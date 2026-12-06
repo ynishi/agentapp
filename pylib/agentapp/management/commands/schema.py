@@ -56,7 +56,7 @@ def schema_samples() -> tuple[Outcome, ...]:
     An ok run bare, one that created a subject (``from`` is null), one with
     text, data, a state change, next steps (one with a hand-off) and a record;
     then a refused run with ``dont`` entries, a failed run with its own
-    returncode and data, and an unusable run. A test holds that every kind and
+    returncode, data and text, and an unusable run. A test holds that every kind and
     every field stays covered, which is what lets a field added to a result
     reach the schema without a change here.
     """
@@ -71,7 +71,7 @@ def schema_samples() -> tuple[Outcome, ...]:
             "c", "ai:a", OkRun("text", {"k": 1}, StateChange("s", "a", "b")), (open_step, gated), 1
         ),
         Outcome("c", "ai:a", RefusedRun(ErrorInfo("what", "why", "fix", ("dont",)))),
-        Outcome("c", "ai:a", FailedRun(ErrorInfo("what", "why", "fix"), 3, {"k": 1})),
+        Outcome("c", "ai:a", FailedRun(ErrorInfo("what", "why", "fix"), 3, {"k": 1}, "text")),
         Outcome("c", "ai:a", UnusableRun(ErrorInfo("what", "why", "fix"))),
     )
 

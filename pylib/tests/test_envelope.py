@@ -60,6 +60,22 @@ class StatusTest(RunAppCase):
             ("hello", "ai:bot", 1, None),
         )
 
+    def test_what_a_command_wrote_before_it_failed_is_kept_in_text(self) -> None:
+        self.add_command("half", (
+            "from agentapp.management.base import BaseCommand, CommandError\n"
+            "class Command(BaseCommand):\n"
+            "    def handle(self, *args, **options):\n"
+            "        self.stdout.write('step one done')\n"
+            "        print('printed too')\n"
+            "        raise CommandError('step two failed', returncode=4)\n"
+        ))
+        result = self.cli("half")
+        self.assertEqual(
+            (result.code, result.envelope["status"], result.envelope["text"]),
+            (4, "failed", "step one done\nprinted too\n"),
+        )
+        self.assertEqual(result.out.count("\n"), 1)
+
     def test_a_failure_carries_what_why_fix_and_dont(self) -> None:
         error = self.cli("fail").envelope["error"]
         self.assertEqual(set(error), {"what", "why", "fix", "dont"})
