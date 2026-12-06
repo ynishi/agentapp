@@ -1,0 +1,50 @@
+{
+  "actor": "Yutaka Nishimura",
+  "at": 1796545558898,
+  "expires": null,
+  "frame": [
+    {
+      "address": "90f2e0fb8109cfba8b40d740f22f686ab47c8895",
+      "hash": "sha256:16d6c1933b7d4ba6cf5ff195aab31bbd443e45f89061b23630399bcd1e167f8a",
+      "key": {
+        "book": "requirement",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "REQ",
+          "tail": {
+            "kind": "number",
+            "value": "3"
+          }
+        }
+      },
+      "link": "serves",
+      "target": "01a23e9e-6d98-71b1-941e-4bb181223a39"
+    },
+    {
+      "address": "349a015f5d725cdcecd356222d085aefd6722fda",
+      "hash": "sha256:77cdfd74cc7909b28dd94139168451c6ec04405f34426f39e5fc6bea6cc787a5",
+      "key": {
+        "book": "requirement",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "REQ",
+          "tail": {
+            "kind": "number",
+            "value": "4"
+          }
+        }
+      },
+      "link": "serves",
+      "target": "01a23e9e-6d98-71b1-941e-4bb2e1c5772e"
+    }
+  ],
+  "id": "01a24a75-b9fb-7625-b3a4-b000782274b3",
+  "kind": "decision",
+  "reason": "read DEC-14 and V-11 as changed for read commands declared with for_ai(reads=True) and context hooks on SessionStart and UserPromptSubmit, and V-4 and V-12 against their changed test files; they hold",
+  "revision": "f23a1a8d0055a1667046d93c4d8310bf40bbfed4",
+  "seen": "sha256:56d07f6c986ce797b7a5c2394a0d6ccec34572daf5b76752217a0b8038dee9c1",
+  "seen_address": "4e1617d1786eb2c2c579df09428c0b4c10aec944",
+  "subject": "01a23f49-645d-7151-98fe-4daa237cb990",
+  "v": 1,
+  "verb": "approve"
+}

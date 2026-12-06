@@ -1,0 +1,553 @@
+{
+  "actor": "Yutaka Nishimura",
+  "artifacts": [
+    {
+      "hash": "sha256:a17a0b4d156fe6923ce78973f5576fc3474fdb66e4d0a589c25a7864553acd15",
+      "link": "cases",
+      "name": "pylib/tests/builtin/test_builtin.py::EmitTest::test_a_hook_that_cannot_be_made_is_a_failed_run_that_says_how_to_fix_it",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:e05da40890f008bde5dc81d552db7b9c532206efbcf009e4321dd039d31c7a3e",
+      "link": "cases",
+      "name": "pylib/tests/builtin/test_builtin.py::EmitTest::test_a_launched_app_emits_a_context_hook_that_runs_its_read_command",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:baa1239ead73c35d498f9f70741bf24ffd2b54b240c63ce1e38f471624e12560",
+      "link": "cases",
+      "name": "pylib/tests/builtin/test_builtin.py::EmitTest::test_each_target_is_ok_with_its_file_name_content_and_notes",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:b0fb0c92ce39bc829ad5b8bbf2121604b839232f38b406bf0ead04a9d82bc4a1",
+      "link": "cases",
+      "name": "pylib/tests/builtin/test_builtin.py::EmitTest::test_the_contract_of_the_app_is_in_what_it_emits",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:7b052036b5bcab4bebc45161858eac78d15e0f68d09f9b56e0ca7e523afc890f",
+      "link": "cases",
+      "name": "pylib/tests/builtin/test_builtin.py::EnvelopeSchemaTest::test_a_launched_emit_of_each_kind_of_hook_validates_against_the_schema",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:4b39bddbb94aceadcba040667d186a11b3b6cf8930d8f8ca782c7aaaa5d2e9f7",
+      "link": "cases",
+      "name": "pylib/tests/builtin/test_builtin.py::EnvelopeSchemaTest::test_every_built_in_envelope_validates_against_the_schema_output",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:35917acc8653b4dfaa4e750caf0273904108581c9a477ca1abc5ee6ef149ee33",
+      "link": "cases",
+      "name": "pylib/tests/builtin/test_builtin.py::ReadsTest::test_only_the_built_ins_that_only_read_say_so",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:b94697a81f2f9f54c154ca291268b85b4a3a8d9811d65d2c9ccd2c8d8dc06359",
+      "link": "cases",
+      "name": "pylib/tests/builtin/test_builtin.py::StatusGuideTest::test_guide_lists_states_and_transitions_in_work_order_with_commands_and_actors",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:1f845004692dfb2cfe43afb2865c7cb5f100a9f0f5d302c53bc5e8f1020d6169",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_actor.py::ActorTest::test_human_only_is_exactly_the_human_kind",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:f79b68b9aebb248ea78f6e306eb84bd2022e717419ebd6840540282212af6de4",
+      "link": "cases",
+      "name": "pylib/tests/management/test_app_contract.py::ReadCommandTest::test_read_command_gives_a_command_that_says_it_reads_and_needs_no_arguments",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:eebf24a8b16fb82b4831b44dde6489f5dd4db5634a131e0bf0de9a7cf3f22060",
+      "link": "cases",
+      "name": "pylib/tests/management/test_app_contract.py::ReadCommandTest::test_read_command_says_why_a_command_cannot_be_run_by_a_hook",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:5af3e046e255992acf09b9eb4eff12f1e790fbd9df7c9f4a9e7d4f5afa95d1c3",
+      "link": "cases",
+      "name": "pylib/tests/management/test_app_contract.py::ReadCommandTest::test_the_built_ins_that_read_are_the_built_in_reads",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:2d8c927413aebf5aa5c811d6c0b267ea0adf0e8a5081b7e49dcc85c475592a81",
+      "link": "cases",
+      "name": "pylib/tests/management/test_app_contract.py::ReadCommandTest::test_the_guide_says_for_each_other_command_whether_it_reads",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:587be85332007cd4c497385719caaa264e62060f8145081fbf37f612bab24c69",
+      "link": "cases",
+      "name": "pylib/tests/management/test_app_contract.py::ReadCommandTest::test_the_others_say_which_command_reads_and_which_do_not",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:cc211d216d02e77ca300595d8a753478d397108b3d6cae00fc2f011fad5f08f1",
+      "link": "cases",
+      "name": "pylib/tests/management/test_app_contract.py::ViewpointContractTest::test_human_only_transitions_hand_a_line_over_when_launched",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:a0bb900a8ddc4574f07324d5693cca205ef8ae28d83a9b4c785d3ceec803bd01",
+      "link": "cases",
+      "name": "pylib/tests/management/test_app_contract.py::ViewpointContractTest::test_states_and_transitions_are_in_work_order",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:5bebcc0cc685ff661711f6417d6ff1a5c3c118e40d2ac413cabbe47d60420ec2",
+      "link": "cases",
+      "name": "pylib/tests/management/test_app_contract.py::ViewpointContractTest::test_the_read_commands_are_the_other_commands_in_name_order",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:6a163956a01d1adcd381af212bc376ca1602436a4c1f320dff23ba2ac1e9f64a",
+      "link": "cases",
+      "name": "pylib/tests/management/test_app_contract.py::ViewpointContractTest::test_transitions_an_ai_may_take_are_open_to_the_actors_of_the_machine",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:7fdbe8100ab08b47503d2d91737ecaa4e8d75b8fec8da02026a9cdaa4ada6fd3",
+      "link": "cases",
+      "name": "pylib/tests/management/test_app_contract.py::ViewpointContractTest::test_without_a_launch_a_human_only_transition_has_no_line",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:0c7e696ad37fcd51cfafaf81a5fb93491de7dc78db4f03822401cce378018b72",
+      "link": "cases",
+      "name": "pylib/tests/management/test_base.py::MarkerTest::test_reads_and_a_transition_together_are_a_type_error",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:8087e4f488ba8e466bbebed17b00c858e58e268a0ebe42306a8b6a39613bfbb5",
+      "link": "cases",
+      "name": "pylib/tests/management/test_base.py::MarkerTest::test_reads_true_marks_a_command_that_only_reads",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:c8f7bf2d6843abf53a1da868bf294633992761e133532736bada7b4589a26a7c",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::AgentsTest::test_every_hand_off_line_is_in_the_section",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:dd1902aa2477132e36d19e2c64a01c96550be485f05dfe05f9566f84cfd3f02e",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::ContextHookProcessTest::test_a_session_start_hook_adds_what_the_read_command_wrote",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:797eea99ca26c8a69ab75e19502bd07e216186492606526cf5a756ff538e3230",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::ContextHookProcessTest::test_each_run_leaves_one_line_in_the_ledger_as_the_hook",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:b9e6f19bd421554a5c53aa9a1c6595dd9d657ddcb1a2042ab1b4039c39913248",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::ContextScriptRunTest::test_a_command_that_cannot_start_adds_nothing",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:27162a9aa5affc656444106280875f61093df9c6b1ce30252cb3b9de6fabfbad",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::ContextScriptRunTest::test_a_command_that_exits_with_an_error_adds_nothing",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:971c9674b7323b0479e009b6e2eed8706d4f4479ba3613926d09a38861e8b3b9",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::ContextScriptRunTest::test_a_command_that_takes_too_long_adds_nothing",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:b188ca6915238991f06f8eaa9b6d28fa3be0550f11346cb4366cbda73c5e5ea0",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::ContextScriptRunTest::test_a_long_text_is_cut_to_the_limit_with_the_mark_at_its_end",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:8b7ec959634812ab0ed27ff6a371a58ffc6c879a366f6b68c9df1e36a2031688",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::ContextScriptRunTest::test_a_prompt_hook_does_not_pass_the_source",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:6de227999c4f009424b91628648a0d56e250fc9e4e7d809b3ded1e8f5b921e5f",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::ContextScriptRunTest::test_a_text_of_only_whitespace_adds_nothing",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:56d9e09193b0bff8148925d0f15f29b8231f1500de929761ec0a582f8cb10e24",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::ContextScriptRunTest::test_an_envelope_whose_status_is_not_ok_adds_nothing_and_says_what_went_wrong",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:9fb1ebe5d871f67bf3f0898fe89f20a2ef980775e35ad3d06352cbecdd05fe8c",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::ContextScriptRunTest::test_input_that_is_not_a_json_object_adds_nothing",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:e1bbca26512bb0a5675b44bb4b4b456e15a729caa9e05969aed98591d3966844",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::ContextScriptRunTest::test_output_that_is_not_an_envelope_adds_nothing",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:2099ee9cfb23ecaadf1867995368b96573470bfa5b2e021574482d541993555f",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::ContextScriptRunTest::test_the_command_is_run_as_the_hook_with_what_the_event_says",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:8797b19b09905eb7ef8ee3bb83c8a35b3ab2ed17ab474211850f06bb8225bf98",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::ContextScriptRunTest::test_the_text_of_the_command_is_added_to_the_context",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:2877d45f763c099a9b5d55cbee68b76de602e0cfc1a956150ee785e2fe878042",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::ContextScriptTest::test_the_script_is_standalone_and_its_rules_are_what_the_request_says",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:05ad331ac0e295bbe2febac682fc5458448560a4a4c582c855f801144c2f3552",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::EmitRequestTest::test_a_context_hook_gets_its_defaults_from_emit_request",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:e953fb4824044317c6b2983cb811639a6fd5ffc7d37818785d77620529ab9337",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::EmitRequestTest::test_a_context_hook_needs_a_command_to_run",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:a433630c918ed7e5db884a60e16eda388865de907c9ccc292a41830593fc5516",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::EmitRequestTest::test_a_context_hook_needs_to_know_where_the_app_was_started",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:7393b01fe33d2a8e545ff92a00c18e8ee8f35d0371eccdd3019cd55da31b2073",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::EmitRequestTest::test_a_matcher_of_every_source_is_any_source_whatever_its_order_or_repeats",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:9539df8c2c701bda0dc90d31fd710bf908d277c8ea8dd23b2714ca64b5768d4a",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::EmitRequestTest::test_a_prompt_hook_takes_no_matcher",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:b161ccfadac232cf7f683110309030573dad1cf295a3e24b2f5ef976982ea7ec",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::EmitRequestTest::test_a_session_start_matcher_is_sources_joined_by_a_bar",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:ec0aa28ce652942d30bd9b421a15fc3537216538c1511ae64fc194d21f10c630",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::EmitRequestTest::test_a_skill_an_agents_section_and_the_guard_are_requested_by_the_target_and_no_option",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:d3596cba4413d07a7f373da5f8fbd74d8356709ed53cbba0119bb32ab1ad69b4",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::EmitRequestTest::test_a_skill_or_an_agents_section_takes_no_hook_option",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:d2051f6cf4c47199366c2697c8987d8b0ea18e646d7613cd785d94892ea8d567",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::EmitRequestTest::test_the_choices_are_the_values_as_strings_and_no_option_has_a_default",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:bacba14fd73820709b55b0af7173a8a77e8402b3dc05ff37f701b30661b8d4c7",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::EmitRequestTest::test_the_command_must_be_one_a_hook_can_run",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:d75c49d19e13f710ff403e00826b694c9b336da5bcc6718faf825baa28d48783",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::EmitRequestTest::test_the_guard_takes_no_run_matcher_or_limit",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:bdd5d5c61a4a6a50ab710e4c7d324a87a294df1e5791b4c66765d647fccc1095",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::EmitRequestTest::test_the_limit_has_a_floor_that_leaves_room_for_the_cut_mark_and_a_character",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:d44a47ad3c203e77c9e4608ff92ad6dad5184af2c9a7698e6de138e304a0d258",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::HookMainTest::test_a_decide_that_raises_is_denied",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:a54ab3cf8a0d8cf4e5fb5bca892ac99066042ce37562a2c0fddd54cbb877086f",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::HookMainTest::test_input_that_is_not_json_is_denied",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:40305418541c0c5f95e806aff537a4b9ccce20ca8efb44cfdb86c602b82ba486",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::HookScriptTest::test_a_command_that_cannot_be_lexed_is_denied_only_when_it_names_the_variable_or_the_entry",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:4592b4160916c5a865ca92ba65af45d3c13bd4c26a06f392a795d7e24848042e",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::HookScriptTest::test_a_human_only_command_through_the_entry_is_denied_with_its_line",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:34007b2a012ef1b132f95a59270d96b9e1f2a4491d92b8201ba57cacaa3f2360",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::HookScriptTest::test_a_value_that_cannot_be_read_here_is_denied",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:7ba9a9070a2e85a17eb336ece71d7d9f23d95cdcc39fbb9af637a109f9fb7c60",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::HookScriptTest::test_an_ai_actor_and_other_variables_are_allowed",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:4972bba0354c5c36314176930dffc8c0da03c2d71e6e8ef07b68c70f21909561",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::HookScriptTest::test_an_input_that_is_not_what_claude_code_sends_is_denied",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:aaf6de5ed5a26c2c68550a6fae421f9e11205dd5f484f8f0236a1226449e9a01",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::HookScriptTest::test_claiming_a_person_is_denied_in_every_form",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:1a738caddea5f872ccc6312332bbd578cc10f337c08348b3b8dada58b9de7cb0",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::HookScriptTest::test_commands_an_ai_may_run_are_allowed",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:67a5bd42dd7e3198f58efb911e1955b333d443e5767fd79f75544f11fee50edd",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::HookScriptTest::test_text_that_only_mentions_a_claim_is_allowed",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:cdcdaab35257d0ea84c18f04033e956e61add2868882c4271f02b7254ce86664",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::ProblemInfoTest::test_every_problem_says_what_why_and_how_to_fix_it",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:c0a1dc91439a74cbffe922fde61d791aad53ebbe13d777c7044f3d6ceceacf42",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::SettingsTest::test_a_prompt_hook_has_no_matcher",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:ad39222a5437fe7062232e4ffdb1fe654991f00f4dddf3bfaff2d2e140696ce2",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::SettingsTest::test_a_session_start_hook_for_some_sources_has_them_in_name_order",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:71d3883c900a1ed837615a9df957825fc93be9a9a45011a09569a05d218f3f80",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::SettingsTest::test_the_guard_is_registered_for_the_bash_tool",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:b4e75677c1c90322c805dc3810f082fbfc1bcf1521624a4814350bf56da30181",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::SkillTest::test_a_long_summary_is_cut_so_the_description_stays_within_1024",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:b73d2060c1317b6414506a4a3d378b57d8b5ae6472c791ea266537ee657863f4",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::SkillTest::test_the_body_has_the_actor_line_and_every_hand_off_line_verbatim",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:4f7bc8c26df21c87657b4ee9c4e96ba6dc982b2b121f31d22c26e3c1dafa0aed",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::SkillTest::test_the_frontmatter_has_a_name_and_a_description_and_nothing_else",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:7279ff7e20ea009a520ebece1e1df48dbd2d1f5ac119c81f1e54cff5d9a7c7ba",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::SkillTest::test_the_name_is_lowercase_letters_digits_and_hyphens_up_to_64",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:6c7d5a1310c3e18fd8d9aca2f1f42c0ec898f4963eef90f73d781df851ef1b15",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::SkillTest::test_the_output_paragraph_names_every_field_of_the_envelope",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:aa723b99c73a10559c8c0bdd0f186812e60e7e10acdd05bc25727efcf3606446",
+      "link": "cases",
+      "name": "pylib/tests/management/test_envelope.py::StepWireTest::test_a_human_actors_own_step_is_one_it_may_take_and_has_no_hand_off",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:45f88d3c80af65b43a889b62a5ea1a7f26dc8e492f7560c3be7835e79af853f6",
+      "link": "cases",
+      "name": "pylib/tests/management/test_envelope.py::StepWireTest::test_a_step_for_another_actor_carries_no_message_and_no_line",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:79a7c2f21f0c06683a993b5aa28f44a1c47ac7ffb4f3b073d6f6c66ee50c5754",
+      "link": "cases",
+      "name": "pylib/tests/management/test_envelope.py::StepWireTest::test_a_step_keeps_the_keys_it_always_had_and_adds_argv_and_params",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:54c27a4667bde7a750d4565792cf57e7a02fd449b6830470a13c50e1182d32ba",
+      "link": "cases",
+      "name": "pylib/tests/management/test_envelope.py::StepWireTest::test_an_ai_actors_human_only_step_has_the_line",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:d4a4f6e96329eda48398f3a6cf7cd29a017fbada22ced263e49b537678baf6de",
+      "link": "cases",
+      "name": "pylib/tests/management/test_registry.py::SpecTest::test_spec_from_a_class_that_says_it_reads_has_the_reads_role_and_no_transition",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:b726cb4c8b37417991452fd87eceeba093cbe5ce097e1c29451bfe92af10438a",
+      "link": "cases",
+      "name": "pylib/tests/management/test_wire_golden.py::LaunchDependentTest::test_the_guide_data_with_and_without_a_launch",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:de788b3492e897715b89e8389e3e84c8ad5e6d04096723253085acd8718f3a03",
+      "link": "cases",
+      "name": "pylib/tests/management/test_wire_golden.py::LaunchDependentTest::test_what_emit_writes_with_a_launch",
+      "space": "py-test",
+      "state": "present"
+    }
+  ],
+  "at": 1796545558898,
+  "expires": null,
+  "frame": [
+    {
+      "address": "4e1617d1786eb2c2c579df09428c0b4c10aec944",
+      "hash": "sha256:56d07f6c986ce797b7a5c2394a0d6ccec34572daf5b76752217a0b8038dee9c1",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "14"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23f49-645d-7151-98fe-4daa237cb990"
+    }
+  ],
+  "id": "01a24a75-ba38-708f-8605-2f27ce52afd7",
+  "kind": "decision",
+  "reason": "read DEC-14 and V-11 as changed for read commands declared with for_ai(reads=True) and context hooks on SessionStart and UserPromptSubmit, and V-4 and V-12 against their changed test files; they hold",
+  "revision": "f23a1a8d0055a1667046d93c4d8310bf40bbfed4",
+  "seen": "sha256:10f1364b8ed6eb5a1715a03cbb3c547c3a7e8bb5844e3458b2ec2886f81d490d",
+  "seen_address": "9b834831150abbabdbc52ac2d7a149fdc89f4d94",
+  "subject": "01a23f49-645d-7151-98fe-4dab40459b81",
+  "v": 1,
+  "verb": "approve"
+}
