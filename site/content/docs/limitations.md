@@ -9,6 +9,8 @@ This page lists what the prototype does not guarantee. Read it before you rely o
 
 Whoever runs a command says whether the actor is an AI or a person. Nothing authenticates the caller. A caller that claims to be a person can take a step reserved for a person. Stopping that is the job of whatever hosts the agent.
 
+The same holds for the `approver` of the Rust implementation. A caller can claim to be `ai:reviewer`, and an agent that proposed a step can approve it under another name. `OtherThan` checks that the two claims differ, not who ran the command.
+
 ## The emitted hook is not a trust boundary
 
 The hook that `emit hook` writes works only inside Claude Code. It reads the text of a Bash command, so a caller that means to get around it can. The list of cases it misses is in CONTRIBUTING.md.

@@ -66,6 +66,8 @@ This section is about the Python implementation. A coding agent already knows Dj
 
 Some steps are a person's decision, such as approving a proposal. The machine marks those transitions as human-only. The framework refuses a run by an AI. The envelope has the status `refused` and carries a line for the person to run. The ledger then shows who took each step.
 
+In the Rust implementation, a transition can also name its approver: a given agent, such as a review agent, or any actor other than the one who proposed. An agent can then hand a step to another agent the same way it hands one to a person. See [who approves a step](docs/rust#who-approves-a-step).
+
 The actor is a claim the caller makes with the `AGENTAPP_ACTOR` environment variable. The framework does not check it. See [known limitations](docs/limitations).
 
 ## Status
