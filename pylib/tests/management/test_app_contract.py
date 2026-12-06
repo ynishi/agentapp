@@ -7,7 +7,7 @@ from pathlib import Path
 from agentapp.domain.actor import ActorKind
 from agentapp.domain.machine import Machine, Transition
 from agentapp.infra.actor_env import ENV_VAR
-from agentapp.management.base import SubjectArg, Tied, Unmarked
+from agentapp.management.base import SubjectArg, Unmarked
 from agentapp.management.contract import (
     ActorRule,
     CommandLine,
@@ -27,7 +27,7 @@ from agentapp.management.contract import (
     hand_off_line,
 )
 from agentapp.management.envelope import contract_data
-from agentapp.management.registry import ArgumentSpec, CommandSpec
+from agentapp.management.registry import ArgumentSpec, CommandSpec, TiedTo
 from tests.management.viewpoint_app import (
     HUMAN_ONLY_TRANSITIONS,
     LAUNCH,
@@ -41,12 +41,13 @@ from tests.management.viewpoint_app import (
 BOTH = frozenset({ActorKind.AI, ActorKind.HUMAN})
 HUMAN = frozenset({ActorKind.HUMAN})
 
+GO_TRANSITION = Transition("go", (), "a", HUMAN)
 GO = CommandSpec(
     "go", "go on", (
         ArgumentSpec("item", (), True, "the item", True, None),
         ArgumentSpec("why", ("--why",), True, "why", True, None),
         ArgumentSpec("loud", ("--loud",), False, "say it", False, None),
-    ), Tied("go", SubjectArg("item")),
+    ), TiedTo(GO_TRANSITION, SubjectArg("item")),
 )
 
 
@@ -196,7 +197,7 @@ class ViewpointContractTest(unittest.TestCase):
         self.assertEqual(entry.line, CommandLine("ghost", None, (), ()))
 
     def test_commands_of_one_transition_are_all_listed_the_first_by_name_gives_the_line(self) -> None:
-        other = CommandSpec("also", "again", GO.arguments, Tied("go", SubjectArg("item")))
+        other = CommandSpec("also", "again", GO.arguments, TiedTo(GO_TRANSITION, SubjectArg("item")))
         machine = Machine(("a",), (Transition("go", (), "a", HUMAN),))
         (entry,) = app_contract("tiny", "tiny", machine, {"go": GO, "also": other}, LAUNCH).transitions
         self.assertEqual(entry.taken_by, ("also", "go"))

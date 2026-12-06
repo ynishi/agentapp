@@ -5,8 +5,6 @@
 ``approve`` and ``reject`` need a human; ``reject`` sends a proposal back to draft.
 """
 
-from typing import Mapping
-
 from agentapp.domain.actor import ActorKind
 from agentapp.domain.machine import Machine, Transition
 
@@ -28,15 +26,14 @@ REJECT = "reject"
 START = "start"
 DONE = "done"
 
-# The fields a transition keeps in its record; ``new`` declares them with
-# ``for_ai(keeps=KEEPS[NEW])``.
+# The fields a transition keeps in its record; ``new`` declares them in its
+# ``Transition``.
 TITLE = "title"
-KEEPS: Mapping[str, tuple[str, ...]] = {NEW: (TITLE,)}
 
 MACHINE = Machine(
     (DRAFT, PROPOSED, APPROVED, DOING, FINISHED),
     (
-        Transition(NEW, (), DRAFT, BOTH),
+        Transition(NEW, (), DRAFT, BOTH, keeps=(TITLE,)),
         Transition(PROPOSE, (DRAFT,), PROPOSED, BOTH),
         Transition(APPROVE, (PROPOSED,), APPROVED, HUMAN_ONLY),
         Transition(REJECT, (PROPOSED,), DRAFT, HUMAN_ONLY),

@@ -19,6 +19,9 @@ from agentapp.domain.refusal import Allowed, NeedsHuman, NotForActor, StateDiffe
 from tests.domain.samples import AI, HAPPY, HUMAN, PLAN, call, chain, invocation
 
 
+HUMAN_KIND = frozenset({ActorKind.HUMAN})
+
+
 def transition(machine: Machine, name: str) -> Transition:
     found = machine.find(name)
     assert found is not None
@@ -42,6 +45,38 @@ class JudgeTest(unittest.TestCase):
     def test_r1_refuses_ai_for_human_only_transition(self) -> None:
         verdict = judge("proposed", transition(PLAN, "approve"), AI)
         self.assertEqual(verdict, NeedsHuman("'approve' needs a human decision"))
+
+
+class TransitionKeepsTest(unittest.TestCase):
+    def test_a_transition_keeps_nothing_unless_it_names_what(self) -> None:
+        self.assertEqual(Transition("go", (), "a", HUMAN_KIND).keeps, ())
+        self.assertEqual(
+            Transition("go", (), "a", HUMAN_KIND, keeps=("title", "check")).keeps,
+            ("title", "check"),
+        )
+
+    def test_keeps_given_as_a_str_is_refused(self) -> None:
+        with self.assertRaises(TypeError):
+            Transition("go", (), "a", HUMAN_KIND, keeps="title")  # type: ignore[arg-type]
+
+    def test_a_name_that_is_not_a_str_is_refused(self) -> None:
+        with self.assertRaises(TypeError):
+            Transition("go", (), "a", HUMAN_KIND, keeps=("title", 1))  # type: ignore[arg-type]
+
+    def test_a_name_kept_twice_is_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            Transition("go", (), "a", HUMAN_KIND, keeps=("title", "check", "title"))
+
+    def test_keeps_given_as_a_list_is_held_as_a_tuple(self) -> None:
+        listed = Transition("go", (), "a", HUMAN_KIND, keeps=["title"])  # type: ignore[arg-type]
+        self.assertEqual(listed, Transition("go", (), "a", HUMAN_KIND, keeps=("title",)))
+        hash(listed)
+
+    def test_a_machine_that_names_a_transition_twice_is_refused(self) -> None:
+        first = Transition("go", (), "a", HUMAN_KIND, keeps=("title",))
+        second = Transition("go", (), "a", HUMAN_KIND, keeps=("title", "check"))
+        with self.assertRaises(ValueError):
+            Machine(("a",), (first, second))
 
 
 class VerdictTest(unittest.TestCase):

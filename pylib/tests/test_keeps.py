@@ -38,11 +38,11 @@ HUMAN_ONLY = frozenset({ActorKind.HUMAN})
 MACHINE = Machine(
     ("proposed", "active"),
     (
-        Transition("propose", (), "proposed", BOTH),
+        Transition("propose", (), "proposed", BOTH, keeps=("title", "check")),
         Transition("adopt", ("proposed",), "active", HUMAN_ONLY),
-        Transition("revise", ("active",), "proposed", BOTH),
-        Transition("tag", ("proposed", "active"), "proposed", BOTH),
-        Transition("rate", ("proposed", "active"), "proposed", BOTH),
+        Transition("revise", ("active",), "proposed", BOTH, keeps=("check",)),
+        Transition("tag", ("proposed", "active"), "proposed", BOTH, keeps=("labels",)),
+        Transition("rate", ("proposed", "active"), "proposed", BOTH, keeps=("score", "weight")),
     ),
 )
 '''
@@ -51,7 +51,7 @@ HEADER = "from agentapp.management.base import BaseCommand, for_ai\n\n\n"
 
 COMMANDS = {
     "propose": HEADER + (
-        "@for_ai(transition='propose', keeps=('title', 'check'))\n"
+        "@for_ai(transition='propose')\n"
         "class Command(BaseCommand):\n"
         "    def add_arguments(self, parser):\n"
         "        parser.add_argument('title')\n"
@@ -68,7 +68,7 @@ COMMANDS = {
         "        return {}\n"
     ),
     "revise": HEADER + (
-        "@for_ai(transition='revise', subject='viewpoint_id', keeps=('check',))\n"
+        "@for_ai(transition='revise', subject='viewpoint_id')\n"
         "class Command(BaseCommand):\n"
         "    def add_arguments(self, parser):\n"
         "        parser.add_argument('viewpoint_id')\n"
@@ -78,7 +78,7 @@ COMMANDS = {
     ),
     # Keeps a list: a record cannot hold it, so the run must not start.
     "tag": HEADER + (
-        "@for_ai(transition='tag', subject='viewpoint_id', keeps=('labels',))\n"
+        "@for_ai(transition='tag', subject='viewpoint_id')\n"
         "class Command(BaseCommand):\n"
         "    def add_arguments(self, parser):\n"
         "        parser.add_argument('viewpoint_id')\n"
@@ -88,7 +88,7 @@ COMMANDS = {
     ),
     # Keeps typed values.
     "rate": HEADER + (
-        "@for_ai(transition='rate', subject='viewpoint_id', keeps=('score', 'weight'))\n"
+        "@for_ai(transition='rate', subject='viewpoint_id')\n"
         "class Command(BaseCommand):\n"
         "    def add_arguments(self, parser):\n"
         "        parser.add_argument('viewpoint_id')\n"

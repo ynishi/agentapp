@@ -6,13 +6,13 @@ import unittest
 import zipfile
 from pathlib import Path
 
+from agentapp.domain.actor import ActorKind
+from agentapp.domain.machine import Machine, Transition
 from agentapp.management.base import (
     BaseCommand,
     Marked,
     NoSubjectArg,
-    Role,
     SubjectArg,
-    Tied,
     Unmarked,
     for_ai,
 )
@@ -20,6 +20,9 @@ from agentapp.management.registry import (
     BUILTIN_DIR,
     BUILTIN_NAMES,
     CommandSpec,
+    Role,
+    TiedTo,
+    TiedToMissing,
     commands_for,
     discover,
     find_commands,
@@ -38,6 +41,16 @@ BARE = (
     "    def handle(self, *args, **options):\n"
     "        return 'x'\n"
 )
+
+BOTH = frozenset({ActorKind.AI, ActorKind.HUMAN})
+# A machine whose one transition keeps nothing, and one with no transitions at all.
+GO_MACHINE = Machine(("a",), (Transition("go", ("a",), "a", BOTH),))
+EMPTY_MACHINE = Machine((), ())
+
+
+def keeping_machine(keeps: tuple[str, ...], name: str = "go") -> Machine:
+    """A machine with the one transition ``name``, which keeps ``keeps``."""
+    return Machine(("a",), (Transition(name, ("a",), "a", BOTH, keeps=keeps),))
 
 
 class FindCommandsTest(AppTestCase):
@@ -85,7 +98,7 @@ class DiscoverTest(AppTestCase):
     def test_builtin_name_clash_is_a_fatal_problem_not_a_crash(self) -> None:
         self.add_command("audit", BARE)
         self.add_command("hello", HELLO)
-        found = discover(self.package, self.commands_dir)
+        found = discover(self.package, self.commands_dir, GO_MACHINE)
         self.assertNotIn("audit", found.specs)
         self.assertIn("hello", found.specs)
         self.assertEqual([p.name for p in found.fatal], ["audit"])
@@ -93,7 +106,7 @@ class DiscoverTest(AppTestCase):
 
     def test_clashing_module_is_not_imported(self) -> None:
         self.add_command("init", "raise SystemExit('imported')\n")
-        found = discover(self.package, self.commands_dir)
+        found = discover(self.package, self.commands_dir, GO_MACHINE)
         self.assertEqual(len(found.fatal), 1)
 
     def test_framework_import_failure_points_to_our_base(self) -> None:
@@ -102,7 +115,7 @@ class DiscoverTest(AppTestCase):
             "from django.core.management.base import BaseCommand\n"
             "class Command(BaseCommand):\n    pass\n",
         )
-        found = discover(self.package, self.commands_dir)
+        found = discover(self.package, self.commands_dir, GO_MACHINE)
         self.assertEqual(found.specs, {})
         self.assertEqual(len(found.problems), 1)
         self.assertFalse(found.problems[0].fatal)
@@ -110,17 +123,17 @@ class DiscoverTest(AppTestCase):
 
     def test_other_import_error_is_reported_with_its_text(self) -> None:
         self.add_command("broken", "raise ValueError('bad thing')\n")
-        found = discover(self.package, self.commands_dir)
+        found = discover(self.package, self.commands_dir, GO_MACHINE)
         self.assertIn("bad thing", found.problems[0].why)
 
     def test_module_without_a_command_class_is_a_problem(self) -> None:
         self.add_command("empty", "x = 1\n")
-        found = discover(self.package, self.commands_dir)
+        found = discover(self.package, self.commands_dir, GO_MACHINE)
         self.assertIn("Command", found.problems[0].why)
 
     def test_command_not_derived_from_base_is_a_problem(self) -> None:
         self.add_command("plain", "class Command:\n    pass\n")
-        found = discover(self.package, self.commands_dir)
+        found = discover(self.package, self.commands_dir, GO_MACHINE)
         self.assertIn("agentapp.management.base", found.problems[0].fix)
 
     def test_subject_must_name_an_argument(self) -> None:
@@ -131,7 +144,7 @@ class DiscoverTest(AppTestCase):
             "class Command(BaseCommand):\n"
             "    def handle(self, *a, **o):\n        return {}\n",
         )
-        found = discover(self.package, self.commands_dir)
+        found = discover(self.package, self.commands_dir, GO_MACHINE)
         self.assertIn("missing", found.problems[0].why)
 
     def test_subject_must_take_a_value(self) -> None:
@@ -144,7 +157,7 @@ class DiscoverTest(AppTestCase):
             "        parser.add_argument('--force', action='store_true')\n"
             "    def handle(self, *a, **o):\n        return {}\n",
         )
-        found = discover(self.package, self.commands_dir)
+        found = discover(self.package, self.commands_dir, GO_MACHINE)
         self.assertEqual(found.specs, {})
         self.assertIn("takes no value", found.problems[0].what)
 
@@ -164,7 +177,7 @@ class DiscoverTest(AppTestCase):
                     f"        {argument}\n"
                     "    def handle(self, *a, **o):\n        return {}\n",
                 )
-        found = discover(self.package, self.commands_dir)
+        found = discover(self.package, self.commands_dir, GO_MACHINE)
         self.assertEqual(found.specs, {})
         self.assertEqual(len(found.problems), 3)
         for problem in found.problems:
@@ -180,18 +193,19 @@ class DiscoverTest(AppTestCase):
             "        parser.add_argument('sid', nargs='?')\n"
             "    def handle(self, *a, **o):\n        return {}\n",
         )
-        found = discover(self.package, self.commands_dir)
+        found = discover(self.package, self.commands_dir, GO_MACHINE)
         self.assertEqual((list(found.specs), found.problems), (["maybe"], ()))
 
     def test_no_commands_package_means_no_commands(self) -> None:
-        found = discover(self.package, self.root / "nowhere")
+        found = discover(self.package, self.root / "nowhere", EMPTY_MACHINE)
         self.assertEqual((found.specs, found.problems), ({}, ()))
 
-    def keeping(self, name: str, keeps: str, arguments: str, transition: str = "go") -> None:
+    def tied(self, name: str, arguments: str, transition: str = "go") -> None:
+        """A command tied to ``transition`` with the subject ``sid`` and the given arguments."""
         self.add_command(
             name,
             "from agentapp.management.base import BaseCommand, for_ai\n"
-            f"@for_ai(transition={transition!r}, subject='sid', keeps={keeps})\n"
+            f"@for_ai(transition={transition!r}, subject='sid')\n"
             "class Command(BaseCommand):\n"
             "    def add_arguments(self, parser):\n"
             "        parser.add_argument('sid')\n"
@@ -200,77 +214,63 @@ class DiscoverTest(AppTestCase):
         )
 
     def test_keeps_may_name_required_arguments_and_positionals_that_take_a_value(self) -> None:
-        self.keeping(
-            "go", "('title', 'check')",
+        machine = keeping_machine(("title", "check"))
+        self.tied(
+            "go",
             "parser.add_argument('title')\n        parser.add_argument('--check', required=True)",
         )
-        found = discover(self.package, self.commands_dir)
+        found = discover(self.package, self.commands_dir, machine)
         self.assertEqual(found.problems, ())
-        self.assertEqual(found.specs["go"].role, Tied("go", SubjectArg("sid"), ("title", "check")))
+        self.assertEqual(found.specs["go"].role, TiedTo(machine.transitions[0], SubjectArg("sid")))
 
     def test_keeps_must_name_an_argument_the_command_has(self) -> None:
-        self.keeping("go", "('nothing',)", "pass")
-        found = discover(self.package, self.commands_dir)
+        self.tied("go", "pass")
+        found = discover(self.package, self.commands_dir, keeping_machine(("nothing",)))
         self.assertEqual(found.specs, {})
         self.assertIn("nothing", found.problems[0].why)
 
     def test_keeps_must_not_name_the_subject(self) -> None:
-        self.keeping("go", "('sid',)", "pass")
-        found = discover(self.package, self.commands_dir)
+        self.tied("go", "pass")
+        found = discover(self.package, self.commands_dir, keeping_machine(("sid",)))
         self.assertEqual(found.specs, {})
         self.assertIn("subject", found.problems[0].why)
 
     def test_keeps_must_not_name_an_argument_that_is_not_required(self) -> None:
-        self.keeping("go", "('note',)", "parser.add_argument('--note')")
-        found = discover(self.package, self.commands_dir)
+        self.tied("go", "parser.add_argument('--note')")
+        found = discover(self.package, self.commands_dir, keeping_machine(("note",)))
         self.assertEqual(found.specs, {})
         self.assertIn("not required", found.problems[0].why)
 
     def test_keeps_must_not_name_an_optional_positional(self) -> None:
-        self.keeping("go", "('note',)", "parser.add_argument('note', nargs='?')")
-        found = discover(self.package, self.commands_dir)
+        self.tied("go", "parser.add_argument('note', nargs='?')")
+        found = discover(self.package, self.commands_dir, keeping_machine(("note",)))
         self.assertEqual(found.specs, {})
         self.assertIn("not required", found.problems[0].why)
 
     def test_keeps_must_not_name_a_flag_that_takes_no_value(self) -> None:
-        self.keeping("go", "('loud',)", "parser.add_argument('--loud', action='store_true')")
-        found = discover(self.package, self.commands_dir)
+        self.tied("go", "parser.add_argument('--loud', action='store_true')")
+        found = discover(self.package, self.commands_dir, keeping_machine(("loud",)))
         self.assertEqual(found.specs, {})
         self.assertIn("no value", found.problems[0].why)
 
-    def test_a_command_with_keeps_but_no_transition_is_a_problem_not_a_crash(self) -> None:
-        self.add_command(
-            "go",
-            "from agentapp.management.base import BaseCommand, for_ai\n"
-            "@for_ai(keeps=('title',))\n"
-            "class Command(BaseCommand):\n    pass\n",
-        )
-        found = discover(self.package, self.commands_dir)
-        self.assertEqual(found.specs, {})
-        self.assertIn("keeps needs a transition", found.problems[0].why)
-
-    def test_commands_of_one_transition_must_keep_the_same_names(self) -> None:
-        self.keeping("alpha", "('title',)", "parser.add_argument('--title', required=True)")
-        self.keeping("beta", "()", "parser.add_argument('--title', required=True)")
-        self.keeping("gamma", "('title',)", "parser.add_argument('--title', required=True)")
-        self.keeping("other", "()", "pass", transition="elsewhere")
-        found = discover(self.package, self.commands_dir)
+    def test_only_a_command_lacking_an_argument_its_transition_keeps_is_refused(self) -> None:
+        self.tied("alpha", "parser.add_argument('--title', required=True)")
+        self.tied("beta", "pass")
+        self.tied("gamma", "parser.add_argument('--title', required=True)")
+        self.tied("other", "pass", transition="elsewhere")
+        found = discover(self.package, self.commands_dir, keeping_machine(("title",)))
         self.assertEqual(sorted(found.specs), ["alpha", "gamma", "other"])
         (problem,) = found.problems
         self.assertEqual(problem.name, "beta")
         self.assertFalse(problem.fatal)
-        self.assertIn("alpha", problem.what)
-        self.assertIn("go", problem.what)
+        self.assertIn("title", problem.why)
 
-    def test_the_order_of_the_kept_names_does_not_matter_between_commands(self) -> None:
-        args = (
-            "parser.add_argument('--a', required=True)\n"
-            "        parser.add_argument('--b', required=True)"
-        )
-        self.keeping("one", "('a', 'b')", args)
-        self.keeping("two", "('b', 'a')", args)
-        found = discover(self.package, self.commands_dir)
-        self.assertEqual((sorted(found.specs), found.problems), (["one", "two"], ()))
+    def test_a_command_tied_to_a_transition_the_machine_lacks_is_a_spec_not_a_problem(self) -> None:
+        self.tied("lost", "pass", transition="ghost")
+        found = discover(self.package, self.commands_dir, keeping_machine(("title",)))
+        self.assertEqual(found.problems, ())
+        self.assertEqual(found.specs["lost"].role, TiedToMissing("ghost", SubjectArg("sid")))
+        self.assertEqual(found.specs["lost"].transition, "ghost")
 
 
 class BuiltinNamesFromZipTest(unittest.TestCase):
@@ -316,10 +316,14 @@ class SpecTest(unittest.TestCase):
             def handle(self, *args, **options):
                 return {}
 
-        spec = spec_from_class("approve", Command)
+        machine = Machine(("a", "b"), (Transition("approve", ("a",), "b", BOTH),))
+        spec = spec_from_class("approve", Command, machine)
         self.assertEqual(
             (spec.name, spec.help, spec.role, spec.transition),
-            ("approve", "Approve.", Tied("approve", SubjectArg("plan_id")), "approve"),
+            (
+                "approve", "Approve.",
+                TiedTo(machine.transitions[0], SubjectArg("plan_id")), "approve",
+            ),
         )
         self.assertEqual(subject_dest(spec), "plan_id")
         by_dest = {a.dest: a for a in spec.arguments}
@@ -339,7 +343,7 @@ class SpecTest(unittest.TestCase):
             def handle(self, *args, **options):
                 return None
 
-        by_dest = {a.dest: a for a in spec_from_class("x", Command).arguments}
+        by_dest = {a.dest: a for a in spec_from_class("x", Command, EMPTY_MACHINE).arguments}
         self.assertEqual((by_dest["kind"].takes_value, by_dest["kind"].choices), (True, ("a", "b")))
         self.assertEqual((by_dest["mode"].takes_value, by_dest["mode"].choices), (True, ("fast", "slow")))
         self.assertEqual((by_dest["loud"].takes_value, by_dest["loud"].choices), (False, None))
@@ -350,7 +354,7 @@ class SpecTest(unittest.TestCase):
             def handle(self, *args, **options):
                 return None
 
-        spec = spec_from_class("x", Command)
+        spec = spec_from_class("x", Command, EMPTY_MACHINE)
         self.assertEqual((spec.role, spec.transition, subject_dest(spec)), (Unmarked(), None, None))
         self.assertEqual(spec.arguments, ())
 
@@ -359,23 +363,39 @@ class SpecTest(unittest.TestCase):
         class Command(BaseCommand):
             pass
 
-        spec = spec_from_class("x", Command)
+        spec = spec_from_class("x", Command, EMPTY_MACHINE)
         self.assertEqual((spec.role, spec.transition, subject_dest(spec)), (Marked(), None, None))
 
-    def test_spec_carries_what_the_mark_keeps(self) -> None:
-        @for_ai(transition="propose", keeps=("title",))
+    def test_spec_carries_the_transition_of_the_machine_it_is_tied_to(self) -> None:
+        @for_ai(transition="propose")
         class Command(BaseCommand):
             def add_arguments(self, parser) -> None:
                 parser.add_argument("title")
 
-        spec = spec_from_class("propose", Command)
-        self.assertEqual(spec.role, Tied("propose", NoSubjectArg(), ("title",)))
+        machine = keeping_machine(("title",), "propose")
+        spec = spec_from_class("propose", Command, machine)
+        self.assertEqual(spec.role, TiedTo(machine.transitions[0], NoSubjectArg()))
+        self.assertEqual(spec.role.transition.keeps, ("title",))  # type: ignore[union-attr]
         self.assertIsNone(subject_dest(spec))
+
+    def test_spec_tied_to_a_transition_the_machine_lacks_keeps_the_name_and_the_subject(self) -> None:
+        @for_ai(transition="ghost", subject="sid")
+        class Command(BaseCommand):
+            def add_arguments(self, parser) -> None:
+                parser.add_argument("sid")
+
+        spec = spec_from_class("ghost", Command, EMPTY_MACHINE)
+        self.assertEqual(spec.role, TiedToMissing("ghost", SubjectArg("sid")))
+        self.assertEqual((spec.transition, subject_dest(spec)), ("ghost", "sid"))
 
 
 class CommandsForTest(unittest.TestCase):
     def spec(self, name: str, transition: str | None) -> CommandSpec:
-        return CommandSpec(name, "", (), Marked() if transition is None else Tied(transition))
+        role: Role = (
+            Marked() if transition is None
+            else TiedTo(Transition(transition, ("a",), "a", BOTH), NoSubjectArg())
+        )
+        return CommandSpec(name, "", (), role)
 
     def test_the_commands_of_a_transition_in_the_order_of_their_names(self) -> None:
         specs = {s.name: s for s in (
@@ -391,9 +411,10 @@ class CommandsForTest(unittest.TestCase):
 
 
 class ReturnValueTest(unittest.TestCase):
-    """R11: a dict may be returned only by a marked command (``Marked`` or ``Tied``)."""
+    """R11: a dict may be returned only by a marked command (``Marked``, ``TiedTo`` or ``TiedToMissing``)."""
 
-    ROLES = (Unmarked(), Marked(), Tied("t", SubjectArg("s")))
+    TIED = TiedTo(Transition("t", ("a",), "a", BOTH), SubjectArg("s"))
+    ROLES = (Unmarked(), Marked(), TIED, TiedToMissing("t", SubjectArg("s")))
 
     def spec(self, role: Role) -> CommandSpec:
         return CommandSpec("c", "", (), role)
@@ -406,7 +427,10 @@ class ReturnValueTest(unittest.TestCase):
     def test_dict_only_when_marked(self) -> None:
         self.assertFalse(return_acceptable(self.spec(Unmarked()), {"a": 1}))
         self.assertTrue(return_acceptable(self.spec(Marked()), {"a": 1}))
-        self.assertTrue(return_acceptable(self.spec(Tied("t", SubjectArg("s"))), {"a": 1}))
+        self.assertTrue(return_acceptable(self.spec(self.TIED), {"a": 1}))
+        self.assertTrue(
+            return_acceptable(self.spec(TiedToMissing("t", SubjectArg("s"))), {"a": 1})
+        )
 
     def test_unmarked_dict_problem_names_for_ai(self) -> None:
         why, fix = return_problem(self.spec(Unmarked()), {"a": 1})

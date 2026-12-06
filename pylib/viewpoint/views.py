@@ -4,7 +4,8 @@ The ledger keeps what each transition decided, not the viewpoint. This module
 is the one place that turns a ``Subject`` into a viewpoint (``view_of``) and
 says which viewpoints are in force (``in_force``). Each variant carries the
 state it is in as its ``state`` field. Which fields a step is read for comes
-from ``machine.KEEPS``, the same pairs the commands declare that they keep.
+from ``machine.PROPOSE_STEP.keeps`` and ``machine.REVISE_STEP.keeps``, the
+names each transition declares that it keeps.
 Pure: it reads only ``agentapp.domain`` types.
 """
 
@@ -134,10 +135,10 @@ def view_of(subject: Subject) -> Viewpoint:
     for step in subject.steps:
         match step.transition:
             case machine.PROPOSE:
-                kept = _kept(step, machine.KEEPS[machine.PROPOSE])
+                kept = _kept(step, machine.PROPOSE_STEP.keeps)
                 title, pending = kept[machine.TITLE], kept[machine.CHECK]
             case machine.REVISE:
-                pending = _kept(step, machine.KEEPS[machine.REVISE])[machine.CHECK]
+                pending = _kept(step, machine.REVISE_STEP.keeps)[machine.CHECK]
             case machine.ADOPT:
                 forced, pending = pending, Missing(machine.CHECK)
             case machine.DECLINE | machine.REJECT | machine.RETIRE:

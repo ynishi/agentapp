@@ -3,6 +3,7 @@
 import unittest
 
 from agentapp.domain.actor import DEFAULT_ACTOR
+from agentapp.domain.machine import Machine
 from agentapp.management.base import AiContext, Marked, Unmarked, marker_of
 from agentapp.management.registry import discover, return_acceptable, return_problem
 from tests.management.apps import AppTestCase
@@ -25,7 +26,7 @@ MARKED = (
 class MarkerTest(AppTestCase):
     def test_unmarked_command_returning_a_dict_is_rejected_with_a_fix_naming_for_ai(self) -> None:
         self.add_command("plain", UNMARKED)
-        spec = discover(self.package, self.commands_dir).specs["plain"]
+        spec = discover(self.package, self.commands_dir, Machine((), ())).specs["plain"]
         self.assertEqual(spec.role, Unmarked())
         self.assertFalse(return_acceptable(spec, {"a": 1}))
         why, fix = return_problem(spec, {"a": 1})
@@ -33,7 +34,7 @@ class MarkerTest(AppTestCase):
 
     def test_marked_command_may_return_a_dict(self) -> None:
         self.add_command("marked", MARKED)
-        spec = discover(self.package, self.commands_dir).specs["marked"]
+        spec = discover(self.package, self.commands_dir, Machine((), ())).specs["marked"]
         self.assertEqual(spec.role, Marked())
         self.assertTrue(return_acceptable(spec, {"a": 1}))
 

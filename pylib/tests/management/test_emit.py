@@ -17,7 +17,7 @@ from unittest import mock
 from agentapp.domain.actor import ActorKind, actor_text
 from agentapp.domain.machine import Machine, Transition
 from agentapp.management import emit as emit_module
-from agentapp.management.base import SubjectArg, Tied
+from agentapp.management.base import SubjectArg
 from agentapp.management.contract import (
     HumanOnly,
     Launch,
@@ -39,7 +39,7 @@ from agentapp.management.emit import (
     render_skill,
 )
 from agentapp.management.envelope import envelope_fields
-from agentapp.management.registry import ArgumentSpec, CommandSpec
+from agentapp.management.registry import ArgumentSpec, CommandSpec, TiedTo
 from tests.management.viewpoint_app import (
     HUMAN_ONLY_TRANSITIONS,
     LAUNCH,
@@ -190,11 +190,9 @@ def small_app(*names: str, launch: Launched = Launch(Path("/work/app/run.py"), P
         ArgumentSpec("item", (), True, "the item", True, None),
         ArgumentSpec("why", ("--why",), True, "why", True, None),
     )
-    specs = {n: CommandSpec(n, "", arguments, Tied("sign", SubjectArg("item"))) for n in names}
-    machine = Machine(("a", "b"), (
-        Transition("make", (), "a", frozenset(ActorKind)),
-        Transition("sign", ("a",), "b", HUMAN),
-    ))
+    sign = Transition("sign", ("a",), "b", HUMAN)
+    specs = {n: CommandSpec(n, "", arguments, TiedTo(sign, SubjectArg("item"))) for n in names}
+    machine = Machine(("a", "b"), (Transition("make", (), "a", frozenset(ActorKind)), sign))
     return app_contract("small", "a small app", machine, specs, launch)
 
 

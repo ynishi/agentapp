@@ -25,7 +25,7 @@ READ_COMMANDS = ("checklist", "list", "search", "show", "stats")
 @functools.cache
 def specs() -> Mapping[str, CommandSpec]:
     commands_dir = Path(next(iter(viewpoint.__path__))) / "management" / "commands"
-    found = discover("viewpoint", commands_dir)
+    found = discover("viewpoint", commands_dir, MACHINE)
     assert not found.problems, found.problems
     return found.specs
 

@@ -243,7 +243,7 @@ class MarkerTest(unittest.TestCase):
         class A(BaseCommand):
             pass
 
-        self.assertEqual(marker_of(A), Tied("new", NoSubjectArg(), ()))
+        self.assertEqual(marker_of(A), Tied("new", NoSubjectArg()))
 
     def test_unmarked_class_is_unmarked(self) -> None:
         self.assertEqual(marker_of(Greeter), Unmarked())
@@ -254,20 +254,6 @@ class MarkerTest(unittest.TestCase):
             for_ai(lambda: None)
         with self.assertRaises(ValueError):
             for_ai(subject="x")
-
-    def test_keeps_are_marked_on_the_class_and_need_a_transition(self) -> None:
-        @for_ai(transition="propose", keeps=("title", "check"))
-        class A(BaseCommand):
-            pass
-
-        @for_ai(transition="propose")
-        class B(BaseCommand):
-            pass
-
-        self.assertEqual(marker_of(A), Tied("propose", NoSubjectArg(), ("title", "check")))
-        self.assertEqual(marker_of(B), Tied("propose", NoSubjectArg(), ()))
-        with self.assertRaises(ValueError):
-            for_ai(keeps=("title",))
 
     def test_ai_subjects_fold_the_records_by_id(self) -> None:
         ref = TransitionRef("V-1", "propose", None, "proposed", Fields.of({"title": "T"}))

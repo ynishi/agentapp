@@ -5,7 +5,7 @@ from viewpoint import machine
 from viewpoint.wire import Revision
 
 
-@for_ai(transition=machine.REVISE, subject="viewpoint_id", keeps=machine.KEEPS[machine.REVISE])
+@for_ai(transition=machine.REVISE, subject="viewpoint_id")
 class Command(BaseCommand):
     help = "Propose a new check for an active viewpoint; the current check stays in force until a human adopts it."
 

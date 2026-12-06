@@ -38,15 +38,16 @@ from agentapp.domain.outcome import (
     Status,
     UnusableRun,
 )
+from agentapp.domain.machine import Transition
 from agentapp.domain.plain import plain
 from agentapp.domain.record import Record
 from agentapp.domain.refusal import NeedsHuman
-from agentapp.management.base import BaseCommand, SubjectArg, Tied
+from agentapp.management.base import BaseCommand, SubjectArg
 from agentapp.management.builtin import BuiltinContext, Plan
 from agentapp.management.commands import builtin_specs
 from agentapp.management.contract import Launch
 from agentapp.management.envelope import envelope, to_wire
-from agentapp.management.registry import ArgumentSpec, CommandSpec, subject_dest
+from agentapp.management.registry import ArgumentSpec, CommandSpec, TiedTo, subject_dest
 
 JSON_SCHEMA = "https://json-schema.org/draft/2020-12/schema"
 
@@ -88,7 +89,8 @@ def sample_specs() -> Mapping[str, CommandSpec]:
         ArgumentSpec("mode", ("--mode",), False, "how", True, ("fast", "slow")),
         ArgumentSpec("force", ("--force",), False, "skip checks", False, None),
     )
-    return {"c": CommandSpec("c", "a sample", arguments, Tied("t", SubjectArg("plan_id")))}
+    transition = Transition("t", ("a",), "b", frozenset({ActorKind.AI}))
+    return {"c": CommandSpec("c", "a sample", arguments, TiedTo(transition, SubjectArg("plan_id")))}
 
 
 def sample_launch() -> Launch:

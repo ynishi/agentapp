@@ -5,7 +5,7 @@ from viewpoint import machine
 from viewpoint.wire import NewViewpoint
 
 
-@for_ai(transition=machine.PROPOSE, keeps=machine.KEEPS[machine.PROPOSE])
+@for_ai(transition=machine.PROPOSE)
 class Command(BaseCommand):
     help = "Propose a review viewpoint (it is not in force until a human adopts it)."
 

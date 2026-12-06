@@ -4,8 +4,10 @@ import shlex
 import unittest
 from pathlib import Path
 
+from agentapp.domain.actor import ActorKind
+from agentapp.domain.machine import Transition
 from agentapp.infra.actor_env import ENV_VAR
-from agentapp.management.base import NoSubjectArg, SubjectArg, Tied
+from agentapp.management.base import NoSubjectArg, SubjectArg
 from agentapp.management.contract import (
     CommandLine,
     Launch,
@@ -17,7 +19,7 @@ from agentapp.management.contract import (
     command_line,
     hand_off,
 )
-from agentapp.management.registry import ArgumentSpec, CommandSpec
+from agentapp.management.registry import ArgumentSpec, CommandSpec, TiedTo
 
 
 def positional(dest: str, required: bool = True, choices: tuple[str, ...] | None = None) -> ArgumentSpec:
@@ -38,7 +40,8 @@ def command(
     name: str, transition: str, subject_arg: str | None, *arguments: ArgumentSpec
 ) -> CommandSpec:
     subject = NoSubjectArg() if subject_arg is None else SubjectArg(subject_arg)
-    return CommandSpec(name, "", arguments, Tied(transition, subject))
+    taken = Transition(transition, ("a",), "b", frozenset({ActorKind.AI}))
+    return CommandSpec(name, "", arguments, TiedTo(taken, subject))
 
 
 def specs(*found: CommandSpec) -> dict[str, CommandSpec]:

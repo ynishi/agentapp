@@ -106,9 +106,9 @@ def digested(envelope: dict[str, Any]) -> dict[str, Any]:
     return {**envelope, "data": {**data, "content": shown}}
 
 
-def app_specs(package: ModuleType) -> Mapping[str, CommandSpec]:
+def app_specs(package: ModuleType, machine: Machine) -> Mapping[str, CommandSpec]:
     directory = Path(next(iter(package.__path__))) / "management" / "commands"
-    found = discover(package.__name__, directory)
+    found = discover(package.__name__, directory, machine)
     if found.problems:  # not ``assert``: ``python -O`` would drop it
         raise AssertionError(found.problems)
     return found.specs
@@ -243,7 +243,7 @@ class LaunchDependentTest(GoldenCase):
 
     def contract_of(self, package: ModuleType, machine: Machine, launch: Launched):  # type: ignore[no-untyped-def]
         return app_contract(
-            package.__name__, summary_of(package), machine, app_specs(package), launch
+            package.__name__, summary_of(package), machine, app_specs(package, machine), launch
         )
 
     def test_the_guide_data_with_and_without_a_launch(self) -> None:
@@ -257,7 +257,7 @@ class LaunchDependentTest(GoldenCase):
         self.assertGolden("guide_launch", data, 2)
 
     def test_next_steps_with_a_hand_off_line_none_and_no_command(self) -> None:
-        plan_specs = app_specs(plan_app)
+        plan_specs = app_specs(plan_app, PLAN_MACHINE)
         without_commands = {n: s for n, s in plan_specs.items() if n not in ("approve", "reject")}
         both = frozenset({ActorKind.AI, ActorKind.HUMAN})
         ai_only = Machine(
@@ -273,7 +273,7 @@ class LaunchDependentTest(GoldenCase):
             ("a human step, no command takes it", PLAN_MACHINE, without_commands, LAUNCH, "proposed", AI, "P-1"),
             ("a step the actor may take", PLAN_MACHINE, plan_specs, LAUNCH, "draft", HUMAN, "P-2"),
             ("a step that creates a subject", PLAN_MACHINE, plan_specs, LAUNCH, None, AI, None),
-            ("human steps of the viewpoint machine", VIEWPOINT_MACHINE, app_specs(viewpoint_app), LAUNCH, "revising", AI, "V-1"),
+            ("human steps of the viewpoint machine", VIEWPOINT_MACHINE, app_specs(viewpoint_app, VIEWPOINT_MACHINE), LAUNCH, "revising", AI, "V-1"),
             ("a step for another kind of actor", ai_only, plan_specs, LAUNCH, "a", HUMAN, "S-1"),
         ]
         rows = [

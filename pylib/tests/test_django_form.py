@@ -4,6 +4,7 @@ import ast
 import unittest
 from pathlib import Path
 
+from agentapp.domain.machine import Machine
 from agentapp.management.base import CommandError, Unmarked
 from agentapp.management.registry import (
     discover,
@@ -20,7 +21,7 @@ class DocumentedFormTest(AppTestCase):
     def test_hello_is_discovered_and_its_class_loads_unchanged(self) -> None:
         self.add_command("hello", HELLO)
         self.assertEqual(find_commands(self.commands_dir), ["hello"])
-        found = discover(self.package, self.commands_dir)
+        found = discover(self.package, self.commands_dir, Machine((), ()))
         self.assertEqual(found.problems, ())
         spec = found.specs["hello"]
         self.assertEqual(spec.role, Unmarked())

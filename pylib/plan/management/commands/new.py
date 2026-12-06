@@ -5,7 +5,7 @@ from plan import machine
 from plan.wire import Created
 
 
-@for_ai(transition=machine.NEW, keeps=machine.KEEPS[machine.NEW])
+@for_ai(transition=machine.NEW)
 class Command(BaseCommand):
     help = "Create a plan in draft."
 

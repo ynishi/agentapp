@@ -13,12 +13,29 @@ from agentapp.domain.refusal import Allowed, NeedsHuman, NotForActor, StateDiffe
 
 @dataclass(frozen=True)
 class Transition:
-    """``from_states`` empty means the transition creates a new subject."""
+    """``from_states`` empty means the transition creates a new subject.
+
+    ``keeps`` names the values the transition's record keeps: the dests of the
+    arguments of every command tied to it. What is kept is the parsed input, so
+    a reader sees what was asked for.
+    """
 
     name: str
     from_states: tuple[str, ...]
     to_state: str
     actors: frozenset[ActorKind]
+    keeps: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if isinstance(self.keeps, str):  # tuple("title") would keep 't', 'i', 't', 'l', 'e'
+            raise TypeError(f"keeps of {self.name!r} must be a tuple of names, such as ({self.keeps!r},)")
+        # A list would leave the transition unhashable and unequal to the same
+        # transition built with a tuple, so it is held as a tuple.
+        object.__setattr__(self, "keeps", tuple(self.keeps))
+        if not all(isinstance(kept, str) for kept in self.keeps):
+            raise TypeError(f"keeps of {self.name!r} must name its values with str, got {self.keeps!r}")
+        if len(set(self.keeps)) != len(self.keeps):
+            raise ValueError(f"keeps of {self.name!r} names a value twice: {self.keeps!r}")
 
     @property
     def creates(self) -> bool:
@@ -34,6 +51,14 @@ class Transition:
 class Machine:
     states: tuple[str, ...]
     transitions: tuple[Transition, ...]
+
+    def __post_init__(self) -> None:
+        # find returns the first of a name, so a second one (with other keeps,
+        # say) would be read by nothing.
+        names = [t.name for t in self.transitions]
+        twice = sorted({name for name in names if names.count(name) > 1})
+        if twice:
+            raise ValueError(f"a machine names each transition once; named twice: {twice!r}")
 
     def find(self, name: str) -> Transition | None:
         return next((t for t in self.transitions if t.name == name), None)
@@ -147,8 +172,8 @@ def judge(state: str | None, transition: Transition, actor: Actor) -> Verdict:
     """R1: allow only if the state fits the transition and the actor kind may.
 
     ``transition`` is a value already found in the machine: finding it by name
-    is ``Machine.find``'s job, done once where a run is resolved, so a name the
-    machine lacks never reaches a verdict.
+    is ``Machine.find``'s job, done once, by discovery, which resolves every
+    command of a run, so a name the machine lacks never reaches a verdict.
     """
     return _verdict(transition, state, actor)
 

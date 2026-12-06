@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib
 
+from agentapp.domain.machine import Machine
 from agentapp.management.registry import BUILTIN_NAMES, CommandSpec, spec_from_class
 
 
@@ -20,5 +21,9 @@ def builtin_class(name: str):  # type: ignore[no-untyped-def]
 
 
 def builtin_specs() -> dict[str, CommandSpec]:
-    """The CommandSpec of every built-in, by name, in name order."""
-    return {n: spec_from_class(n, builtin_class(n)) for n in sorted(BUILTIN_NAMES)}
+    """The CommandSpec of every built-in, by name, in name order.
+
+    A built-in is never tied to a transition, so there is no machine to resolve
+    against.
+    """
+    return {n: spec_from_class(n, builtin_class(n), Machine((), ())) for n in sorted(BUILTIN_NAMES)}

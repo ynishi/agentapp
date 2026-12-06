@@ -16,8 +16,6 @@ while a viewpoint is ``revising``, so an AI can change what is proposed but can
 no longer take a viewpoint out of force on its own.
 """
 
-from typing import Mapping
-
 from agentapp.domain.actor import ActorKind
 from agentapp.domain.machine import Machine, Transition
 
@@ -42,17 +40,18 @@ RETIRE = "retire"
 TITLE = "title"
 CHECK = "check"
 
-# Which fields each transition keeps in its record: the commands declare them
-# with ``for_ai(keeps=KEEPS[...])``, and ``views`` reads them back from here.
-KEEPS: Mapping[str, tuple[str, ...]] = {PROPOSE: (TITLE, CHECK), REVISE: (CHECK,)}
+# The two transitions that keep fields in their record: each declares which in
+# its ``keeps``, and ``views`` reads them back from here.
+PROPOSE_STEP = Transition(PROPOSE, (), PROPOSED, BOTH, keeps=(TITLE, CHECK))
+REVISE_STEP = Transition(REVISE, (ACTIVE,), REVISING, BOTH, keeps=(CHECK,))
 
 MACHINE = Machine(
     (PROPOSED, ACTIVE, REVISING, REJECTED, RETIRED),
     (
-        Transition(PROPOSE, (), PROPOSED, BOTH),
+        PROPOSE_STEP,
         Transition(ADOPT, (PROPOSED, REVISING), ACTIVE, HUMAN_ONLY),
         Transition(REJECT, (PROPOSED,), REJECTED, HUMAN_ONLY),
-        Transition(REVISE, (ACTIVE,), REVISING, BOTH),
+        REVISE_STEP,
         Transition(DECLINE, (REVISING,), ACTIVE, HUMAN_ONLY),
         Transition(RETIRE, (ACTIVE, REVISING), RETIRED, HUMAN_ONLY),
     ),

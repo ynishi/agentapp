@@ -120,12 +120,12 @@ class RefusalTest(RunAppCase):
         envelope = self.cli("ghost", "P-1").envelope
         self.assertEqual((envelope["status"], envelope["next"]), ("unusable", []))
 
-    def test_a_value_that_cannot_be_kept_is_reported_before_a_transition_the_machine_lacks(
+    def test_a_transition_the_machine_lacks_is_reported_before_a_value_that_cannot_be_kept(
         self,
     ) -> None:
         self.add_command("ghost", (
             "from agentapp.management.base import BaseCommand, for_ai\n"
-            "@for_ai(transition='ghost', subject='plan_id', keeps=('weight',))\n"
+            "@for_ai(transition='ghost', subject='plan_id')\n"
             "class Command(BaseCommand):\n"
             "    def add_arguments(self, parser):\n"
             "        parser.add_argument('plan_id')\n"
@@ -135,7 +135,10 @@ class RefusalTest(RunAppCase):
         ))
         envelope = self.cli("ghost", "P-1", "--weight", "nan").envelope
         self.assertEqual(envelope["status"], "unusable")
-        self.assertEqual(envelope["error"]["what"], "'ghost' cannot keep the argument 'weight'")
+        self.assertEqual(
+            envelope["error"]["what"],
+            "'ghost' is tied to the transition 'ghost', which the machine lacks",
+        )
         self.assertEqual(len(self.ledger.stored), 1)
 
     def test_a_command_that_moves_a_subject_but_names_none_is_unusable(self) -> None:

@@ -159,7 +159,8 @@ def fields_error(name: str, exc: FieldError) -> ErrorInfo:
     return ErrorInfo(
         f"'{name}' cannot keep the argument '{exc.name}'", exc.why,
         f"give '{exc.name}' a scalar value (a str, int, float or bool; a float must be "
-        "finite); if the command can never parse it to one, take it out of keeps",
+        "finite); if the command can never parse it to one, take it out of the "
+        "transition's keeps in the machine",
     )
 
 

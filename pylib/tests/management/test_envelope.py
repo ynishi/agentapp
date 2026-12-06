@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from agentapp.domain.actor import ActorKind
+from agentapp.domain.machine import Transition
 from agentapp.domain.outcome import (
     AppliedRun,
     ErrorInfo,
@@ -20,7 +21,7 @@ from agentapp.domain.outcome import (
 )
 from agentapp.domain.refusal import Allowed, NeedsHuman, NotForActor, StepVerdict
 from agentapp.infra.actor_env import ENV_VAR
-from agentapp.management.base import SubjectArg, Tied
+from agentapp.management.base import SubjectArg
 from agentapp.management.contract import (
     Launch,
     Launched,
@@ -42,7 +43,7 @@ from agentapp.management.envelope import (
     step_wire,
     to_wire,
 )
-from agentapp.management.registry import ArgumentSpec, CommandSpec
+from agentapp.management.registry import ArgumentSpec, CommandSpec, TiedTo
 from tests.runapps import HUMAN, RunAppCase
 
 LAUNCH = Launch(Path("/work/app/manage.py"), Path("/work/app"))
@@ -53,7 +54,10 @@ APPROVE = CommandSpec(
         ArgumentSpec("reason", ("--reason",), True, "why", True, None),
         ArgumentSpec("mode", ("--mode",), False, "how", True, ("fast", "slow")),
         ArgumentSpec("force", ("--force",), False, "skip checks", False, None),
-    ), Tied("approve", SubjectArg("plan_id")),
+    ), TiedTo(
+        Transition("approve", ("proposed",), "approved", frozenset({ActorKind.HUMAN})),
+        SubjectArg("plan_id"),
+    ),
 )
 SPECS = {"approve": APPROVE}
 

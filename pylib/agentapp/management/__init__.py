@@ -74,7 +74,6 @@ from agentapp.management.base import (
     Refused,
     Parsed,
     SubjectArg,
-    Tied,
     Unmarked,
     parse_call,
     refuse_unsupported_flags,
@@ -88,6 +87,8 @@ from agentapp.management.registry import (
     BUILTIN_NAMES,
     CommandSpec,
     Discovery,
+    TiedTo,
+    TiedToMissing,
     discover,
     load_command_class,
     quiet,
@@ -234,7 +235,7 @@ class _Prepared:
 
 
 def _resolve(binding: Binding, name: str) -> tuple[Discovery, CommandSpec | None, ErrorInfo | None]:
-    discovery = discover(binding.app.package, binding.app.commands_dir)
+    discovery = discover(binding.app.package, binding.app.commands_dir, binding.app.machine)
     if discovery.fatal:
         return discovery, None, adapt.problem_error(discovery.fatal[0])
     if name in BUILTIN_NAMES:
@@ -303,41 +304,46 @@ def _prepare_resolved(
     match spec.role:
         case Unmarked() | Marked():
             body = Plain(execute)
-        case Tied() as tied:
+        case TiedTo() | TiedToMissing() as tied:
             flag = next(
                 (a.flags[0] for a in spec.arguments
                  if isinstance(tied.subject, SubjectArg) and a.dest == tied.subject.dest and a.flags),
                 None,
             )
-            body = _tied_body(binding.app.machine, name, tied, read, execute, flag)
+            body = _tied_body(name, tied, read, execute, flag)
         case unknown:
             assert_never(unknown)
     return _Prepared(Call(name, record_args, body), box)
 
 
 def _tied_body(
-    machine: Machine,
     name: str,
-    tied: Tied,
+    tied: TiedTo | TiedToMissing,
     read: Parsed,
     execute: Executor,
     subject_flag: str | None = None,
 ) -> Unresolved | Changing:
     """The one place that decides what a tied command changes, in this order.
 
-    The kept values first (``Fields.of`` judges them), then the transition by
-    name (``Machine.find``, the only lookup by name), then the subject value,
-    then which kind of change it is. ``subject_flag`` is the option string of
-    the subject argument (``None`` for a positional one), for the error that
-    asks the caller for the id.
+    The transition first: discovery has already looked it up by name, so a
+    ``TiedToMissing`` is the machine lacking it, and that is reported before
+    anything else. Then the kept values (the transition's ``keeps``;
+    ``Fields.of`` judges them), then the subject value, then which kind of
+    change it is. ``subject_flag`` is the option string of the subject argument
+    (``None`` for a positional one), for the error that asks the caller for the
+    id.
     """
+    match tied:
+        case TiedToMissing(name=missing):
+            return Unresolved(adapt.missing_transition_error(name, missing))
+        case TiedTo(transition=transition):
+            pass
+        case unknown:
+            assert_never(unknown)
     try:
-        fields = Fields.of({kept: read.values.get(kept) for kept in tied.keeps})
+        fields = Fields.of({kept: read.values.get(kept) for kept in transition.keeps})
     except FieldError as exc:  # whether a value may be kept is Fields.of's call, not ours
         return Unresolved(adapt.fields_error(name, exc))
-    transition = machine.find(tied.transition)
-    if transition is None:
-        return Unresolved(adapt.missing_transition_error(name, tied.transition))
     match tied.subject:
         case SubjectArg(dest=dest):
             value = read.options.get(dest)
@@ -431,7 +437,7 @@ def _cli_parser(rest: list[str]) -> Callable[[CommandParser], Parsed]:
 
 def help_text(binding: Binding) -> str:
     """The four sentences, then the commands: the machine's order first, then built-ins."""
-    discovery = discover(binding.app.package, binding.app.commands_dir)
+    discovery = discover(binding.app.package, binding.app.commands_dir, binding.app.machine)
     order = {t.name: i for i, t in enumerate(binding.app.machine.transitions)}
     specs = discovery.specs
     names = sorted(specs, key=lambda n: (order.get(specs[n].transition or "", len(order)), n))
