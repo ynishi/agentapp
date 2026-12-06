@@ -298,20 +298,32 @@ def _prepare_resolved(
         case Unmarked() | Marked():
             body = Plain(execute)
         case Tied() as tied:
-            body = _tied_body(binding.app.machine, name, tied, read, execute)
+            flag = next(
+                (a.flags[0] for a in spec.arguments
+                 if isinstance(tied.subject, SubjectArg) and a.dest == tied.subject.dest and a.flags),
+                None,
+            )
+            body = _tied_body(binding.app.machine, name, tied, read, execute, flag)
         case unknown:
             assert_never(unknown)
     return _Prepared(Call(name, record_args, body), box)
 
 
 def _tied_body(
-    machine: Machine, name: str, tied: Tied, read: Parsed, execute: Executor
+    machine: Machine,
+    name: str,
+    tied: Tied,
+    read: Parsed,
+    execute: Executor,
+    subject_flag: str | None = None,
 ) -> Unresolved | Changing:
     """The one place that decides what a tied command changes, in this order.
 
     The kept values first (``Fields.of`` judges them), then the transition by
     name (``Machine.find``, the only lookup by name), then the subject value,
-    then which kind of change it is.
+    then which kind of change it is. ``subject_flag`` is the option string of
+    the subject argument (``None`` for a positional one), for the error that
+    asks the caller for the id.
     """
     try:
         fields = Fields.of({kept: read.values.get(kept) for kept in tied.keeps})
@@ -323,6 +335,11 @@ def _tied_body(
     match tied.subject:
         case SubjectArg(dest=dest):
             value = read.options.get(dest)
+            if isinstance(value, (list, tuple, set, frozenset, dict)):
+                # Discovery refuses a subject argument parsed into a list, but a
+                # keyword from code (or a ``type=``) can still give one: one id
+                # names one subject, and the text of a list names none.
+                return Unresolved(adapt.subject_not_one_error(name, dest))
         case NoSubjectArg():
             value = None
         case unknown:
@@ -337,8 +354,12 @@ def _tied_body(
             CreatesNamed(transition, subject, fields) if subject
             else Creates(transition, fields)
         )
-    elif subject is not None:
+    elif subject:
         change = Moves(transition, subject, fields)
+    elif isinstance(tied.subject, SubjectArg):
+        # The command has the argument, and the caller left it out or gave an
+        # empty id: the caller's to fix, not the app's.
+        return Unresolved(adapt.subject_not_given_error(name, tied.subject.dest, subject_flag))
     else:
         return Unresolved(adapt.no_subject_error(name, transition.name))
     return Changing(execute, change)

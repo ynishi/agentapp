@@ -181,6 +181,29 @@ def no_subject_error(name: str, transition: str) -> ErrorInfo:
     )
 
 
+def subject_not_given_error(name: str, dest: str, flag: str | None = None) -> ErrorInfo:
+    """The command moves a subject, and the caller gave no id (or an empty one) for it.
+
+    ``flag`` is the option string on the command line; from code the keyword
+    is ``dest``, so an option names both.
+    """
+    where = dest if flag is None else f"{flag} ({dest} from code)"
+    return ErrorInfo(
+        f"'{name}' needs the id of the subject it changes",
+        f"{dest} was not given, or was empty",
+        f"give {where} the id of an existing subject; status lists them",
+    )
+
+
+def subject_not_one_error(name: str, dest: str) -> ErrorInfo:
+    """The subject argument holds a collection, where one id names one subject."""
+    return ErrorInfo(
+        f"'{name}' needs one id for the subject it changes",
+        f"{dest} holds a list or other collection, not one id",
+        f"give {dest} one id (a string)",
+    )
+
+
 def construct_error(name: str, exc: BaseException) -> ErrorInfo:
     return ErrorInfo(
         f"command '{name}' could not be set up", f"{type(exc).__name__}: {exc}",

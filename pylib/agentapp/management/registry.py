@@ -7,6 +7,7 @@ Discovery never raises for a bad command module: what is wrong is reported as a
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import importlib
 import pkgutil
@@ -38,6 +39,19 @@ class ArgumentSpec:
     help: str
     takes_value: bool  # False for a flag such as ``--loud`` (store_true)
     choices: tuple[str, ...] | None  # the values the parser accepts, if it limits them
+    takes_list: bool = False  # the parsed value is a list (``nargs`` of ``*``, ``+`` or a number, or ``append``)
+
+
+def _takes_list(action: argparse.Action) -> bool:
+    """Whether argparse parses ``action`` into a list rather than one value.
+
+    ``nargs`` of ``None`` or ``?`` gives one value and ``0`` gives a constant;
+    any other ``nargs`` gives a list, and so does an action that appends or
+    extends.
+    """
+    if isinstance(action, (argparse._AppendAction, argparse._AppendConstAction, argparse._ExtendAction)):
+        return True
+    return action.nargs not in (None, argparse.OPTIONAL, 0)
 
 
 @dataclass(frozen=True)
@@ -145,6 +159,7 @@ def spec_from_class(name: str, command: type[BaseCommand]) -> CommandSpec:
             a.dest, tuple(a.option_strings), bool(a.required), a.help or "",
             a.nargs != 0,
             None if a.choices is None else tuple(str(c) for c in a.choices),
+            _takes_list(a),
         )
         for a in parser._actions
         if a.dest not in DEFAULT_OPTION_DESTS
@@ -300,6 +315,14 @@ def _subject_problem(spec: CommandSpec, tied: Tied) -> CommandProblem | None:
             f"for_ai(subject={dest!r}) is a flag without a value",
             "make subject an argument that takes the subject's id",
         )
+    if subject.takes_list:
+        # One id names one subject; a list would become the text of the list.
+        return CommandProblem(
+            name,
+            f"command '{name}' names a subject argument that takes a list",
+            f"for_ai(subject={dest!r}) is parsed into a list (nargs or append)",
+            "make subject an argument that takes one id",
+        )
     return None
 
 
@@ -322,6 +345,9 @@ def _keeps_problem(spec: CommandSpec, tied: Tied) -> CommandProblem | None:
         elif not argument.takes_value:
             why = f"'{kept}' is a flag that takes no value"
             fix = "keep only arguments that take a value"
+        elif argument.takes_list:
+            why = f"'{kept}' is parsed into a list (nargs or append), and a kept value is one value"
+            fix = "keep only arguments that take one value"
         elif not argument.required:
             why = f"'{kept}' is not required, so it may not be given"
             fix = "make it required (or a positional argument), or leave it out of keeps"

@@ -156,13 +156,14 @@ class KeepsInTheLedgerTest(KeepsCase):
         self.assertEqual(record.transition.fields.pairs, ())
         self.assertNotIn("fields", record.to_dict()["transition"])
 
-    def test_a_value_a_record_cannot_hold_makes_the_run_unusable_before_handle(self) -> None:
+    def test_keeping_an_argument_parsed_into_a_list_is_found_at_discovery(self) -> None:
         self.cli("propose", "T", "--check", "c")
         result = self.cli("tag", "V-1", "a", "b")
         envelope = result.envelope
         self.assertEqual((result.code, envelope["status"]), (2, "unusable"))
-        self.assertIn("labels", envelope["error"]["what"])
-        self.assertIn("scalar", envelope["error"]["fix"])
+        self.assertIn("keeps an argument it cannot", envelope["error"]["what"])
+        self.assertIn("labels", envelope["error"]["why"])
+        self.assertIn("one value", envelope["error"]["fix"])
         last = self.ledger.stored[-1]
         self.assertEqual((last.status, last.transition), (Status.UNUSABLE, None))
         self.assertEqual(len(self.ledger.stored), 2)

@@ -195,6 +195,48 @@ class CallBodyTest(RunAppCase):
         subjects = [r.transition.subject for r in self.ledger.stored if r.transition]
         self.assertEqual(subjects, ["M-1"])
 
+    def test_an_empty_or_missing_id_for_an_existing_subject_asks_for_the_id(self) -> None:
+        """A moving command given no id names no subject: the caller is told to give one."""
+        self.add_command("nudge", (
+            "from agentapp.management.base import BaseCommand, for_ai\n"
+            "@for_ai(transition='propose', subject='plan_id')\n"
+            "class Command(BaseCommand):\n"
+            "    def add_arguments(self, parser):\n"
+            "        parser.add_argument('--plan-id', dest='plan_id')\n"
+            "    def handle(self, *args, **options):\n"
+            "        return {}\n"
+        ))
+        self.cli("new", "P-1")
+        for words in (("nudge", "--plan-id", ""), ("nudge",), ("propose", "")):
+            with self.subTest(words):
+                envelope = self.cli(*words).envelope
+                self.assertEqual(envelope["status"], "unusable")
+                self.assertIn("needs the id of the subject", envelope["error"]["what"])
+                self.assertIn("plan_id", envelope["error"]["fix"])
+                self.assertEqual(envelope["next"], [])
+        self.assertIn("--plan-id", self.cli("nudge").envelope["error"]["fix"])
+        moved = [r.transition.subject for r in self.ledger.stored if r.transition]
+        self.assertEqual(moved, ["P-1"])
+
+    def test_a_list_given_from_code_for_the_subject_is_not_taken_as_an_id(self) -> None:
+        """Discovery cannot see a keyword from code: a list there names no subject."""
+        self.add_command("nudge", (
+            "from agentapp.management.base import BaseCommand, for_ai\n"
+            "@for_ai(transition='propose', subject='plan_id')\n"
+            "class Command(BaseCommand):\n"
+            "    def add_arguments(self, parser):\n"
+            "        parser.add_argument('--plan-id', dest='plan_id')\n"
+            "    def handle(self, *args, **options):\n"
+            "        return {}\n"
+        ))
+        self.cli("new", "P-1")
+        with management.use_app(self.package, runtime=self.runtime):
+            outcome = management.run_command("nudge", plan_id=["P-1"])
+        self.assertEqual(outcome.status, Status.UNUSABLE)
+        self.assertIn("one id", outcome.result.error.what)  # type: ignore[union-attr]
+        moved = [r.transition.subject for r in self.ledger.stored if r.transition]
+        self.assertEqual(moved, ["P-1"])
+
     def test_a_transition_of_an_existing_subject_moves_it(self) -> None:
         change = self.change("propose", "P-1")
         self.assertIsInstance(change, Moves)

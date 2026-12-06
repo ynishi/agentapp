@@ -148,6 +148,41 @@ class DiscoverTest(AppTestCase):
         self.assertEqual(found.specs, {})
         self.assertIn("takes no value", found.problems[0].what)
 
+    def test_subject_must_take_one_value_not_a_list(self) -> None:
+        for name, argument in (
+            ("many", "parser.add_argument('sid', nargs='+')"),
+            ("one_list", "parser.add_argument('sid', nargs=1)"),
+            ("appended", "parser.add_argument('--sid', action='append')"),
+        ):
+            with self.subTest(name):
+                self.add_command(
+                    name,
+                    "from agentapp.management.base import BaseCommand, for_ai\n"
+                    "@for_ai(transition='go', subject='sid')\n"
+                    "class Command(BaseCommand):\n"
+                    "    def add_arguments(self, parser):\n"
+                    f"        {argument}\n"
+                    "    def handle(self, *a, **o):\n        return {}\n",
+                )
+        found = discover(self.package, self.commands_dir)
+        self.assertEqual(found.specs, {})
+        self.assertEqual(len(found.problems), 3)
+        for problem in found.problems:
+            self.assertIn("takes a list", problem.what)
+
+    def test_an_optional_value_is_one_value_not_a_list(self) -> None:
+        self.add_command(
+            "maybe",
+            "from agentapp.management.base import BaseCommand, for_ai\n"
+            "@for_ai(transition='go', subject='sid')\n"
+            "class Command(BaseCommand):\n"
+            "    def add_arguments(self, parser):\n"
+            "        parser.add_argument('sid', nargs='?')\n"
+            "    def handle(self, *a, **o):\n        return {}\n",
+        )
+        found = discover(self.package, self.commands_dir)
+        self.assertEqual((list(found.specs), found.problems), (["maybe"], ()))
+
     def test_no_commands_package_means_no_commands(self) -> None:
         found = discover(self.package, self.root / "nowhere")
         self.assertEqual((found.specs, found.problems), ({}, ()))
