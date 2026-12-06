@@ -1,0 +1,65 @@
+{
+  "actor": "Yutaka Nishimura",
+  "artifacts": [
+    {
+      "hash": "sha256:796df396d1edc34e08c9d6be70cfeccad360c67350d9c046adf52419cbe44511",
+      "link": "cases",
+      "name": "python/tests/test_transitions.py::RefusalTest::test_a_command_tied_to_a_transition_the_machine_lacks_is_unusable",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:97960ab324e5e0b7ca3f6ad9b16bb20b4b8f2adebe6ccb051c809b1563c37e49",
+      "link": "cases",
+      "name": "python/tests/test_transitions.py::RefusalTest::test_a_command_tied_to_a_transition_the_machine_lacks_offers_no_next_steps",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "address": "9bdbba9e6a44fb2995a2a11e6999d8c518874d03",
+      "hash": "sha256:681c019f3b89d0995e36e8c1448da07ebc2f3b94a433a264aa61b4bf9b646ac0",
+      "link": "tests",
+      "name": "python/tests/infra/test_ledger_golden.py",
+      "space": "file",
+      "state": "present"
+    },
+    {
+      "address": "c60f8887aac459eb8b1d6c6c2bad195c0f8ff1bc",
+      "hash": "sha256:9c1f14ba77293fe6d7b72a9ae50d240fab509552ae7cbbbe81d6c54df20e0e35",
+      "link": "tests",
+      "name": "python/tests/management/test_wire_golden.py",
+      "space": "file",
+      "state": "present"
+    }
+  ],
+  "at": 1796559511344,
+  "expires": null,
+  "frame": [
+    {
+      "address": "79b048eaeb10344afdfc28b0b55aa843c1b8c85c",
+      "hash": "sha256:9ac57579377954f230a81d00f21bd0f2d26033be4c93f905377065ae8576dc66",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "15"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a2457b-f6da-7389-80a5-1cb4de45925e"
+    }
+  ],
+  "id": "01a24b4a-a1bb-70f4-9d31-d5eb5467187c",
+  "kind": "decision",
+  "reason": "read V-1 to V-12 after the Python code moved from pylib/ to python/; only the path prefix of their cases and text changed, the tests and claims are the same, and they hold",
+  "revision": "cf4006e12e1cbf2c60cfcaf140f8d779052f9881",
+  "seen": "sha256:a2ce695cf397aa963662d0fd345ddfd838bc6f5fedaa436c2ddb7dc2296bb0c8",
+  "seen_address": "fdd094adbee46ee05caaab4773c7d58a2f597f31",
+  "subject": "01a2457b-f6da-7389-80a5-1cb581b2144a",
+  "v": 1,
+  "verb": "approve"
+}

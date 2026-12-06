@@ -1,0 +1,265 @@
+{
+  "actor": "Yutaka Nishimura",
+  "artifacts": [
+    {
+      "hash": "sha256:091346a97085e4189954fa7bd629874d38a5e4df26296c3e37648d048aca5648",
+      "link": "cases",
+      "name": "python/tests/infra/test_ledger_file.py::FileLedgerTest::test_a_complete_last_line_without_its_newline_is_cut_short",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:73466dd82d1484397438f3a799f34aa39e86f4c9e3224bc8e6648faf50e7ce31",
+      "link": "cases",
+      "name": "python/tests/infra/test_ledger_file.py::FileLedgerTest::test_a_removed_ledger_file_is_missing_not_a_new_empty_ledger",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:92ed7a6d4dc34d64f51d664e864135041e5c2225a83059a1f686f840f36e1b25",
+      "link": "cases",
+      "name": "python/tests/infra/test_ledger_file.py::FileLedgerTest::test_two_processes_append_concurrently_and_chain_holds",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:d0996ee3e65129be22840b64350c9279c4cbe51b6ec9d7f4761cef862d19b426",
+      "link": "cases",
+      "name": "python/tests/management/test_registry.py::DiscoverTest::test_builtin_name_clash_is_a_fatal_problem_not_a_crash",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:4b11086beb5ded27eca8c5d1ff75dbd240b75f7d923072169308b774e77d7912",
+      "link": "cases",
+      "name": "python/tests/test_run.py::BrokenLedgerTest::test_r14_a_cut_short_last_line_in_a_file_ledger_stops_the_next_run",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:e206c63798c6fb9a5ddcc565dfff197b478f054b94f2ae33c9e048b4bd89147d",
+      "link": "cases",
+      "name": "python/tests/test_run.py::BrokenLedgerTest::test_r14_a_ledger_that_fails_its_chain_makes_the_run_unusable_and_runs_nothing",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:50657957f4c5db6754e34579c7ba1598a8fe94e913a3bddddbe6d82bb65a8254",
+      "link": "cases",
+      "name": "python/tests/test_run.py::BrokenLedgerTest::test_r14_a_malformed_actor_setting_is_unusable_and_runs_nothing",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:28ef16dd082b2692fab46052389671604612bda414498c452cb9eb2a9529cf88",
+      "link": "cases",
+      "name": "python/tests/test_run.py::BrokenLedgerTest::test_r14_a_missing_ledger_is_unusable_with_a_fix_and_runs_nothing",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:51e5e6078d226f5aef658cfda1ba8f379cbdd08ba6f06658893c232ecb43a883",
+      "link": "cases",
+      "name": "python/tests/test_run.py::ExecutorTest::test_a_plain_executor_gets_the_actor_and_the_records_and_no_state",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:d2bdbd12cc8c47863e0aa48b747439c29e6d0f0c867cab87975b8484d8061b99",
+      "link": "cases",
+      "name": "python/tests/test_run.py::ExecutorTest::test_a_tied_executor_of_a_creating_run_gets_the_next_id_decided_in_the_lock",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:3dc0a97913556c169b8bcd98fbfbc9022528c4917ffd19de46fa7b96e7ffecc0",
+      "link": "cases",
+      "name": "python/tests/test_run.py::FoldedStateTest::test_a_creating_command_given_the_id_of_an_existing_subject_is_refused",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:45bdf2ff427e0c1d9975abe274a43546aa87bae084d1d6b3fba8cf19fcc7dbfd",
+      "link": "cases",
+      "name": "python/tests/test_run.py::FoldedStateTest::test_a_creating_run_given_no_id_gets_the_next_id_of_its_prefix",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:d0f4560cdbf29f3844d86aa041dbf0617e02275589759796648a1acb8b78d568",
+      "link": "cases",
+      "name": "python/tests/test_run.py::LockTest::test_r5_the_lock_is_held_from_reading_through_handle_to_appending",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:c5a91c7fcafd25db086d6bf7db7cabe56eb4e3b27d319bd2e2094723713b5481",
+      "link": "cases",
+      "name": "python/tests/test_run.py::RecordTest::test_a_command_started_from_inside_a_command_is_unusable_not_a_deadlock",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:a13d8781e26e8c5aa73dd98a8720b66c9c40ce38782eeca12549cc0896b54d25",
+      "link": "cases",
+      "name": "python/tests/test_run.py::RecordTest::test_call_command_follows_the_documented_errors_and_leaves_records",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:6286bec03aa96a883aa7dd3d2202f6f03d8f40a09f026e5614fd1395022a1b40",
+      "link": "cases",
+      "name": "python/tests/test_run.py::RecordTest::test_r6_a_command_that_raises_leaves_one_record_and_a_traceback_on_stderr",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:02143c331046aa478ef93f5b05968d03c50ae13b8dfd383480b92002f780f0f6",
+      "link": "cases",
+      "name": "python/tests/test_run.py::RecordTest::test_r6_a_failed_run_leaves_one_record",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:02141effbabe3ab4dc9694b03828ee537bb0e0219d32a858f2bac1a603b4af27",
+      "link": "cases",
+      "name": "python/tests/test_run.py::RecordTest::test_r6_a_refused_run_leaves_one_record_and_does_not_call_handle",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:bddaea994fa49db2b7fbe5d6a72a32f2dfd2b96d4cc3ccf72c9c21f5c5d0e55b",
+      "link": "cases",
+      "name": "python/tests/test_run.py::RecordTest::test_r6_a_successful_run_leaves_one_call_record",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:185a44ab168787a1d2d4f9b685495109c27a96a629cc868bd9d2eaabd5d51106",
+      "link": "cases",
+      "name": "python/tests/test_run.py::RecordTest::test_r6_an_unknown_command_and_an_argument_error_leave_one_record_each",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:bda277a611108b904c9e4a344d1a758d4ac8be50777ef60954a31ff4e9e823c9",
+      "link": "cases",
+      "name": "python/tests/test_run.py::RecordTest::test_r6_call_command_leaves_a_record_and_returns_the_handle_value",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:31519ce456743ad97ff37601c72c28645139f9a6c295c18a1c75a20573b2467a",
+      "link": "cases",
+      "name": "python/tests/test_run.py::RecordTest::test_r6_call_command_that_is_refused_raises_refused_and_still_leaves_a_record",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:c5b5fbe6409d83d6390d0f042ce1f99b84a843a49dcfc7f8ebce4c1cce895606",
+      "link": "cases",
+      "name": "python/tests/test_run.py::RecordTest::test_r6_help_and_version_leave_no_record",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:f3bfdac8cd5c0a2f2e6c7a8a692e80f1da8c991106306a267f381fb698432a62",
+      "link": "cases",
+      "name": "python/tests/test_run.py::RobustnessTest::test_a_bad_add_arguments_or_a_print_at_import_keeps_stdout_one_object",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:9ff8ebf1c2d881b104afe7f654ccb5069353e982bcedde20aca4848288835b7f",
+      "link": "cases",
+      "name": "python/tests/test_run.py::RobustnessTest::test_a_ledger_that_cannot_be_opened_gives_an_envelope_not_a_traceback",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:6d063296b411f98bc7fc3f3301872287581528cf47af3859fd252f80420f6fbd",
+      "link": "cases",
+      "name": "python/tests/test_run.py::ThreadTest::test_a_run_in_another_thread_waits_instead_of_being_called_nested",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:b0ec2d46bfd4441ea7c90e461ca955227aa64b38fc03f40ff4a2ebcdd61f65f0",
+      "link": "cases",
+      "name": "python/tests/test_run.py::VersionTest::test_r7_a_changed_version_adds_an_app_changed_record_before_the_call",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:ac4c4062878404fe2aaf3629a1cf9a7455c2157216bf4a36b9c3b1c4d1293dcd",
+      "link": "cases",
+      "name": "python/tests/test_transitions.py::CallBodyTest::test_a_failed_creating_run_with_an_id_of_the_frameworks_offers_no_next_steps",
+      "space": "py-test",
+      "state": "present"
+    }
+  ],
+  "at": 1796559511344,
+  "expires": null,
+  "frame": [
+    {
+      "address": "90afbb537bf22f507fe1033fff068921cbf7ae40",
+      "hash": "sha256:a0912ff819e9b03f6ba70d3c2f47ad95f2d29ab3488e09bbb25c40b38e46e8bc",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "2"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23e9e-6d98-71b1-941e-4bb67e4f2673"
+    },
+    {
+      "address": "686140cdc2c3d00aeebd2a06c42e5b25969a54e9",
+      "hash": "sha256:a365b8ac7617b43befa84a633626e224d3bd5437c72437bfa11754e5610a8a27",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "3"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23e9e-6d98-71b1-941e-4bb78b79d100"
+    },
+    {
+      "address": "9eaadebe912ff8a64fd898dd5eb9b17fe0b7ae9f",
+      "hash": "sha256:82f7c036465a8c5726a5eda2de222007188cccb05b7bbaa5b7a3fe75d5b14667",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "5"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23e9e-6d98-71b1-941e-4bb94272a0a8"
+    }
+  ],
+  "id": "01a24b4a-9f7d-76bb-a33c-48a41bdf9648",
+  "kind": "decision",
+  "reason": "read V-1 to V-12 after the Python code moved from pylib/ to python/; only the path prefix of their cases and text changed, the tests and claims are the same, and they hold",
+  "revision": "cf4006e12e1cbf2c60cfcaf140f8d779052f9881",
+  "seen": "sha256:3d06a5509e091282c7f54eecaae5775761534aba9d8edb694b6f0c89d7a81148",
+  "seen_address": "742af0c45176d07ca8aef66e2e87e69be24ed04b",
+  "subject": "01a23e9e-6d98-71b1-941e-4bbe4c4bf564",
+  "v": 1,
+  "verb": "approve"
+}

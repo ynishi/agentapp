@@ -1,0 +1,203 @@
+{
+  "actor": "Yutaka Nishimura",
+  "artifacts": [
+    {
+      "hash": "sha256:90210ec07c74bff1d68be3ff7b9e70b8ea2649c8cf233d6dea4cfc69e3d91560",
+      "link": "cases",
+      "name": "python/tests/domain/test_machine.py::MachineIdsTest::test_a_machine_gives_new_subjects_no_ids_unless_it_declares_a_prefix",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:7fedf46f311615d359838bc912ca71c940e653570e0e9708f20a7466f9528df7",
+      "link": "cases",
+      "name": "python/tests/domain/test_machine.py::MachineIdsTest::test_an_empty_prefix_is_refused",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:bd4e1c5c5ec7328d9225b10a573e197a709609d6f61068511edd0b7afcd45b5c",
+      "link": "cases",
+      "name": "python/tests/domain/test_machine.py::MachineIdsTest::test_ids_that_are_neither_numbered_nor_given_are_refused",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:b8f3ebadd305dc65a9197cc78f6c5f4c6560f345f56fca6dbe96e90163e6fca1",
+      "link": "cases",
+      "name": "python/tests/domain/test_machine.py::StepsTest::test_a_subject_stacks_only_its_applied_transitions_in_order",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:0a9a17b8a535dc54fd79c7641f34dcc84bc02ffcea440cbe6d806ef164fda62c",
+      "link": "cases",
+      "name": "python/tests/domain/test_machine.py::StepsTest::test_last_kept_is_the_last_value_each_field_was_kept_with",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:1d09988a170c0f537edae96294f8b09a01e2a87b7653d0cd98b3a7b382a1e87e",
+      "link": "cases",
+      "name": "python/tests/domain/test_subject_id.py::NextIdTest::test_a_gap_is_not_filled",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:a9d208164e72323421cf4106b7544690b0e98c1ac918b14fc9fce30288b706b3",
+      "link": "cases",
+      "name": "python/tests/domain/test_subject_id.py::NextIdTest::test_ids_of_another_shape_are_ignored",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:5a97f36e159766b32205cdfbfab5623a5c9a12659627bf8658a0e1e3f7f9ce8a",
+      "link": "cases",
+      "name": "python/tests/domain/test_subject_id.py::NextIdTest::test_one_past_the_highest",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:be214954ec282e46e1fd5f06a23633176d09397edc5edea7e6038820a469271d",
+      "link": "cases",
+      "name": "python/tests/domain/test_subject_id.py::NextIdTest::test_the_first_id_when_there_is_none",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:5f3d48978975f7667bd1e09ed99449e69af0bee2565376a0e278720d8033c6c0",
+      "link": "cases",
+      "name": "python/tests/domain/test_subject_id.py::NextIdTest::test_the_order_does_not_matter",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:ec28cde1b8731994a61ac008f2a2caae3b86b24a9e31e6594f6f9d178a698ca9",
+      "link": "cases",
+      "name": "python/tests/domain/test_subject_id.py::NumberOfTest::test_an_id_of_another_shape_has_no_number",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:1ebd58ad319fa04a7da5c948f08b651b093c786630f0f3ce314c96a87bee32a1",
+      "link": "cases",
+      "name": "python/tests/management/test_registry.py::CreationTest::test_a_creating_command_gets_its_id_from_the_argument_the_machine_or_both",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:af2ea81f855371accb0136941373f996c21189e5b2b8479d5b346a16a3b1841d",
+      "link": "cases",
+      "name": "python/tests/management/test_registry.py::CreationTest::test_a_creating_command_with_no_id_argument_in_a_machine_that_gives_no_ids_is_a_problem",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:1ac8ddb1a6787607bfdbe329fd705ac12c4257a15df88ce46fcdc953c0fc4aa2",
+      "link": "cases",
+      "name": "python/tests/management/test_registry.py::CreationTest::test_discovery_leaves_that_command_out_of_the_specs_and_reports_it",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:42e293d28af93a043da3957333ace731edc46ebb3b4b13f61a1b9a61f63d2562",
+      "link": "cases",
+      "name": "python/tests/management/test_registry.py::DiscoverTest::test_an_optional_value_is_one_value_not_a_list",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:89da385f91383f8c27f9af594192b798f9f0c89c52d83e96d46d0aad39983e83",
+      "link": "cases",
+      "name": "python/tests/management/test_registry.py::DiscoverTest::test_subject_must_take_one_value_not_a_list",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:9204884bee414d4f8578ec74a86aa144cc0a06aa18b49353eb311ef1fd61eca9",
+      "link": "cases",
+      "name": "python/tests/test_transitions.py::CallBodyTest::test_a_creating_command_with_an_empty_id_asks_the_caller_when_the_machine_gives_no_ids",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:56aa3832463c27067b61e847118dad12936f03000a137faff420579c8f03524e",
+      "link": "cases",
+      "name": "python/tests/test_transitions.py::CallBodyTest::test_a_creating_command_with_no_id_argument_is_unusable_when_the_machine_gives_no_ids",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:23cff1f5529259bd1b280610b409cf9e559d67db07e1d46f7b02271c2c4466d0",
+      "link": "cases",
+      "name": "python/tests/test_transitions.py::CallBodyTest::test_a_list_given_from_code_for_the_subject_is_not_taken_as_an_id",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:7f43cde1306493bcffc215849e9ec07f42376b5531fbba3f0053cf7d7a63e804",
+      "link": "cases",
+      "name": "python/tests/test_transitions.py::CallBodyTest::test_an_empty_or_missing_id_for_an_existing_subject_asks_for_the_id",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:c03d52dc7f456439cf40c66223fd36d53aadd961b152a099913d98cf42058d4d",
+      "link": "cases",
+      "name": "python/tests/test_transitions.py::CallBodyTest::test_an_empty_subject_id_leaves_a_new_subject_to_the_framework",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:384c65c4ef7710bc7d8bd7a9138d403389f093e23748708acb875df380d13f88",
+      "link": "cases",
+      "name": "python/tests/test_transitions.py::CallBodyTest::test_the_line_shown_for_a_creating_command_asks_for_its_id_when_the_machine_gives_no_ids",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:80ade86221d638fc392618e1480b6dc7c7347c9c5f2e83a2e5c82cfda5029c5d",
+      "link": "cases",
+      "name": "python/tests/viewpoint/test_read_commands.py::ProposeIdsTest::test_a_refused_propose_does_not_use_an_id",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:d7cc1c21419a1047bec7145256b367a60d7f6181d21c6104cb09f80c6e19710b",
+      "link": "cases",
+      "name": "python/tests/viewpoint/test_read_commands.py::ProposeIdsTest::test_propose_ids_count_up",
+      "space": "py-test",
+      "state": "present"
+    }
+  ],
+  "at": 1796559511344,
+  "expires": null,
+  "frame": [
+    {
+      "address": "96dc45ce8e2a00955f4af2eec8e9d176c03d05d9",
+      "hash": "sha256:0b57a5b5074677d18a00a24ae9e36c345965656090d32e3e4eba2810aef8aa50",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "12"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23f29-3ef7-71f6-b484-d10b73174c48"
+    }
+  ],
+  "id": "01a24b4a-a117-738e-a2d8-fc96c4cf8961",
+  "kind": "decision",
+  "reason": "read V-1 to V-12 after the Python code moved from pylib/ to python/; only the path prefix of their cases and text changed, the tests and claims are the same, and they hold",
+  "revision": "cf4006e12e1cbf2c60cfcaf140f8d779052f9881",
+  "seen": "sha256:d36190c109ec0def20fe19bfba14074edd7d9d96590742489fc4cf66add20a5b",
+  "seen_address": "89db792b94de465a35594701780a52057bb70c7a",
+  "subject": "01a23f29-3ef7-71f6-b484-d10ded0a59ee",
+  "v": 1,
+  "verb": "approve"
+}
