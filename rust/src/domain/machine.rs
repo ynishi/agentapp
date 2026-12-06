@@ -1,0 +1,435 @@
+//! Machine: the states and transitions an app declares, and the one judgement of who may take which.
+
+use anyhow::{Result, bail};
+
+use crate::domain::actor::{Actor, ActorKind, human_only};
+use crate::domain::verdict::Verdict;
+
+/// One transition of a machine. Empty `from` means the transition creates a new subject.
+///
+/// `keeps` names the values the transition's record keeps: the dests of the
+/// arguments of every command tied to it. `Rule::new` does not check anything;
+/// `Machine::new` checks every rule it is given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rule {
+    name: &'static str,
+    from: &'static [&'static str],
+    to: &'static str,
+    actors: &'static [ActorKind],
+    keeps: &'static [&'static str],
+}
+
+impl Rule {
+    pub const fn new(
+        name: &'static str,
+        from: &'static [&'static str],
+        to: &'static str,
+        actors: &'static [ActorKind],
+        keeps: &'static [&'static str],
+    ) -> Rule {
+        Rule {
+            name,
+            from,
+            to,
+            actors,
+            keeps,
+        }
+    }
+
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
+    pub fn from_states(&self) -> &'static [&'static str] {
+        self.from
+    }
+
+    pub fn to_state(&self) -> &'static str {
+        self.to
+    }
+
+    pub fn actors(&self) -> &'static [ActorKind] {
+        self.actors
+    }
+
+    pub fn keeps(&self) -> &'static [&'static str] {
+        self.keeps
+    }
+
+    pub fn creates(&self) -> bool {
+        self.from.is_empty()
+    }
+
+    /// Only a person may take it: the decision the record must show was a human's.
+    pub fn human_only(&self) -> bool {
+        human_only(self.actors)
+    }
+}
+
+/// How a creating run that is given no id gets one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ids {
+    /// A new subject gets `<prefix>-<n>`, decided by `fold::next_id`.
+    Numbered(&'static str),
+    /// The framework never gives a new subject an id: the caller always gives it.
+    GivenIds,
+}
+
+/// A checked machine. Built only by `Machine::new`.
+#[derive(Debug)]
+pub struct Machine {
+    states: &'static [&'static str],
+    rules: &'static [Rule],
+    ids: Ids,
+}
+
+impl Machine {
+    /// Refuses a repeated state or transition name, a repeated keep, an empty
+    /// id prefix and a rule that names a state the table does not have.
+    pub fn new(
+        states: &'static [&'static str],
+        rules: &'static [Rule],
+        ids: Ids,
+    ) -> Result<Machine> {
+        if let Ids::Numbered("") = ids {
+            bail!("Numbered needs a non-empty prefix, such as Numbered(\"P\")");
+        }
+        for (index, state) in states.iter().enumerate() {
+            if states[..index].contains(state) {
+                bail!("a machine names each state once; named twice: {state:?}");
+            }
+        }
+        for (index, rule) in rules.iter().enumerate() {
+            // `find` returns the first of a name, so a second one would be read by nothing.
+            if rules[..index].iter().any(|other| other.name == rule.name) {
+                bail!("a machine names each transition once; named twice: {:?}", rule.name);
+            }
+            for (at, kept) in rule.keeps.iter().enumerate() {
+                if rule.keeps[..at].contains(kept) {
+                    bail!("keeps of {:?} names a value twice: {kept:?}", rule.name);
+                }
+            }
+            for state in rule.from.iter().chain(std::iter::once(&rule.to)) {
+                if !states.contains(state) {
+                    bail!("transition {:?} names the state {state:?}, which is not declared", rule.name);
+                }
+            }
+        }
+        Ok(Machine { states, rules, ids })
+    }
+
+    pub fn states(&self) -> &'static [&'static str] {
+        self.states
+    }
+
+    pub fn rules(&self) -> &'static [Rule] {
+        self.rules
+    }
+
+    pub fn ids(&self) -> Ids {
+        self.ids
+    }
+
+    pub fn find(&self, name: &str) -> Option<&Rule> {
+        self.rules.iter().find(|rule| rule.name == name)
+    }
+}
+
+fn state_fits(rule: &Rule, state: Option<&str>) -> bool {
+    if rule.creates() {
+        return state.is_none();
+    }
+    state.is_some_and(|state| rule.from.iter().any(|from| *from == state))
+}
+
+fn repr(state: Option<&str>) -> String {
+    match state {
+        None => "None".to_string(),
+        Some(state) => format!("'{state}'"),
+    }
+}
+
+/// R1: the one place that decides whether `actor` may take `rule` from `state`.
+///
+/// Allow only if the state fits the rule and the actor kind may. "Only a
+/// person may" is `human_only`, the same answer the rule gives.
+pub fn judge(rule: &Rule, state: Option<&str>, actor: &Actor) -> Verdict {
+    if !state_fits(rule, state) {
+        let wanted = if rule.creates() {
+            "a new subject".to_string()
+        } else {
+            rule.from.join(" or ")
+        };
+        return Verdict::StateDiffers(format!("state is {}, needs {wanted}", repr(state)));
+    }
+    if rule.actors.contains(&actor.kind()) {
+        return Verdict::Allowed;
+    }
+    if rule.human_only() {
+        return Verdict::NeedsHuman(format!("'{}' needs a human decision", rule.name));
+    }
+    let mut kinds: Vec<&str> = rule.actors.iter().map(|kind| kind.as_str()).collect();
+    kinds.sort_unstable();
+    kinds.dedup();
+    let kinds = if kinds.is_empty() {
+        "no actor".to_string()
+    } else {
+        kinds.join(" or ")
+    };
+    Verdict::NotForActor(format!(
+        "'{}' is for {kinds}, not {}",
+        rule.name,
+        actor.kind().as_str()
+    ))
+}
+
+/// R3: the rules out of `state`, each with its verdict for `actor`.
+///
+/// Rules whose from-states do not include `state` are left out unless
+/// `include_unreachable` is set (then they carry `StateDiffers`).
+pub fn allowed<'a>(
+    machine: &'a Machine,
+    state: Option<&str>,
+    actor: &Actor,
+    include_unreachable: bool,
+) -> Vec<(&'a Rule, Verdict)> {
+    let mut result = Vec::new();
+    for rule in machine.rules {
+        let verdict = judge(rule, state, actor);
+        if matches!(verdict, Verdict::StateDiffers(_)) && !include_unreachable {
+            continue;
+        }
+        result.push((rule, verdict));
+    }
+    result
+}
+
+/// Declare an app's machine once: the names of its states and transitions are
+/// written here and nowhere else.
+///
+/// It makes `enum State` and `enum Transition` (each with `as_str`, `parse`
+/// and `ALL`; a transition also has `rule`) and `fn machine()`, which checks
+/// the declaration through `Machine::new` the first time it is called and
+/// panics with the reason if the declaration is invalid.
+///
+/// ```ignore
+/// agentapp::machine! {
+///     states { Draft = "draft", Proposed = "proposed" }
+///     ids: Numbered("P");
+///     transitions {
+///         New = "new": [] -> Draft, by [Ai, Human], keeps ["title"];
+///         Propose = "propose": [Draft] -> Proposed, by [Ai, Human];
+///     }
+/// }
+/// ```
+#[macro_export]
+macro_rules! machine {
+    (
+        states { $( $state:ident = $sname:literal ),+ $(,)? }
+        ids: $ids:ident $( ( $prefix:literal ) )? ;
+        transitions {
+            $(
+                $tr:ident = $tname:literal : [ $( $from:ident ),* ] -> $to:ident ,
+                by [ $( $actor:ident ),* ]
+                $( , keeps [ $( $keep:literal ),* ] )?
+                ;
+            )+
+        }
+    ) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum State {
+            $( $state ),+
+        }
+
+        impl State {
+            pub const ALL: &'static [State] = &[ $( State::$state ),+ ];
+
+            pub const fn as_str(self) -> &'static str {
+                match self {
+                    $( State::$state => $sname ),+
+                }
+            }
+
+            pub fn parse(text: &str) -> Option<State> {
+                match text {
+                    $( $sname => Some(State::$state), )+
+                    _ => None,
+                }
+            }
+        }
+
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum Transition {
+            $( $tr ),+
+        }
+
+        impl Transition {
+            pub const ALL: &'static [Transition] = &[ $( Transition::$tr ),+ ];
+
+            pub const fn as_str(self) -> &'static str {
+                match self {
+                    $( Transition::$tr => $tname ),+
+                }
+            }
+
+            pub fn parse(text: &str) -> Option<Transition> {
+                match text {
+                    $( $tname => Some(Transition::$tr), )+
+                    _ => None,
+                }
+            }
+
+            /// The rule of this transition, read through `machine()`, so a
+            /// declaration that fails its checks stops before any rule is used.
+            /// The rules are written in the order of the variants.
+            pub fn rule(self) -> &'static $crate::domain::machine::Rule {
+                &machine().rules()[self as usize]
+            }
+        }
+
+        const STATES: &[&str] = &[ $( $sname ),+ ];
+
+        const RULES: &[$crate::domain::machine::Rule] = &[
+            $(
+                $crate::domain::machine::Rule::new(
+                    $tname,
+                    &[ $( State::$from.as_str() ),* ],
+                    State::$to.as_str(),
+                    &[ $( $crate::domain::actor::ActorKind::$actor ),* ],
+                    &[ $( $( $keep ),* )? ],
+                )
+            ),+
+        ];
+
+        const IDS: $crate::domain::machine::Ids =
+            $crate::domain::machine::Ids::$ids $( ( $prefix ) )?;
+
+        /// The checked machine, built once; an invalid declaration panics here.
+        pub fn machine() -> &'static $crate::domain::machine::Machine {
+            static MACHINE: ::std::sync::LazyLock<$crate::domain::machine::Machine> =
+                ::std::sync::LazyLock::new(|| {
+                    match $crate::domain::machine::Machine::new(STATES, RULES, IDS) {
+                        Ok(machine) => machine,
+                        Err(error) => panic!("invalid machine declaration: {error:#}"),
+                    }
+                });
+            &MACHINE
+        }
+    };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    mod plan {
+        crate::machine! {
+            states {
+                Draft = "draft",
+                Proposed = "proposed",
+                Approved = "approved",
+                Doing = "doing",
+                Done = "done",
+            }
+            ids: Numbered("P");
+            transitions {
+                New = "new": [] -> Draft, by [Ai, Human], keeps ["title"];
+                Propose = "propose": [Draft] -> Proposed, by [Ai, Human];
+                Approve = "approve": [Proposed] -> Approved, by [Human];
+                Reject = "reject": [Proposed] -> Draft, by [Human];
+                Start = "start": [Approved] -> Doing, by [Ai, Human];
+                Done = "done": [Doing] -> Done, by [Ai, Human];
+            }
+        }
+    }
+
+    fn ai() -> Actor {
+        Actor::parse("ai:bot").unwrap()
+    }
+
+    fn human() -> Actor {
+        Actor::parse("human:alice").unwrap()
+    }
+
+    #[test]
+    fn the_plan_machine_loads() {
+        let machine = plan::machine();
+        assert_eq!(machine.states().len(), 5);
+        assert_eq!(machine.rules().len(), 6);
+        assert_eq!(machine.ids(), Ids::Numbered("P"));
+        let new = machine.find("new").unwrap();
+        assert!(new.creates());
+        assert_eq!(new.keeps(), &["title"]);
+        assert_eq!(plan::Transition::Approve.rule().name(), "approve");
+        assert!(plan::Transition::Approve.rule().human_only());
+        assert_eq!(plan::Transition::parse("reject"), Some(plan::Transition::Reject));
+        assert_eq!(plan::State::parse("nope"), None);
+        assert_eq!(plan::Transition::Reject.rule().to_state(), plan::State::Draft.as_str());
+        for transition in plan::Transition::ALL {
+            assert_eq!(machine.find(transition.as_str()), Some(transition.rule()));
+        }
+    }
+
+    #[test]
+    fn judge_allows_a_fitting_state_and_actor() {
+        let rule = plan::Transition::Propose.rule();
+        assert_eq!(judge(rule, Some("draft"), &ai()), Verdict::Allowed);
+    }
+
+    #[test]
+    fn judge_says_state_differs() {
+        let propose = plan::Transition::Propose.rule();
+        assert_eq!(
+            judge(propose, None, &ai()),
+            Verdict::StateDiffers("state is None, needs draft".to_string())
+        );
+        assert_eq!(
+            judge(propose, Some("done"), &ai()),
+            Verdict::StateDiffers("state is 'done', needs draft".to_string())
+        );
+        assert_eq!(
+            judge(plan::Transition::New.rule(), Some("draft"), &ai()),
+            Verdict::StateDiffers("state is 'draft', needs a new subject".to_string())
+        );
+    }
+
+    #[test]
+    fn judge_says_needs_human() {
+        let approve = plan::Transition::Approve.rule();
+        assert_eq!(
+            judge(approve, Some("proposed"), &ai()),
+            Verdict::NeedsHuman("'approve' needs a human decision".to_string())
+        );
+        assert_eq!(judge(approve, Some("proposed"), &human()), Verdict::Allowed);
+    }
+
+    #[test]
+    fn judge_says_not_for_actor() {
+        const AI_ONLY: Rule = Rule::new("scan", &[], "draft", &[ActorKind::Ai], &[]);
+        assert_eq!(
+            judge(&AI_ONLY, None, &human()),
+            Verdict::NotForActor("'scan' is for ai, not human".to_string())
+        );
+    }
+
+    #[test]
+    fn allowed_lists_the_reachable_rules() {
+        let machine = plan::machine();
+        let reachable = allowed(machine, Some("proposed"), &ai(), false);
+        let names: Vec<&str> = reachable.iter().map(|(rule, _)| rule.name()).collect();
+        assert_eq!(names, ["approve", "reject"]);
+        assert!(matches!(reachable[0].1, Verdict::NeedsHuman(_)));
+        assert_eq!(allowed(machine, Some("proposed"), &ai(), true).len(), 6);
+    }
+
+    #[test]
+    fn machine_new_refuses_a_duplicated_transition_name() {
+        const STATES: &[&str] = &["draft", "proposed"];
+        const RULES: &[Rule] = &[
+            Rule::new("go", &["draft"], "proposed", &[ActorKind::Ai], &[]),
+            Rule::new("go", &["proposed"], "draft", &[ActorKind::Ai], &[]),
+        ];
+        let error = Machine::new(STATES, RULES, Ids::GivenIds).unwrap_err();
+        assert!(error.to_string().contains("named twice"));
+    }
+}

@@ -11,9 +11,14 @@
   `whyshelf check` and `whyshelf stale`. How a change goes through them:
   [CONTRIBUTING.md](CONTRIBUTING.md#working-with-the-books). Everything else is
   documented beside the code, in module docstrings.
-- Language: Python 3.11 or newer, standard library only, no install step. Run
-  with `python3 -I`; `-I` leaves the current directory off `sys.path`, so entry
-  scripts put `python/` there themselves. Tests are `unittest`.
+- Languages: two implementations of the same contract, which both read the
+  goldens in `conformance/golden/`.
+  - `python/`: Python 3.11 or newer, standard library only, no install step. Run
+    with `python3 -I`; `-I` leaves the current directory off `sys.path`, so entry
+    scripts put `python/` there themselves. Tests are `unittest`.
+  - `rust/`: a prototype crate (its Cargo.toml says so, and `publish = false`),
+    meant to be vendored. Its domain is pure (std and anyhow
+    only); the ledger's stored form and serde live in `adapter`.
 - `just check` is green before a change is handed over
   ([CONTRIBUTING.md](CONTRIBUTING.md#verification) says what it covers). The
   whole test suite stays under 10 seconds; 5 minutes is the hard ceiling, and a

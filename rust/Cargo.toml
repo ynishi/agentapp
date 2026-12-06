@@ -1,0 +1,22 @@
+[package]
+name = "agentapp"
+version = "0.1.0"
+edition = "2024"
+description = "A command-line framework for AI agents: the AI uses the commands, and a human signs off (Rust prototype)"
+publish = false
+
+# A prototype: speed first. Promote it by removing `stage` and applying the
+# production lints.
+[package.metadata.caps]
+stage = "prototype"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+
+[dependencies]
+anyhow = "1.0.105"
+serde = { version = "1.0.229", features = ["derive"] }
+# float_roundtrip: a float must read back exactly, or it is written with other
+# digits and its record's hash no longer holds.
+serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
+sha2 = "0.10.9"
