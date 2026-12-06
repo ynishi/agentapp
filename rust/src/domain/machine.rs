@@ -4,7 +4,18 @@ use anyhow::{Result, bail};
 
 use crate::domain::actor::{Actor, ActorKind, human_only};
 use crate::domain::outcome::NextStep;
-use crate::domain::verdict::Verdict;
+use crate::domain::verdict::{Handover, Verdict};
+
+/// Who approves a transition, beyond the kind of actor its `actors` allow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Approver {
+    /// Any actor of an allowed kind (the default).
+    Kind,
+    /// Only this actor, written as `ai:reviewer`.
+    Named(&'static str),
+    /// Any allowed actor but the one who last took the named transition on the subject.
+    OtherThan(&'static str),
+}
 
 /// One transition of a machine. Empty `from` means the transition creates a new subject.
 ///
@@ -18,6 +29,7 @@ pub struct Rule {
     to: &'static str,
     actors: &'static [ActorKind],
     keeps: &'static [&'static str],
+    approver: Approver,
 }
 
 impl Rule {
@@ -34,7 +46,24 @@ impl Rule {
             to,
             actors,
             keeps,
+            approver: Approver::Kind,
         }
+    }
+
+    /// The rule with its approver set; `Machine::new` checks it.
+    pub const fn approved_by(self, approver: Approver) -> Rule {
+        Rule {
+            name: self.name,
+            from: self.from,
+            to: self.to,
+            actors: self.actors,
+            keeps: self.keeps,
+            approver,
+        }
+    }
+
+    pub fn approver(&self) -> Approver {
+        self.approver
     }
 
     pub fn name(&self) -> &'static str {
@@ -86,7 +115,9 @@ pub struct Machine {
 
 impl Machine {
     /// Refuses a repeated state or transition name, a repeated keep, an empty
-    /// id prefix and a rule that names a state the table does not have.
+    /// id prefix, a rule that names a state the table does not have, a named
+    /// approver that is not an actor of an allowed kind and an approver that
+    /// names a transition the table does not have.
     pub fn new(
         states: &'static [&'static str],
         rules: &'static [Rule],
@@ -113,6 +144,28 @@ impl Machine {
             for state in rule.from.iter().chain(std::iter::once(&rule.to)) {
                 if !states.contains(state) {
                     bail!("transition {:?} names the state {state:?}, which is not declared", rule.name);
+                }
+            }
+            match rule.approver {
+                Approver::Kind => {}
+                Approver::Named(text) => {
+                    let Ok(named) = Actor::parse(text) else {
+                        bail!("approver of {:?} must look like 'ai:<name>' or 'human:<name>', got {text:?}", rule.name);
+                    };
+                    if !rule.actors.contains(&named.kind()) {
+                        bail!(
+                            "approver {text:?} of {:?} is not of a kind the transition allows",
+                            rule.name
+                        );
+                    }
+                }
+                Approver::OtherThan(other) => {
+                    if !rules.iter().any(|candidate| candidate.name == other) {
+                        bail!(
+                            "approver of {:?} names the transition {other:?}, which is not declared",
+                            rule.name
+                        );
+                    }
                 }
             }
         }
@@ -150,11 +203,48 @@ fn repr(state: Option<&str>) -> String {
     }
 }
 
+/// Who took which transition on a subject: one applied step of its history.
+/// Built by `fold::taken`, oldest first. `actor` is `None` when the record's
+/// actor does not read as one: the step stays in the history, so an approver
+/// that depends on who took it refuses rather than forgets it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Taken {
+    transition: String,
+    actor: Option<Actor>,
+}
+
+impl Taken {
+    pub fn new(transition: impl Into<String>, actor: Actor) -> Taken {
+        Taken {
+            transition: transition.into(),
+            actor: Some(actor),
+        }
+    }
+
+    /// A step whose record names an actor that does not read.
+    pub fn unreadable(transition: impl Into<String>) -> Taken {
+        Taken {
+            transition: transition.into(),
+            actor: None,
+        }
+    }
+
+    pub fn transition(&self) -> &str {
+        &self.transition
+    }
+
+    pub fn actor(&self) -> Option<&Actor> {
+        self.actor.as_ref()
+    }
+}
+
 /// R1: the one place that decides whether `actor` may take `rule` from `state`.
 ///
-/// Allow only if the state fits the rule and the actor kind may. "Only a
-/// person may" is `human_only`, the same answer the rule gives.
-pub fn judge(rule: &Rule, state: Option<&str>, actor: &Actor) -> Verdict {
+/// Allow only if the state fits the rule, the actor kind may and the rule's
+/// approver accepts the actor, in that order. "Only a person may" is
+/// `human_only`, the same answer the rule gives. `taken` is the subject's
+/// history, oldest first (empty for a subject that does not exist yet).
+pub fn judge(rule: &Rule, state: Option<&str>, actor: &Actor, taken: &[Taken]) -> Verdict {
     if !state_fits(rule, state) {
         let wanted = if rule.creates() {
             "a new subject".to_string()
@@ -164,7 +254,7 @@ pub fn judge(rule: &Rule, state: Option<&str>, actor: &Actor) -> Verdict {
         return Verdict::StateDiffers(format!("state is {}, needs {wanted}", repr(state)));
     }
     if rule.actors.contains(&actor.kind()) {
-        return Verdict::Allowed;
+        return approval(rule, actor, taken);
     }
     if rule.human_only() {
         return Verdict::NeedsHuman(format!("'{}' needs a human decision", rule.name));
@@ -184,6 +274,43 @@ pub fn judge(rule: &Rule, state: Option<&str>, actor: &Actor) -> Verdict {
     ))
 }
 
+/// The rule's approver on an actor whose kind the rule allows.
+fn approval(rule: &Rule, actor: &Actor, taken: &[Taken]) -> Verdict {
+    match rule.approver {
+        Approver::Kind => Verdict::Allowed,
+        Approver::Named(text) => match Actor::parse(text) {
+            Ok(named) if named == *actor => Verdict::Allowed,
+            Ok(named) => Verdict::NeedsActor {
+                why: format!("'{}' needs {named}", rule.name),
+                who: Handover::Named(named),
+            },
+            Err(_) => Verdict::NotForActor(format!(
+                "'{}' names an approver that is not an actor: {text:?}",
+                rule.name
+            )),
+        },
+        Approver::OtherThan(other) => {
+            match taken.iter().rev().find(|step| step.transition == other) {
+                None => Verdict::Allowed,
+                Some(Taken { actor: None, .. }) => Verdict::NotForActor(format!(
+                    "'{}' needs an actor other than the one who took '{other}', and the ledger does not say who that was",
+                    rule.name
+                )),
+                Some(Taken {
+                    actor: Some(taker), ..
+                }) if taker == actor => Verdict::NeedsActor {
+                    why: format!(
+                        "'{}' needs an actor other than {actor}, who took '{other}'",
+                        rule.name
+                    ),
+                    who: Handover::OtherThan(taker.clone()),
+                },
+                Some(_) => Verdict::Allowed,
+            }
+        }
+    }
+}
+
 /// R3: the rules out of `state`, each with its verdict for `actor`.
 ///
 /// Rules whose from-states do not include `state` are left out unless
@@ -192,11 +319,12 @@ pub fn allowed<'a>(
     machine: &'a Machine,
     state: Option<&str>,
     actor: &Actor,
+    taken: &[Taken],
     include_unreachable: bool,
 ) -> Vec<(&'a Rule, Verdict)> {
     let mut result = Vec::new();
     for rule in machine.rules {
-        let verdict = judge(rule, state, actor);
+        let verdict = judge(rule, state, actor, taken);
         if matches!(verdict, Verdict::StateDiffers(_)) && !include_unreachable {
             continue;
         }
@@ -270,15 +398,17 @@ impl AtSubject {
 /// R10: the next steps from `state`, derived by R3 and never written per command.
 ///
 /// `subject` is the subject the steps are for (`None` when they create one);
-/// each step carries it and its verdict for `actor`. A rule the state does not
+/// `taken` is its history. Each step carries the subject and its verdict for
+/// `actor`. A rule the state does not
 /// fit is not a step. The verdicts are `judge`'s, through `allowed`.
 pub fn next_steps(
     machine: &Machine,
     state: Option<&str>,
     actor: &Actor,
     subject: Option<&str>,
+    taken: &[Taken],
 ) -> Vec<NextStep> {
-    allowed(machine, state, actor, false)
+    allowed(machine, state, actor, taken, false)
         .into_iter()
         .filter_map(|(rule, verdict)| match verdict {
             Verdict::StateDiffers(_) => None,
@@ -308,13 +438,18 @@ pub fn next_steps(
 /// A name in `keeps` is a `&'static str` expression: a literal, or a constant
 /// the app declares beside the machine so that its readers use the same name.
 ///
+/// An optional `approver` clause (after `by`, before `keeps`) narrows who may
+/// take a transition: `approver Named("ai:reviewer")` or
+/// `approver OtherThan(Propose)` (a transition of the same machine).
+///
 /// ```ignore
 /// agentapp::machine! {
-///     states { Draft = "draft", Proposed = "proposed" }
+///     states { Draft = "draft", Proposed = "proposed", Approved = "approved" }
 ///     ids: Numbered("P");
 ///     transitions {
 ///         New = "new": [] -> Draft, by [Ai, Human], keeps ["title"];
 ///         Propose = "propose": [Draft] -> Proposed, by [Ai, Human];
+///         Approve = "approve": [Proposed] -> Approved, by [Ai, Human], approver OtherThan(Propose);
 ///     }
 /// }
 /// ```
@@ -327,6 +462,7 @@ macro_rules! machine {
             $(
                 $tr:ident = $tname:literal : [ $( $from:ident ),* ] -> $to:ident ,
                 by [ $( $actor:ident ),* ]
+                $( , approver $akind:ident ( $aarg:tt ) )?
                 $( , keeps [ $( $keep:expr ),* ] )?
                 ;
             )+
@@ -396,6 +532,7 @@ macro_rules! machine {
                     &[ $( $crate::domain::actor::ActorKind::$actor ),* ],
                     &[ $( $( $keep ),* )? ],
                 )
+                $( .approved_by($crate::__machine_approver!($akind $aarg)) )?
             ),+
         ];
 
@@ -416,9 +553,47 @@ macro_rules! machine {
     };
 }
 
+/// The approver of one `approver` clause of `machine!`: not for callers.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __machine_approver {
+    (Named $name:literal) => {
+        $crate::domain::machine::Approver::Named($name)
+    };
+    (OtherThan $transition:ident) => {
+        $crate::domain::machine::Approver::OtherThan(Transition::$transition.as_str())
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[allow(dead_code)]
+    mod reviewed {
+        crate::machine! {
+            states { Draft = "draft", Proposed = "proposed", Approved = "approved" }
+            ids: Numbered("P");
+            transitions {
+                New = "new": [] -> Draft, by [Ai, Human];
+                Propose = "propose": [Draft] -> Proposed, by [Ai, Human];
+                Approve = "approve": [Proposed] -> Approved, by [Ai, Human], approver OtherThan(Propose);
+            }
+        }
+    }
+
+    #[allow(dead_code)]
+    mod named {
+        crate::machine! {
+            states { Draft = "draft", Proposed = "proposed", Approved = "approved" }
+            ids: Numbered("P");
+            transitions {
+                New = "new": [] -> Draft, by [Ai, Human];
+                Propose = "propose": [Draft] -> Proposed, by [Ai, Human];
+                Approve = "approve": [Proposed] -> Approved, by [Ai, Human], approver Named("ai:reviewer");
+            }
+        }
+    }
 
     mod plan {
         crate::machine! {
@@ -471,22 +646,22 @@ mod tests {
     #[test]
     fn judge_allows_a_fitting_state_and_actor() {
         let rule = plan::Transition::Propose.rule();
-        assert_eq!(judge(rule, Some("draft"), &ai()), Verdict::Allowed);
+        assert_eq!(judge(rule, Some("draft"), &ai(), &[]), Verdict::Allowed);
     }
 
     #[test]
     fn judge_says_state_differs() {
         let propose = plan::Transition::Propose.rule();
         assert_eq!(
-            judge(propose, None, &ai()),
+            judge(propose, None, &ai(), &[]),
             Verdict::StateDiffers("state is None, needs draft".to_string())
         );
         assert_eq!(
-            judge(propose, Some("done"), &ai()),
+            judge(propose, Some("done"), &ai(), &[]),
             Verdict::StateDiffers("state is 'done', needs draft".to_string())
         );
         assert_eq!(
-            judge(plan::Transition::New.rule(), Some("draft"), &ai()),
+            judge(plan::Transition::New.rule(), Some("draft"), &ai(), &[]),
             Verdict::StateDiffers("state is 'draft', needs a new subject".to_string())
         );
     }
@@ -495,35 +670,95 @@ mod tests {
     fn judge_says_needs_human() {
         let approve = plan::Transition::Approve.rule();
         assert_eq!(
-            judge(approve, Some("proposed"), &ai()),
+            judge(approve, Some("proposed"), &ai(), &[]),
             Verdict::NeedsHuman("'approve' needs a human decision".to_string())
         );
-        assert_eq!(judge(approve, Some("proposed"), &human()), Verdict::Allowed);
+        assert_eq!(judge(approve, Some("proposed"), &human(), &[]), Verdict::Allowed);
     }
 
     #[test]
     fn judge_says_not_for_actor() {
         const AI_ONLY: Rule = Rule::new("scan", &[], "draft", &[ActorKind::Ai], &[]);
         assert_eq!(
-            judge(&AI_ONLY, None, &human()),
+            judge(&AI_ONLY, None, &human(), &[]),
             Verdict::NotForActor("'scan' is for ai, not human".to_string())
         );
     }
 
     #[test]
+    fn judge_other_than_refuses_the_actor_who_took_the_named_transition() {
+        let approve = reviewed::Transition::Approve.rule();
+        assert_eq!(approve.approver(), Approver::OtherThan("propose"));
+        let proposed_by_bot = [Taken::new("propose", ai())];
+        assert_eq!(
+            judge(approve, Some("proposed"), &ai(), &proposed_by_bot),
+            Verdict::NeedsActor {
+                why: "'approve' needs an actor other than ai:bot, who took 'propose'".to_string(),
+                who: Handover::OtherThan(ai()),
+            }
+        );
+        let other_ai = Actor::parse("ai:other").unwrap();
+        assert_eq!(
+            judge(approve, Some("proposed"), &other_ai, &proposed_by_bot),
+            Verdict::Allowed
+        );
+        // Never taken: nobody is excluded.
+        assert_eq!(judge(approve, Some("proposed"), &ai(), &[]), Verdict::Allowed);
+        // The last one to take it counts.
+        let retaken = [Taken::new("propose", ai()), Taken::new("propose", other_ai.clone())];
+        assert_eq!(judge(approve, Some("proposed"), &ai(), &retaken), Verdict::Allowed);
+        // Who took it cannot be read: refused for everyone, never let through.
+        let unknown = [Taken::unreadable("propose")];
+        assert!(matches!(
+            judge(approve, Some("proposed"), &other_ai, &unknown),
+            Verdict::NotForActor(_)
+        ));
+    }
+
+    #[test]
+    fn judge_named_allows_only_that_actor() {
+        let approve = named::Transition::Approve.rule();
+        let reviewer = Actor::parse("ai:reviewer").unwrap();
+        assert_eq!(
+            judge(approve, Some("proposed"), &ai(), &[]),
+            Verdict::NeedsActor {
+                why: "'approve' needs ai:reviewer".to_string(),
+                who: Handover::Named(reviewer.clone()),
+            }
+        );
+        assert_eq!(judge(approve, Some("proposed"), &reviewer, &[]), Verdict::Allowed);
+    }
+
+    #[test]
+    fn machine_new_checks_the_approver() {
+        const STATES: &[&str] = &["draft", "proposed"];
+        const BOGUS: &[Rule] = &[Rule::new("go", &["draft"], "proposed", &[ActorKind::Ai], &[])
+            .approved_by(Approver::Named("bogus"))];
+        const WRONG_KIND: &[Rule] = &[Rule::new("go", &["draft"], "proposed", &[ActorKind::Ai], &[])
+            .approved_by(Approver::Named("human:x"))];
+        const NO_SUCH: &[Rule] = &[Rule::new("go", &["draft"], "proposed", &[ActorKind::Ai], &[])
+            .approved_by(Approver::OtherThan("nope"))];
+        for rules in [BOGUS, WRONG_KIND, NO_SUCH] {
+            assert!(Machine::new(STATES, rules, Ids::GivenIds).is_err());
+        }
+        let message = Machine::new(STATES, NO_SUCH, Ids::GivenIds).unwrap_err().to_string();
+        assert!(message.contains("\"nope\""));
+    }
+
+    #[test]
     fn allowed_lists_the_reachable_rules() {
         let machine = plan::machine();
-        let reachable = allowed(machine, Some("proposed"), &ai(), false);
+        let reachable = allowed(machine, Some("proposed"), &ai(), &[], false);
         let names: Vec<&str> = reachable.iter().map(|(rule, _)| rule.name()).collect();
         assert_eq!(names, ["approve", "reject"]);
         assert!(matches!(reachable[0].1, Verdict::NeedsHuman(_)));
-        assert_eq!(allowed(machine, Some("proposed"), &ai(), true).len(), 6);
+        assert_eq!(allowed(machine, Some("proposed"), &ai(), &[], true).len(), 6);
     }
 
     #[test]
     fn next_steps_list_each_reachable_rule_with_its_verdict() {
         let machine = plan::machine();
-        let steps = next_steps(machine, Some("proposed"), &ai(), Some("P-1"));
+        let steps = next_steps(machine, Some("proposed"), &ai(), Some("P-1"), &[]);
         let names: Vec<&str> = steps.iter().map(NextStep::transition).collect();
         assert_eq!(names, ["approve", "reject"]);
         assert_eq!(steps[0].subject(), Some("P-1"));
@@ -533,13 +768,13 @@ mod tests {
             steps[0].verdict(),
             &Verdict::NeedsHuman("'approve' needs a human decision".to_string())
         );
-        let for_human = next_steps(machine, Some("proposed"), &human(), Some("P-1"));
+        let for_human = next_steps(machine, Some("proposed"), &human(), Some("P-1"), &[]);
         assert_eq!(for_human[0].verdict(), &Verdict::Allowed);
     }
 
     #[test]
     fn next_steps_from_no_state_are_the_creating_rules() {
-        let steps = next_steps(plan::machine(), None, &ai(), None);
+        let steps = next_steps(plan::machine(), None, &ai(), None, &[]);
         assert_eq!(steps.len(), 1);
         assert_eq!(steps[0].transition(), "new");
         assert_eq!(steps[0].subject(), None);

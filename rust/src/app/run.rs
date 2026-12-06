@@ -23,14 +23,14 @@ use std::cell::Cell;
 use crate::app::chain::{self, Verification};
 use crate::app::ports::{ACTOR_VAR, LedgerError, LedgerHandle, Ports};
 use crate::domain::actor::Actor;
-use crate::domain::fold::{fold, next_id, project};
+use crate::domain::fold::{fold, next_id, project, taken};
 use crate::domain::machine::{AtSubject, Machine, Rule, judge, next_steps};
 use crate::domain::outcome::{
     AppliedRun, Data, DataValue, Done, ErrorInfo, FailedRun, NextStep, Outcome, RefusedRun,
     RunResult, StateChange,
 };
 use crate::domain::record::{Effect, Entry, Fields, Invocation, Record, Scalar, TransitionRef};
-use crate::domain::verdict::Verdict;
+use crate::domain::verdict::{Handover, Verdict};
 
 /// What an executor says its command did. A refusal and a state change are
 /// `run`'s to make, and so are the command, actor, next steps and record of
@@ -296,8 +296,8 @@ fn locked(
             None,
         ));
     }
-    let seq = append(handle, &records, call, actor, ports, &decision)?;
-    let next = next_of(&decision, machine, actor);
+    let (seq, written) = append(handle, &records, call, actor, ports, &decision)?;
+    let next = next_of(&decision, machine, actor, &written);
     let (Decision::Applied { result, .. } | Decision::Stayed { result, .. }) = decision;
     Ok(Outcome::new(
         call.command.as_str(),
@@ -329,17 +329,30 @@ fn unreadable(command: &str, actor: &str, line: usize, reason: &str) -> Outcome 
 }
 
 /// R10: the steps after the run, for the subject it applied a transition to or named.
-fn next_of(decision: &Decision, machine: &Machine, actor: &Actor) -> Vec<NextStep> {
+///
+/// `written` is the ledger as this run left it, its own record included, so the
+/// history is read by `fold::taken` exactly as the next run will read it.
+fn next_of(
+    decision: &Decision,
+    machine: &Machine,
+    actor: &Actor,
+    written: &[Record],
+) -> Vec<NextStep> {
     match decision {
         Decision::Applied { reference, .. } => next_steps(
             machine,
             Some(reference.to_state()),
             actor,
             Some(reference.subject()),
+            &taken(written, reference.subject()),
         ),
-        Decision::Stayed { at: Some(at), .. } => {
-            next_steps(machine, at.state(), actor, Some(at.subject()))
-        }
+        Decision::Stayed { at: Some(at), .. } => next_steps(
+            machine,
+            at.state(),
+            actor,
+            Some(at.subject()),
+            &taken(written, at.subject()),
+        ),
         Decision::Stayed { at: None, .. } => Vec::new(),
     }
 }
@@ -403,7 +416,8 @@ fn decide_change(
     records: &[Record],
 ) -> Decision {
     let target = target(change, records);
-    let verdict = judge(change.transition(), target.state(), actor);
+    let history = taken(records, target.subject());
+    let verdict = judge(change.transition(), target.state(), actor, &history);
     if let Some(error) = refusal(command, &verdict) {
         return stayed(
             RunResult::Refused(RefusedRun::new(error)),
@@ -431,6 +445,17 @@ fn refusal(name: &str, verdict: &Verdict) -> Option<ErrorInfo> {
         Verdict::NotForActor(message) => (
             message,
             format!("this step is for another kind of actor; {fix}"),
+        ),
+        Verdict::NeedsActor {
+            why,
+            who: Handover::Named(named),
+        } => (why, format!("hand this step to {named}; {fix} instead")),
+        Verdict::NeedsActor {
+            why,
+            who: Handover::OtherThan(actor),
+        } => (
+            why,
+            format!("another actor than {actor} must take this step; {fix} instead"),
         ),
     };
     Some(ErrorInfo::refused(
@@ -478,7 +503,7 @@ fn append(
     actor: &Actor,
     ports: &Ports,
     decision: &Decision,
-) -> Result<u64, LedgerError> {
+) -> Result<(u64, Vec<Record>), LedgerError> {
     let now = ports.clock.now();
     let version = ports.version.app_version();
     let mut chain: Vec<Record> = records.to_vec();
@@ -505,7 +530,8 @@ fn append(
         invocation,
         effect: effect_of(decision),
     };
-    add(handle, &mut chain, entry, ports)
+    let seq = add(handle, &mut chain, entry, ports)?;
+    Ok((seq, chain))
 }
 
 fn add(

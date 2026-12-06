@@ -16,14 +16,14 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::adapter::contract::{
-    AppContract, CommandSpec, HandOff, Launch, OtherCommand, Param, Who, Word, command_line,
-    hand_off_line,
+    AppContract, CommandSpec, HandOff, Launch, OtherCommand, Param, Who, Word, actor_hand_off_line,
+    command_line, hand_off_line,
 };
 use crate::domain::outcome::{
     Data, DataValue, ErrorInfo, NextStep, Outcome, RunResult, StateChange,
 };
 use crate::domain::record::Scalar;
-use crate::domain::verdict::Verdict;
+use crate::domain::verdict::{Handover, Verdict};
 
 /// How a step looks to the running actor.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,6 +35,17 @@ pub enum StepAccess {
     HumanStep(HandOff),
     /// The step is for another kind of actor than the running one.
     OtherActorStep,
+    /// The running actor's kind may, but the step's approver is someone else.
+    ActorStep(ActorNeed),
+}
+
+/// Whom a step needing a specific approver is handed to, with the line if there is one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ActorNeed {
+    /// One named actor (wire `needs: "named actor"`).
+    Named(HandOff),
+    /// Any actor but one (wire `needs: "another actor"`).
+    Another(HandOff),
 }
 
 /// A next step as it leaves the process: what to run (`argv` is the command
@@ -68,6 +79,13 @@ pub fn step_view(step: &NextStep, specs: &[CommandSpec], launch: &Launch) -> Ste
         Verdict::NeedsHuman(_) => StepAccess::HumanStep(hand_off_line(&route, launch)),
         // A step is listed only when the state fits, so `StateDiffers` is never
         // one; it is read like a step for another kind of actor.
+        Verdict::NeedsActor { who, .. } => {
+            let handed = actor_hand_off_line(&route, launch, who);
+            StepAccess::ActorStep(match who {
+                Handover::Named(_) => ActorNeed::Named(handed),
+                Handover::OtherThan(_) => ActorNeed::Another(handed),
+            })
+        }
         Verdict::NotForActor(_) | Verdict::StateDiffers(_) => StepAccess::OtherActorStep,
     };
     let line = route.into_line();
@@ -231,24 +249,64 @@ pub fn step_wire(view: &StepView) -> StepWire {
             params,
             transition,
         },
-        StepAccess::HumanStep(HandOff::PersonLine(line)) => StepWire::HandOff {
+        StepAccess::HumanStep(handed) => handed_wire(
+            handed, "human", actor, argv, command, effect, params, transition,
+        ),
+        StepAccess::ActorStep(ActorNeed::Named(handed)) => handed_wire(
+            handed,
+            "named actor",
+            actor,
+            argv,
+            command,
+            effect,
+            params,
+            transition,
+        ),
+        StepAccess::ActorStep(ActorNeed::Another(handed)) => handed_wire(
+            handed,
+            "another actor",
+            actor,
+            argv,
+            command,
+            effect,
+            params,
+            transition,
+        ),
+    }
+}
+
+/// A step that is not the running actor's: with the hand-off line when there is
+/// one (`HandOff`), without it (`Human`); `needs` says whom it waits for.
+#[allow(clippy::too_many_arguments)]
+fn handed_wire(
+    handed: &HandOff,
+    needs: &'static str,
+    actor: String,
+    argv: Vec<WordWire>,
+    command: String,
+    effect: String,
+    params: Vec<ParamWire>,
+    transition: String,
+) -> StepWire {
+    match handed {
+        HandOff::PersonLine(line) => StepWire::HandOff {
             actor,
             allowed: false,
             argv,
             command,
             effect,
             hand_off: line.clone(),
-            needs: "human",
+            needs,
             params,
             transition,
         },
-        StepAccess::HumanStep(HandOff::NoLaunch | HandOff::NoCommand) => StepWire::Human {
+        HandOff::NoLaunch | HandOff::NoCommand => StepWire::Human {
             actor,
             allowed: false,
             argv,
             command,
             effect,
-            needs: "human",
+            needs,
             params,
             transition,
         },
@@ -605,13 +663,13 @@ mod tests {
 
     use super::*;
     use crate::apps::plan;
-    use crate::domain::actor::Actor;
+    use crate::domain::actor::{Actor, ActorKind};
     use crate::domain::machine::next_steps;
 
     fn views(state: Option<&str>, actor: &str, launch: &Launch) -> Vec<StepView> {
         let app = plan::app().unwrap();
         let actor = Actor::parse(actor).unwrap();
-        next_steps(app.machine(), state, &actor, Some("P-1"))
+        next_steps(app.machine(), state, &actor, Some("P-1"), &[])
             .iter()
             .map(|step| step_view(step, &app.specs(), launch))
             .collect()
@@ -632,6 +690,46 @@ mod tests {
         let without = step_json(&views(Some("proposed"), "ai:bot", &Launch::NoLaunch)[0]);
         assert_eq!(without["needs"], "human");
         assert!(without.get("hand_off").is_none());
+    }
+
+    #[test]
+    fn a_step_that_needs_an_actor_goes_on_the_wire_with_who_it_needs() {
+        let app = plan::app().unwrap();
+        let launch = Launch::Launched {
+            program: vec!["/bin/plan".to_string()],
+            root: "/root".into(),
+        };
+        let bot = Actor::parse("ai:bot").unwrap();
+        let step_of = |who: Handover, launch: &Launch| {
+            let verdict = Verdict::NeedsActor {
+                why: "why".to_string(),
+                who,
+            };
+            let step = NextStep::new(
+                "approve",
+                Some("P-1"),
+                vec![ActorKind::Ai],
+                "proposed -> approved",
+                verdict,
+            );
+            step_json(&step_view(&step, &app.specs(), launch))
+        };
+        let named = step_of(Handover::Named(Actor::parse("ai:reviewer").unwrap()), &launch);
+        assert_eq!(named["needs"], "named actor");
+        assert_eq!(named["allowed"], false);
+        assert_eq!(
+            named["hand_off"],
+            "cd /root && AGENTAPP_ACTOR=ai:reviewer /bin/plan approve P-1 --reason \"<reason>\""
+        );
+        let another = step_of(Handover::OtherThan(bot.clone()), &launch);
+        assert_eq!(another["needs"], "another actor");
+        assert_eq!(
+            another["hand_off"],
+            "cd /root && AGENTAPP_ACTOR=\"<actor other than ai:bot>\" /bin/plan approve P-1 --reason \"<reason>\""
+        );
+        let unlaunched = step_of(Handover::OtherThan(bot), &Launch::NoLaunch);
+        assert_eq!(unlaunched["needs"], "another actor");
+        assert!(unlaunched.get("hand_off").is_none());
     }
 
     #[test]

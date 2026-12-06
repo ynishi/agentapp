@@ -27,6 +27,7 @@ use crate::app::ports::ACTOR_VAR;
 use crate::domain::actor::{ActorKind, human_only};
 use crate::domain::machine::{Machine, Rule, work_order};
 use crate::domain::outcome::ErrorInfo;
+use crate::domain::verdict::Handover;
 
 /// The name of the slot a person fills with their own name in a hand-off line.
 pub const HUMAN_NAME: &str = "name";
@@ -397,6 +398,12 @@ fn hand_off(line: &CommandLine, program: &[String], root: &Path) -> String {
         shell_quote(&format!("{ACTOR_VAR}={}:", ActorKind::Human.as_str())),
         slot_text(HUMAN_NAME)
     );
+    launch_line(line, program, root, &actor)
+}
+
+/// `cd <root> && <actor> <program> <words>`: `actor` is the already typed
+/// `AGENTAPP_ACTOR=...` part.
+fn launch_line(line: &CommandLine, program: &[String], root: &Path, actor: &str) -> String {
     let mut run: Vec<Word> = program.iter().map(|word| Word::Literal(word.clone())).collect();
     run.extend(line.argv());
     let run: Vec<String> = run.iter().map(word_text).collect();
@@ -432,6 +439,27 @@ pub fn hand_off_line(route: &TransitionLine, launch: &Launch) -> HandOff {
         Launch::Launched { program, root } => HandOff::PersonLine(hand_off(line, program, root)),
         Launch::NoLaunch => HandOff::NoLaunch,
     }
+}
+
+/// Whether a line can be handed to another actor than a person, and the line if
+/// so: `AGENTAPP_ACTOR=<the named actor>` for a named approver, and for "an
+/// actor other than X" a slot in the place of the actor, as the human's name is.
+pub fn actor_hand_off_line(route: &TransitionLine, launch: &Launch, who: &Handover) -> HandOff {
+    let TransitionLine::Command(line) = route else {
+        return HandOff::NoCommand;
+    };
+    let Launch::Launched { program, root } = launch else {
+        return HandOff::NoLaunch;
+    };
+    let actor = match who {
+        Handover::Named(named) => shell_quote(&format!("{ACTOR_VAR}={named}")),
+        Handover::OtherThan(other) => format!(
+            "{}{}",
+            shell_quote(&format!("{ACTOR_VAR}=")),
+            slot_text(&format!("actor other than {other}"))
+        ),
+    };
+    HandOff::PersonLine(launch_line(line, program, root, &actor))
 }
 
 /// Who may take a transition, and whether a person can be handed a line for it.

@@ -11,8 +11,8 @@ use crate::adapter::contract::Role;
 use crate::adapter::envelope::{StepAccess, StepView, status_data, step_view};
 use crate::app::run::{Exec, executor};
 use crate::domain::actor::Actor;
-use crate::domain::fold::project;
-use crate::domain::machine::next_steps;
+use crate::domain::fold::{project, taken};
+use crate::domain::machine::{Taken, next_steps};
 use crate::domain::outcome::{Data, Done, ErrorInfo, FailedRun};
 
 pub struct Status;
@@ -22,8 +22,9 @@ fn views(
     actor: &Actor,
     state: Option<&str>,
     subject: Option<&str>,
+    taken: &[Taken],
 ) -> Vec<StepView> {
-    next_steps(context.machine, state, actor, subject)
+    next_steps(context.machine, state, actor, subject, taken)
         .iter()
         .map(|step| step_view(step, &context.specs, &context.launch))
         .collect()
@@ -34,11 +35,13 @@ fn line(subject: &str, state: &str, views: &[StepView]) -> String {
     let mut allowed: Vec<&str> = Vec::new();
     let mut needs: Vec<&str> = Vec::new();
     let mut other: Vec<&str> = Vec::new();
+    let mut another: Vec<&str> = Vec::new();
     for view in views {
         match view.access {
             StepAccess::MayTake => allowed.push(&view.command),
             StepAccess::HumanStep(_) => needs.push(&view.command),
             StepAccess::OtherActorStep => other.push(&view.command),
+            StepAccess::ActorStep(_) => another.push(&view.command),
         }
     }
     let mut parts = vec![format!("{subject}: {state}")];
@@ -52,6 +55,9 @@ fn line(subject: &str, state: &str, views: &[StepView]) -> String {
     ));
     if !needs.is_empty() {
         parts.push(format!("needs a human: {}", needs.join(", ")));
+    }
+    if !another.is_empty() {
+        parts.push(format!("needs another actor: {}", another.join(", ")));
     }
     if !other.is_empty() {
         parts.push(format!("not for this actor: {}", other.join(", ")));
@@ -98,7 +104,14 @@ impl Builtin for Status {
                 .iter()
                 .filter(|subject| wanted.as_deref().is_none_or(|wanted| subject.id() == wanted))
             {
-                let steps = views(&context, actor, Some(subject.state()), Some(subject.id()));
+                let history = taken(records, subject.id());
+                let steps = views(
+                    &context,
+                    actor,
+                    Some(subject.state()),
+                    Some(subject.id()),
+                    &history,
+                );
                 lines.push(line(subject.id(), subject.state(), &steps));
                 entries.push((
                     subject.id().to_string(),
@@ -107,7 +120,7 @@ impl Builtin for Status {
                 ));
             }
             // The steps that make a new subject, as the actor may take them now.
-            let new = views(&context, actor, None, None);
+            let new = views(&context, actor, None, None, &[]);
             let text = if lines.is_empty() {
                 "no subjects yet".to_string()
             } else {
