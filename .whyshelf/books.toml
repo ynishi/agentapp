@@ -92,8 +92,13 @@ count = "at-least-one"
 means = "depends"
 cover = true                # every decision is expected to have a verification that checks it
 [[book.link]]
-name = "tests"              # the files that show it holds, by path; editing one makes the check stale
+name = "tests"              # the files that are evidence as a whole (golden files, end-to-end sessions, a test no name can point to), by path; editing one makes the check stale
 target = "artifact"
+[[book.link]]
+name = "cases"              # depends: the test functions that show it holds, by name; editing one makes stale only what names it
+target = "artifact"
+preset = "py-test"
+cover = { strength = "warn", include = ["pylib/tests/**/*.py"], parts = { whole = "tests" } }
 [[book.link]]
 name = "for"                # informs: the requirement whose rule this check is about
 target = "requirement"
