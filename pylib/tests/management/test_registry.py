@@ -12,6 +12,7 @@ from agentapp.management.base import (
     BaseCommand,
     Marked,
     NoSubjectArg,
+    Reads,
     SubjectArg,
     Unmarked,
     for_ai,
@@ -280,6 +281,19 @@ class DiscoverTest(AppTestCase):
         self.assertEqual(found.specs["lost"].role, TiedToMissing("ghost", SubjectArg("sid")))
         self.assertEqual(found.specs["lost"].transition, "ghost")
 
+    def test_a_command_that_says_it_reads_is_a_command_of_the_app_after_discovery(self) -> None:
+        self.add_command(
+            "peek",
+            "from agentapp.management.base import BaseCommand, for_ai\n"
+            "@for_ai(reads=True)\n"
+            "class Command(BaseCommand):\n"
+            "    def handle(self, *args, **options):\n"
+            "        return {'a': 1}\n",
+        )
+        found = discover(self.package, self.commands_dir, GO_MACHINE)
+        self.assertEqual(found.problems, ())
+        self.assertEqual(found.specs["peek"].role, Reads())
+
 
 class BuiltinNamesFromZipTest(unittest.TestCase):
     def test_builtin_names_are_found_when_the_package_is_imported_from_a_zip(self) -> None:
@@ -373,6 +387,16 @@ class SpecTest(unittest.TestCase):
 
         spec = spec_from_class("x", Command, EMPTY_MACHINE)
         self.assertEqual((spec.role, spec.transition, subject_dest(spec)), (Marked(), None, None))
+
+    def test_spec_from_a_class_that_says_it_reads_has_the_reads_role_and_no_transition(self) -> None:
+        @for_ai(reads=True)
+        class Command(BaseCommand):
+            def add_arguments(self, parser) -> None:
+                parser.add_argument("--limit")
+
+        spec = spec_from_class("x", Command, GO_MACHINE)
+        self.assertEqual((spec.role, spec.transition, subject_dest(spec)), (Reads(), None, None))
+        self.assertEqual([a.dest for a in spec.arguments], ["limit"])
 
     def test_spec_carries_the_transition_of_the_machine_it_is_tied_to(self) -> None:
         @for_ai(transition="propose")
@@ -507,7 +531,7 @@ class ReturnValueTest(unittest.TestCase):
     """R11: a dict may be returned only by a marked command (``Marked``, ``TiedTo`` or ``TiedToMissing``)."""
 
     TIED = TiedTo(Transition("t", ("a",), "a", BOTH), MovesBy(SubjectArg("s")))
-    ROLES = (Unmarked(), Marked(), TIED, TiedToMissing("t", SubjectArg("s")))
+    ROLES = (Unmarked(), Marked(), Reads(), TIED, TiedToMissing("t", SubjectArg("s")))
 
     def spec(self, role: Role) -> CommandSpec:
         return CommandSpec("c", "", (), role)
@@ -520,6 +544,7 @@ class ReturnValueTest(unittest.TestCase):
     def test_dict_only_when_marked(self) -> None:
         self.assertFalse(return_acceptable(self.spec(Unmarked()), {"a": 1}))
         self.assertTrue(return_acceptable(self.spec(Marked()), {"a": 1}))
+        self.assertTrue(return_acceptable(self.spec(Reads()), {"a": 1}))
         self.assertTrue(return_acceptable(self.spec(self.TIED), {"a": 1}))
         self.assertTrue(
             return_acceptable(self.spec(TiedToMissing("t", SubjectArg("s"))), {"a": 1})

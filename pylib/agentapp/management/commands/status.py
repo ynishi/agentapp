@@ -13,7 +13,7 @@ from agentapp.domain.actor import Actor
 from agentapp.domain.machine import next_steps, project
 from agentapp.domain.outcome import Done, ErrorInfo, FailedRun
 from agentapp.domain.record import Record
-from agentapp.management.base import BaseCommand, CommandParser
+from agentapp.management.base import BaseCommand, CommandParser, for_ai
 from agentapp.management.builtin import BuiltinContext, Plan
 from agentapp.management.envelope import (
     HumanStep,
@@ -55,6 +55,7 @@ def _line(subject: str, state: str | None, views: list[StepView]) -> str:
     return "; ".join(parts)
 
 
+@for_ai(reads=True)
 class Command(BaseCommand):
     help = "Show each subject's current state and the commands allowed now."
 

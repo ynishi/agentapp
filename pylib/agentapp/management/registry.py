@@ -22,6 +22,7 @@ from agentapp.management.base import (
     BaseCommand,
     Marked,
     NoSubjectArg,
+    Reads,
     SubjectArg,
     Tied,
     Unmarked,
@@ -119,7 +120,7 @@ class TiedToMissing:
 
 # What a command is once discovery has resolved it: ``Tied`` is gone, replaced by
 # ``TiedTo`` or ``TiedToMissing``, so nothing after discovery looks a name up.
-Role = Unmarked | Marked | TiedTo | TiedToMissing
+Role = Unmarked | Marked | Reads | TiedTo | TiedToMissing
 
 
 def _creation(
@@ -186,7 +187,7 @@ class CommandSpec:
                 return transition.name
             case TiedToMissing(name=name):
                 return name
-            case Marked() | Unmarked():
+            case Marked() | Reads() | Unmarked():
                 return None
             case unknown:
                 assert_never(unknown)
@@ -206,7 +207,7 @@ def subject_dest(spec: CommandSpec) -> str | None:
             TiedTo(way=MovesBy(subject=NoSubjectArg()))
             | TiedTo(way=CreatesBy(new_id=FromMachine()))
             | TiedToMissing(subject=NoSubjectArg())
-            | Marked() | Unmarked()
+            | Marked() | Reads() | Unmarked()
         ):
             return None
         case unknown:
@@ -310,7 +311,7 @@ def spec_from_class(
                     role = resolved
                 case unknown:
                     assert_never(unknown)
-        case Marked() | Unmarked() as marker:
+        case Marked() | Reads() | Unmarked() as marker:
             role = marker
         case unknown:
             assert_never(unknown)
@@ -440,7 +441,7 @@ def _build(
         case TiedToMissing():
             # No transition, so no keeps to hold the command to; the run reports it.
             problem = _subject_problem(spec)
-        case Marked() | Unmarked():
+        case Marked() | Reads() | Unmarked():
             problem = None
         case unknown:
             assert_never(unknown)

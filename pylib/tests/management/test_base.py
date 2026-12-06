@@ -17,6 +17,7 @@ from agentapp.management.base import (
     Marked,
     NoSubjectArg,
     OutputWrapper,
+    Reads,
     Refused,
     SubjectArg,
     Tied,
@@ -245,6 +246,34 @@ class MarkerTest(unittest.TestCase):
             pass
 
         self.assertEqual(marker_of(A), Tied("new", NoSubjectArg()))
+
+    def test_reads_true_marks_a_command_that_only_reads(self) -> None:
+        @for_ai(reads=True)
+        class A(BaseCommand):
+            pass
+
+        self.assertEqual(marker_of(A), Reads())
+        self.assertEqual(marker_of(A()), Reads())
+
+    def test_reads_false_is_the_bare_mark(self) -> None:
+        @for_ai(reads=False)
+        class A(BaseCommand):
+            pass
+
+        self.assertEqual(marker_of(A), Marked())
+
+    def test_reads_and_a_transition_together_are_a_type_error(self) -> None:
+        for keywords in (
+            {"transition": "approve"},
+            {"transition": "approve", "subject": "plan_id"},
+        ):
+            with self.subTest(keywords=keywords):
+                with self.assertRaises(TypeError):
+                    for_ai(reads=True, **keywords)
+
+    def test_reads_with_a_subject_but_no_transition_is_still_a_subject_without_transition(self) -> None:
+        with self.assertRaises(ValueError):
+            for_ai(reads=True, subject="x")
 
     def test_unmarked_class_is_unmarked(self) -> None:
         self.assertEqual(marker_of(Greeter), Unmarked())

@@ -85,6 +85,10 @@ COMMANDS: dict[str, str] = {
         "return options['word']",
         "", "parser.add_argument('word')\n        parser.add_argument('--loud', action='store_true')",
     ),
+    "peek": command("self.stdout.write('peeked')\nreturn {'seen': True}", "@for_ai(reads=True)"),
+    "lookup": command(
+        "return 'found ' + options['key']", "@for_ai(reads=True)", "parser.add_argument('key')"
+    ),
     "requires": command("return 'got ' + options['must']", "", "parser.add_argument('--must', required=True)"),
 }
 

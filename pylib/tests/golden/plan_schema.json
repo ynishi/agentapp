@@ -15,7 +15,7 @@
           "transition": null
         },
         "emit": {
-          "arguments": [{"flags": [], "help": "What to emit.", "name": "target", "required": true}],
+          "arguments": [{"flags": [], "help": "What to emit.", "name": "target", "required": true}, {"flags": ["--event"], "help": "For a hook: the event. PreToolUse (the default) checks Bash commands; SessionStart and UserPromptSubmit add the text of a read command to the context.", "name": "event", "required": false}, {"flags": ["--run"], "help": "For SessionStart and UserPromptSubmit: the read command to run, one that only reads and takes no arguments.", "name": "run", "required": false}, {"flags": ["--matcher"], "help": "For SessionStart: the sources to run on (startup, resume, clear, compact, fork), joined by |. The default is every source.", "name": "matcher", "required": false}, {"flags": ["--max-chars"], "help": "For SessionStart and UserPromptSubmit: the most characters of the text to add (the default is 10000).", "name": "max_chars", "required": false}],
           "help": "Write what the app offers for an agent: a skill, an AGENTS.md section or a hook.",
           "subject_argument": null,
           "transition": null

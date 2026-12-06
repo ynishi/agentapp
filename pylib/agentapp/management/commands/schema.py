@@ -42,9 +42,8 @@ from agentapp.domain.machine import Transition
 from agentapp.domain.plain import plain
 from agentapp.domain.record import Record
 from agentapp.domain.refusal import NeedsHuman
-from agentapp.management.base import BaseCommand, SubjectArg
+from agentapp.management.base import BaseCommand, SubjectArg, for_ai
 from agentapp.management.builtin import BuiltinContext, Plan
-from agentapp.management.commands import builtin_specs
 from agentapp.management.contract import Launch
 from agentapp.management.envelope import envelope, to_wire
 from agentapp.management.registry import ArgumentSpec, CommandSpec, MovesBy, TiedTo, subject_dest
@@ -187,13 +186,14 @@ def _schema_wire(
     )
 
 
+@for_ai(reads=True)
 class Command(BaseCommand):
     help = "Show the JSON Schema of the envelope and the arguments of each command."
 
     def plan(self, ctx: BuiltinContext, parsed: dict[str, Any]) -> Plan:
         def execute(actor: Actor, records: tuple[Record, ...]) -> Done:
             commands = dict(sorted(ctx.specs.items()))
-            builtins = builtin_specs()
+            builtins = ctx.builtin_specs
             wire = _schema_wire(envelope_schema(), commands, builtins)
             text = f"envelope schema; {len(commands)} app commands, {len(builtins)} built-in"
             return Done(text, plain(wire))

@@ -7,24 +7,30 @@ from pathlib import Path
 from agentapp.domain.actor import ActorKind
 from agentapp.domain.machine import Machine, Transition
 from agentapp.infra.actor_env import ENV_VAR
-from agentapp.management.base import SubjectArg, Unmarked
+from agentapp.management.base import Marked, Reads, SubjectArg, Unmarked
 from agentapp.management.contract import (
     ActorRule,
     CommandLine,
     HumanOnly,
     Launch,
     Literal,
+    NeedsArguments,
     NoCommand,
     NoLaunch,
+    NoSuchCommand,
+    NotDeclaredReads,
     Open,
     OptionParam,
+    OtherCommand,
     PersonLine,
+    ReadCommand,
     Slot,
     app_contract,
     command_line,
     hand_off,
     hand_off_for,
     hand_off_line,
+    read_command,
 )
 from agentapp.management.envelope import contract_data
 from agentapp.management.registry import (
@@ -40,6 +46,7 @@ from tests.management.viewpoint_app import (
     OPEN_TRANSITIONS,
     READ_COMMANDS,
     SUMMARY,
+    builtins,
     contract,
     specs,
 )
@@ -188,8 +195,9 @@ class ViewpointContractTest(unittest.TestCase):
             Unmarked(),
         )
         machine = Machine(("a",), (Transition("go", (), "a", HUMAN),))
-        c = app_contract("tiny", "tiny app", machine, {"go": GO, "peek": peek}, NoLaunch())
+        c = app_contract("tiny", "tiny app", machine, {"go": GO, "peek": peek}, {}, NoLaunch())
         (other,) = c.others
+        self.assertIsInstance(other, OtherCommand)
         self.assertEqual(other.name, "peek")
         self.assertEqual(other.line.words, (Literal("--how"), Slot("how")))
         self.assertIsInstance(other.line.params[0], OptionParam)
@@ -198,14 +206,16 @@ class ViewpointContractTest(unittest.TestCase):
 
     def test_a_transition_no_command_takes_is_listed_with_no_command(self) -> None:
         machine = Machine(("a",), (Transition("ghost", (), "a", HUMAN),))
-        (entry,) = app_contract("tiny", "tiny", machine, {}, LAUNCH).transitions
+        (entry,) = app_contract("tiny", "tiny", machine, {}, {}, LAUNCH).transitions
         self.assertEqual((entry.taken_by, entry.who), ((), HumanOnly(NoCommand())))
         self.assertEqual(entry.line, CommandLine("ghost", None, (), ()))
 
     def test_commands_of_one_transition_are_all_listed_the_first_by_name_gives_the_line(self) -> None:
         other = CommandSpec("also", "again", GO.arguments, GO.role)
         machine = Machine(("a",), (Transition("go", (), "a", HUMAN),))
-        (entry,) = app_contract("tiny", "tiny", machine, {"go": GO, "also": other}, LAUNCH).transitions
+        (entry,) = app_contract(
+            "tiny", "tiny", machine, {"go": GO, "also": other}, {}, LAUNCH
+        ).transitions
         self.assertEqual(entry.taken_by, ("also", "go"))
         self.assertEqual(entry.line.name, "also")
 
@@ -238,7 +248,7 @@ class ContractDataTest(unittest.TestCase):
             rows["adopt"]["who"], {"kind": "human_only", "hand_off": {"kind": "no_launch"}}
         )
         machine = Machine(("a",), (Transition("ghost", (), "a", HUMAN),))
-        (row,) = contract_data(app_contract("t", "t", machine, {}, LAUNCH))["transitions"]
+        (row,) = contract_data(app_contract("t", "t", machine, {}, {}, LAUNCH))["transitions"]
         self.assertEqual(row["who"], {"kind": "human_only", "hand_off": {"kind": "no_command"}})
 
     def test_others_actor_and_launch(self) -> None:
@@ -249,10 +259,101 @@ class ContractDataTest(unittest.TestCase):
             {"env_var": ENV_VAR, "ai_form": "ai:<agent name>", "human_form": "human:<name>"},
         )
         self.assertEqual(data["launch"], {"entry": "/work/vp/manage.py", "root": "/work/vp"})
+        self.assertNotIn("builtin_reads", data)  # the guide describes the app, not the framework
         self.assertIsNone(contract_data(contract(NoLaunch()))["launch"])
         self.assertEqual(
             contract_data(contract(Launch(Path("/a/m.py"), Path("/a"))))["launch"],
             {"entry": "/a/m.py", "root": "/a"},
+        )
+
+
+def reads_spec(name: str, arguments: tuple[ArgumentSpec, ...] = ()) -> CommandSpec:
+    return CommandSpec(name, f"{name} help", arguments, Reads())
+
+
+REQUIRED = (ArgumentSpec("key", (), True, "the key", True, None),)
+OPTIONAL = (ArgumentSpec("limit", ("--limit",), False, "how many", True, None),)
+FLAG = (ArgumentSpec("yes", ("--yes",), True, "confirm", False, None),)
+
+
+def mixed_contract():  # type: ignore[no-untyped-def]
+    """An app with every kind of command that takes no transition, and one that takes one."""
+    specs = {
+        "peek": reads_spec("peek"),
+        "page": reads_spec("page", OPTIONAL),
+        "lookup": reads_spec("lookup", REQUIRED),
+        "confirm": reads_spec("confirm", FLAG),
+        "plain": CommandSpec("plain", "", (), Unmarked()),
+        "marked": CommandSpec("marked", "", (), Marked()),
+        "go": GO,
+    }
+    machine = Machine(("a",), (GO_TRANSITION,))
+    return app_contract("tiny", "tiny", machine, specs, builtins(), LAUNCH)
+
+
+class ReadCommandTest(unittest.TestCase):
+    def test_the_others_say_which_command_reads_and_which_do_not(self) -> None:
+        others = mixed_contract().others
+        self.assertEqual(
+            [(o.name, type(o)) for o in others],
+            [
+                ("confirm", ReadCommand), ("lookup", ReadCommand), ("marked", OtherCommand),
+                ("page", ReadCommand), ("peek", ReadCommand), ("plain", OtherCommand),
+            ],
+        )
+        self.assertEqual(others[3].line.params[0].name, "limit")
+
+    def test_a_command_tied_to_a_transition_is_listed_with_its_transition_only(self) -> None:
+        c = mixed_contract()
+        self.assertNotIn("go", [o.name for o in c.others])
+        self.assertEqual([t.taken_by for t in c.transitions], [("go",)])
+
+    def test_the_built_ins_that_read_are_the_built_in_reads(self) -> None:
+        reads = contract().builtin_reads
+        self.assertEqual([r.name for r in reads], ["audit", "guide", "schema", "status"])
+        self.assertTrue(all(isinstance(r, ReadCommand) for r in reads))
+        by_name = {r.name: r for r in reads}
+        self.assertEqual(by_name["status"].line.words, ())
+        self.assertEqual(by_name["audit"].line.words, (Slot("action"),))
+        self.assertEqual(by_name["guide"].help, builtins()["guide"].help)
+
+    def test_an_app_that_is_given_no_built_ins_has_no_built_in_reads(self) -> None:
+        machine = Machine(("a",), (GO_TRANSITION,))
+        self.assertEqual(app_contract("t", "t", machine, {}, {}, LAUNCH).builtin_reads, ())
+
+    def test_read_command_gives_a_command_that_says_it_reads_and_needs_no_arguments(self) -> None:
+        c = mixed_contract()
+        for name in ("peek", "page", "status", "guide", "schema"):
+            with self.subTest(command=name):
+                found = read_command(c, name)
+                self.assertIsInstance(found, ReadCommand)
+                self.assertEqual(found.name, name)  # type: ignore[union-attr]
+        peek = next(o for o in c.others if o.name == "peek")
+        self.assertEqual(read_command(c, "peek"), peek)
+        status = next(r for r in c.builtin_reads if r.name == "status")
+        self.assertEqual(read_command(c, "status"), status)
+
+    def test_read_command_says_why_a_command_cannot_be_run_by_a_hook(self) -> None:
+        c = mixed_contract()
+        self.assertEqual(read_command(c, "nope"), NoSuchCommand("nope"))
+        self.assertEqual(read_command(c, "init"), NoSuchCommand("init"))  # a built-in that does not read
+        self.assertEqual(read_command(c, "go"), NoSuchCommand("go"))  # a transition's command is not one of the others
+        self.assertEqual(read_command(c, "plain"), NotDeclaredReads("plain"))
+        self.assertEqual(read_command(c, "marked"), NotDeclaredReads("marked"))
+        self.assertEqual(read_command(c, "lookup"), NeedsArguments("lookup", ("key",)))
+        self.assertEqual(read_command(c, "confirm"), NeedsArguments("confirm", ("yes",)))
+        self.assertEqual(read_command(c, "audit"), NeedsArguments("audit", ("action",)))
+
+    def test_the_guide_says_for_each_other_command_whether_it_reads(self) -> None:
+        rows = {r["name"]: r for r in contract_data(mixed_contract())["others"]}
+        self.assertEqual(
+            {name: row["reads"] for name, row in rows.items()},
+            {"confirm": True, "lookup": True, "marked": False, "page": True, "peek": True, "plain": False},
+        )
+        for row in contract_data(contract())["others"]:
+            self.assertIs(row["reads"], False, row["name"])
+        self.assertEqual(
+            set(rows["peek"]), {"name", "help", "argv", "params", "reads"}
         )
 
 

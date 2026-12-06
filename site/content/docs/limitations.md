@@ -13,6 +13,10 @@ Whoever runs a command says whether the actor is an AI or a person. Nothing auth
 
 The hook that `emit hook` writes works only inside Claude Code. It reads the text of a Bash command, so a caller that means to get around it can. The list of cases it misses is in CONTRIBUTING.md.
 
+## A context hook trusts the word of its command
+
+A hook written with `--event SessionStart` or `--event UserPromptSubmit` runs one command of the app. The command says it only reads, with `@for_ai(reads=True)`. That is a promise by its author. The framework does not check that the command writes nothing but the ledger line every run leaves. The text goes to the agent's context as it is.
+
 ## The app hashes its own version
 
 The ledger records a hash of the app's source so that a change of version shows. The app computes that hash itself, so a rewritten app could report a false one.

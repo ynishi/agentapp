@@ -209,6 +209,17 @@ class Marked:
 
 
 @dataclass(frozen=True)
+class Reads:
+    """``@for_ai(reads=True)``: a command with no transition that says it only reads.
+
+    Like ``Marked``, it may return a dict. The word is a promise by the
+    command's author: the framework does not check that the command writes
+    nothing but the ledger line every run leaves. ``emit`` uses it to decide
+    which commands a hook may run for the agent.
+    """
+
+
+@dataclass(frozen=True)
 class SubjectArg:
     """The argument that holds the subject's id."""
 
@@ -235,9 +246,9 @@ class Tied:
 
 
 # What ``for_ai`` records on a command class.
-AiMarker = Marked | Tied
+AiMarker = Marked | Reads | Tied
 # What a command class is, as ``marker_of`` reads it, before discovery resolves a ``Tied``.
-Marker = Unmarked | Marked | Tied
+Marker = Unmarked | Marked | Reads | Tied
 
 
 _MARKER_ATTR = "__for_ai__"
@@ -247,22 +258,29 @@ C = TypeVar("C", bound=type)
 @overload
 def for_ai(cls: C) -> C: ...
 @overload
-def for_ai(*, transition: str | None = None, subject: str | None = None) -> Callable[[C], C]: ...
+def for_ai(
+    *, transition: str | None = None, subject: str | None = None, reads: bool = False
+) -> Callable[[C], C]: ...
 def for_ai(
     cls: Any = None,
     *,
     transition: str | None = None,
     subject: str | None = None,
+    reads: bool = False,
 ) -> Any:
-    """Mark a command class. ``@for_ai`` or ``@for_ai(transition=..., subject=...)``.
+    """Mark a command class. ``@for_ai`` or ``@for_ai(transition=..., subject=...)``
+    or ``@for_ai(reads=True)``.
 
     A marked command may return a dict from ``handle`` and may be tied to a
-    transition. The mark sits on the class, not on its instances.
+    transition. ``reads=True`` says the command only reads, so it takes no
+    transition: giving both is a ``TypeError``. The mark sits on the class, not
+    on its instances.
 
-    The keywords are checked here, once, and turned into a ``Marked`` or a
-    ``Tied``; nothing after this point sees them as separate options.
+    The keywords are checked here, once, and turned into a ``Marked``, a
+    ``Reads`` or a ``Tied``; nothing after this point sees them as separate
+    options.
     """
-    marker = _marker(transition, subject)
+    marker = _marker(transition, subject, reads)
 
     def mark(target: C) -> C:
         if not isinstance(target, type):
@@ -273,9 +291,13 @@ def for_ai(
     return mark if cls is None else mark(cls)
 
 
-def _marker(transition: str | None, subject: str | None) -> AiMarker:
+def _marker(transition: str | None, subject: str | None, reads: bool) -> AiMarker:
+    if reads and transition is not None:
+        raise TypeError("for_ai: reads=True means the command only reads, so it takes no transition")
     if subject is not None and transition is None:
         raise ValueError("for_ai: subject needs a transition")
+    if reads:
+        return Reads()
     if transition is None:
         return Marked()
     named = NoSubjectArg() if subject is None else SubjectArg(subject)
@@ -285,7 +307,7 @@ def _marker(transition: str | None, subject: str | None) -> AiMarker:
 def marker_of(command: Any) -> Marker:
     """What a command class or instance is: ``Unmarked()`` when it has no ``for_ai`` mark."""
     found = getattr(command, _MARKER_ATTR, None)
-    return found if isinstance(found, (Marked, Tied)) else Unmarked()
+    return found if isinstance(found, (Marked, Reads, Tied)) else Unmarked()
 
 
 class BaseCommand:

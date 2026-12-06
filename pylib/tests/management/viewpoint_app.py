@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Mapping
 
 import viewpoint
+from agentapp.management.commands import builtin_specs
 from agentapp.management.contract import AppContract, Launch, Launched, app_contract
 from agentapp.management.registry import CommandSpec, discover
 from viewpoint.machine import MACHINE
@@ -30,5 +31,11 @@ def specs() -> Mapping[str, CommandSpec]:
     return found.specs
 
 
+@functools.cache
+def builtins() -> Mapping[str, CommandSpec]:
+    """The built-in commands, discovered once."""
+    return builtin_specs()
+
+
 def contract(launch: Launched = LAUNCH) -> AppContract:
-    return app_contract("viewpoint", SUMMARY, MACHINE, specs(), launch)
+    return app_contract("viewpoint", SUMMARY, MACHINE, specs(), builtins(), launch)
