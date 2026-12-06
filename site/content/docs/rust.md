@@ -109,7 +109,7 @@ The program prints one JSON object. It holds the status, the files it wrote, and
 
 ### Declare the machine
 
-Open `apps/todo/src/models/machine.rs`. It declares two states and two transitions: `new`, which an AI or a person may take, and `finish`, which needs a person. Change them to fit your app. [Writing an app](../writing-an-app) explains states, transitions, and `keeps`.
+Open `apps/todo/src/models/machine.rs`. It declares two states and two transitions: `new`, which an AI or a person may take, and `finish`, which needs a person. Change them to fit your app. [Writing an app](../writing-an-app) explains states, transitions, and `keeps`. To say who approves a step beyond the kind of actor, see [who approves a step](#who-approves-a-step).
 
 ### Add a command
 
@@ -138,6 +138,39 @@ apps/todo/target/debug/todo new "write the page"
 Run the program from the project root, like any other app. It keeps its state in the directory `todo` under `.agentapp`.
 
 {{% /steps %}}
+
+## Who approves a step
+
+By default, `by [...]` decides who may take a transition: an AI, a person, or both. In the Rust implementation a transition can also name its approver. Add an `approver` clause after `by [...]`:
+
+```rust
+agentapp::machine! {
+    states { Draft = "draft", Proposed = "proposed", Approved = "approved", Signed = "signed" }
+    ids: Numbered("N");
+    transitions {
+        New = "new": [] -> Draft, by [Ai, Human], keeps ["title"];
+        Propose = "propose": [Draft] -> Proposed, by [Ai, Human];
+        Approve = "approve": [Proposed] -> Approved, by [Ai, Human], approver OtherThan(Propose);
+        Sign = "sign": [Approved] -> Signed, by [Ai], approver Named("ai:reviewer");
+    }
+}
+```
+
+| Approver | Who may take the step |
+|---|---|
+| none | Any actor of a kind in `by [...]`. This is the default. |
+| `Named("ai:reviewer")` | Only that actor. Its kind must be in `by [...]`. |
+| `OtherThan(Propose)` | Any actor of an allowed kind except the one who last took `Propose` on the subject. |
+
+`OtherThan` reads the ledger to find who took the named step. If nobody took it yet, the approver excludes nobody. If the record does not say who took it, the framework refuses the step for everyone. The program checks the declaration when it starts: a `Named` value must be an actor such as `ai:reviewer`, and `OtherThan` must name a transition of the same machine.
+
+When the approver refuses a run, the envelope says who to hand the step to. With the preceding machine:
+
+- After `ai:bot` runs `propose N-1`, the next step `approve N-1` has `allowed: false` and `needs: "another actor"`. Its `hand_off` line leaves the actor for you to fill in, as `AGENTAPP_ACTOR="<actor other than ai:bot>"`.
+- If `ai:bot` runs `approve N-1` anyway, the framework refuses the run with exit status 1. The error says `'approve' needs an actor other than ai:bot, who took 'propose'`.
+- After the approval, the next step `sign N-1` has `needs: "named actor"`, and its `hand_off` line runs the command as `AGENTAPP_ACTOR=ai:reviewer`.
+
+With this, you can have one agent propose and a review agent approve, and keep a person for the steps that need one. The actor is still a claim, so `OtherThan` makes sure the two claims differ, not who ran the command. See the [known limitations](../limitations). The Python implementation has no `approver` yet.
 
 ## The layout of a Rust app
 

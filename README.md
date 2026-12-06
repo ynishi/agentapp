@@ -142,6 +142,8 @@ rust/target/release/agentapp add finish --moves Finish --dir apps/todo    # --cr
 cargo build --manifest-path apps/todo/Cargo.toml
 ```
 
+A transition of a Rust app can also name its approver, after `by [...]`: `approver Named("ai:reviewer")` lets only that actor take it, and `approver OtherThan(Propose)` lets anyone allowed take it except the actor who last took `Propose` on the subject. A refused step's next step says who to hand it to (`needs: "named actor"` or `needs: "another actor"`). The Python implementation does not have it yet.
+
 The steps, the layout and how a Rust command differs from a Python one are on the site: <https://ynishi.github.io/agentapp/docs/rust/>.
 
 ## Roadmap

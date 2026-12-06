@@ -11,6 +11,7 @@ This page says what agentapp has now and what the project may do next. It gives 
 - Two sample apps, `plan` and `viewpoint`, in both implementations.
 - The built-in commands, including `emit`, which writes a skill, a section for `AGENTS.md` or a hook from the app's contract.
 - In the Rust implementation, a scaffold: `agentapp new` writes an app and `agentapp add` adds a command. See [the Rust implementation](../rust).
+- In the Rust implementation, an `approver` for a transition: a named agent, or any actor other than the one who took an earlier step. See [who approves a step](../rust#who-approves-a-step). The Python implementation does not have it yet.
 
 ## What comes next
 
