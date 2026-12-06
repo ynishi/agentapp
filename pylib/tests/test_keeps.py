@@ -8,12 +8,20 @@ from contextlib import redirect_stderr, redirect_stdout
 from agentapp.app.ports import LedgerBroken
 from agentapp.domain.actor import Actor, ActorKind
 from agentapp.domain.machine import project
-from agentapp.domain.outcome import OkRun, Status
-from agentapp.domain.record import Record, RecordKind, Sound, TransitionRef, make_record, verify
+from agentapp.domain.outcome import AppliedRun, Status
+from agentapp.domain.record import (
+    Record,
+    Sound,
+    TransitionRef,
+    applied,
+    make_record,
+    stored,
+    verify,
+)
 from agentapp.infra.ledger_file import encode_record, parse_ledger
 from agentapp.management import run_command, run_from_argv, use_app
 from agentapp.testing import MemoryLedger, make_test_runtime
-from tests.domain.samples import invocation
+from tests.domain.samples import call, invocation
 from tests.management.apps import AppTestCase
 from tests.runapps import Result
 
@@ -119,9 +127,9 @@ class KeepsCase(AppTestCase):
         return Result(code, out.getvalue(), err.getvalue())
 
     def last_ref(self) -> TransitionRef:
-        ref = self.ledger.stored[-1].transition
-        assert ref is not None
-        return ref
+        """The transition the last record applied (it must have applied one)."""
+        (step,) = applied(self.ledger.stored[-1:])
+        return step.ref
 
 
 class KeepsInTheLedgerTest(KeepsCase):
@@ -153,7 +161,7 @@ class KeepsInTheLedgerTest(KeepsCase):
         self.cli("propose", "T", "--check", "c")
         self.cli("adopt", "V-1", actor=HUMAN)
         record = self.ledger.stored[-1]
-        self.assertEqual(record.transition.fields.pairs, ())
+        self.assertEqual(self.last_ref().fields.pairs, ())
         self.assertNotIn("fields", record.to_dict()["transition"])
 
     def test_keeping_an_argument_parsed_into_a_list_is_found_at_discovery(self) -> None:
@@ -164,8 +172,8 @@ class KeepsInTheLedgerTest(KeepsCase):
         self.assertIn("keeps an argument it cannot", envelope["error"]["what"])
         self.assertIn("labels", envelope["error"]["why"])
         self.assertIn("one value", envelope["error"]["fix"])
-        last = self.ledger.stored[-1]
-        self.assertEqual((last.status, last.transition), (Status.UNUSABLE, None))
+        last = stored(self.ledger.stored[-1])
+        self.assertEqual((last.status, last.transition), ("unusable", None))
         self.assertEqual(len(self.ledger.stored), 2)
 
     def test_a_float_that_is_not_finite_makes_the_run_unusable(self) -> None:
@@ -173,7 +181,7 @@ class KeepsInTheLedgerTest(KeepsCase):
         result = self.cli("rate", "V-1", "--score", "1", "--weight", "nan")
         self.assertEqual((result.code, result.envelope["status"]), (2, "unusable"))
         self.assertIn("weight", result.envelope["error"]["what"])
-        self.assertEqual(self.ledger.stored[-1].transition, None)
+        self.assertEqual(applied(self.ledger.stored[-1:]), ())
 
 
 class SubjectsInACommandTest(KeepsCase):
@@ -204,7 +212,7 @@ class SubjectsInACommandTest(KeepsCase):
             ("propose", None, "proposed"), ("adopt", "proposed", "active"),
         ):
             ref = TransitionRef("V-1", command, from_state, to_state)
-            old.append(make_record(old, RecordKind.CALL, invocation(command), Status.OK, ref))
+            old.append(make_record(old, call(invocation(command), Status.OK, ref)))
         for record in old:
             self.assertNotIn(b'"fields"', encode_record(record))
         self.ledger = MemoryLedger(parse_ledger(b"".join(encode_record(r) for r in old)))
@@ -239,14 +247,14 @@ class SampleAppsTest(unittest.TestCase):
         runtime = make_test_runtime(actor=actor, ledger=self.ledger)
         with use_app(app, runtime=runtime):
             outcome = run_command(name, *args, **options)
-        self.assertIsInstance(outcome.result, OkRun, outcome.result)
+        self.assertIsInstance(outcome.result, AppliedRun, outcome.result)
 
     def test_viewpoint_keeps_title_and_check_on_propose_and_check_on_revise(self) -> None:
         self.run_as(AI, "viewpoint", "propose", "Errors documented", check="first")
         self.run_as(HUMAN, "viewpoint", "adopt", "V-1", reason="fine")
         self.run_as(AI, "viewpoint", "revise", "V-1", check="second")
         self.assertEqual(
-            [r.transition.fields.as_dict() for r in self.ledger.stored],
+            [s.ref.fields.as_dict() for s in applied(self.ledger.stored)],
             [{"check": "first", "title": "Errors documented"}, {}, {"check": "second"}],
         )
         (subject,) = project(self.ledger.stored)

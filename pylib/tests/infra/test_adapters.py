@@ -5,14 +5,14 @@ from pathlib import Path
 from agentapp.app.ports import LedgerMissing
 from agentapp.domain.actor import DEFAULT_ACTOR, Actor, ActorKind
 from agentapp.domain.outcome import Status
-from agentapp.domain.record import RecordKind, make_record
+from agentapp.domain.record import make_record
 from agentapp.infra.actor_env import EnvActor
 from agentapp.infra.clock import SystemClock
 from agentapp.infra.ledger_file import FileLedger
 from agentapp.infra.runtime import default_runtime, ledger_path
 from agentapp.infra.source_hash import DirectoryHasher
 from agentapp.testing import MemoryLedger, make_test_runtime
-from tests.domain.samples import HUMAN, invocation
+from tests.domain.samples import HUMAN, call, invocation
 
 
 class ActorEnvTest(unittest.TestCase):
@@ -92,7 +92,7 @@ class TestingRuntimeTest(unittest.TestCase):
         self.assertEqual((runtime.clock.now(), runtime.hasher.app_version()), ("T", "v9"))
         with runtime.ledger.transact() as tx:
             self.assertEqual(tx.records(), [])
-            tx.append(make_record(tx.records(), RecordKind.CALL, invocation(), Status.OK))
+            tx.append(make_record(tx.records(), call(invocation(), Status.OK)))
         with runtime.ledger.transact() as tx:
             self.assertEqual([r.seq for r in tx.records()], [1])
 

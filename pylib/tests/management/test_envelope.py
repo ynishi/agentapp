@@ -7,6 +7,7 @@ from pathlib import Path
 
 from agentapp.domain.actor import ActorKind
 from agentapp.domain.outcome import (
+    AppliedRun,
     ErrorInfo,
     FailedRun,
     NextStep,
@@ -14,6 +15,7 @@ from agentapp.domain.outcome import (
     Outcome,
     RefusedRun,
     StateChange,
+    Status,
     UnusableRun,
 )
 from agentapp.domain.refusal import Allowed, NeedsHuman, NotForActor, StepVerdict
@@ -21,6 +23,7 @@ from agentapp.infra.actor_env import ENV_VAR
 from agentapp.management.base import SubjectArg, Tied
 from agentapp.management.contract import (
     Launch,
+    Launched,
     Literal,
     NoCommand,
     NoLaunch,
@@ -34,6 +37,7 @@ from agentapp.management.envelope import (
     OtherActorStep,
     dumps,
     envelope,
+    envelope_fields,
     step_view,
     step_wire,
     to_wire,
@@ -69,7 +73,7 @@ def step(
 
 
 class StepWireTest(unittest.TestCase):
-    def wire(self, next_step: NextStep, launch: Launch | None = LAUNCH) -> dict:  # type: ignore[type-arg]
+    def wire(self, next_step: NextStep, launch: Launched = LAUNCH) -> dict:  # type: ignore[type-arg]
         return step_wire(step_view(next_step, SPECS, launch))
 
     def test_a_step_keeps_the_keys_it_always_had_and_adds_argv_and_params(self) -> None:
@@ -125,7 +129,7 @@ class StepWireTest(unittest.TestCase):
         )
 
     def test_without_a_launch_there_is_no_hand_off_but_still_needs(self) -> None:
-        wire = self.wire(step(NEEDS_HUMAN), launch=None)
+        wire = self.wire(step(NEEDS_HUMAN), launch=NoLaunch())
         self.assertEqual(wire["needs"], "human")
         self.assertNotIn("hand_off", wire)
 
@@ -178,19 +182,21 @@ class StepWireTest(unittest.TestCase):
     def test_the_access_says_why_there_is_no_line(self) -> None:
         ghost = NextStep("ghost", "P-1", HUMAN_ONLY, "a -> b", NEEDS_HUMAN)
         self.assertEqual(step_view(ghost, SPECS, LAUNCH).access, HumanStep(NoCommand()))
-        self.assertEqual(step_view(step(NEEDS_HUMAN), SPECS, None).access, HumanStep(NoLaunch()))
+        self.assertEqual(
+            step_view(step(NEEDS_HUMAN), SPECS, NoLaunch()).access, HumanStep(NoLaunch())
+        )
         self.assertEqual(step_view(step(Allowed(), actors=BOTH), SPECS, LAUNCH).access, MayTake())
 
 
-def ok(text: str = "", data: dict | None = None, state: StateChange | None = None) -> OkRun:  # type: ignore[type-arg]
-    return OkRun(text, {} if data is None else data, state)
+def ok(text: str = "", data: dict | None = None) -> OkRun:  # type: ignore[type-arg]
+    return OkRun(text, {} if data is None else data)
 
 
 class EnvelopeTest(unittest.TestCase):
     def outcome(self) -> Outcome:
         return Outcome(
             "approve", "ai:bot",
-            ok("text", {"b": 1, "a": 2}, StateChange("P-1", "proposed", "approved")),
+            AppliedRun("text", {"b": 1, "a": 2}, StateChange("P-1", "proposed", "approved")),
             (step(NEEDS_HUMAN), step(Allowed(), actors=BOTH)), 12,
         )
 
@@ -209,11 +215,19 @@ class EnvelopeTest(unittest.TestCase):
         self.assertEqual((parsed["record"], parsed["error"]), (12, None))
 
     def test_a_bare_outcome_has_null_state_and_error_and_no_steps(self) -> None:
-        wire = to_wire(envelope(Outcome("c", "ai:bot", ok()), {}, None))
+        wire = to_wire(envelope(Outcome("c", "ai:bot", ok()), {}, NoLaunch()))
         self.assertEqual(
             wire,
             {"status": "ok", "command": "c", "actor": "ai:bot", "text": "", "data": {},
              "state": None, "next": [], "error": None, "record": None},
+        )
+
+    def test_an_applied_run_is_ok_with_its_state_change(self) -> None:
+        applied = AppliedRun("t", {"k": 1}, StateChange("P-1", None, "draft"))
+        wire = to_wire(envelope(Outcome("c", "ai:bot", applied), {}, NoLaunch()))
+        self.assertEqual(
+            (wire["status"], wire["text"], wire["data"], wire["state"], wire["error"]),
+            ("ok", "t", {"k": 1}, {"subject": "P-1", "from": None, "to": "draft"}, None),
         )
 
     def test_each_kind_of_result_fills_the_keys_it_lacks_with_empty_values(self) -> None:
@@ -223,22 +237,39 @@ class EnvelopeTest(unittest.TestCase):
             (UnusableRun(error), {}),
         ):
             with self.subTest(result=type(result).__name__):
-                wire = to_wire(envelope(Outcome("c", "ai:bot", result), {}, None))
+                wire = to_wire(envelope(Outcome("c", "ai:bot", result), {}, NoLaunch()))
                 self.assertEqual(wire["status"], result.STATUS.value)
                 self.assertEqual((wire["text"], wire["data"], wire["state"]), ("", data, None))
                 self.assertEqual(wire["error"]["dont"], list(error.dont))
 
     def test_non_ascii_text_is_kept_and_nan_is_refused(self) -> None:
-        text = dumps(envelope(Outcome("c", "ai:bot", ok("é")), {}, None))
+        text = dumps(envelope(Outcome("c", "ai:bot", ok("é")), {}, NoLaunch()))
         self.assertIn("é", text)
         bad = Outcome("c", "ai:bot", ok(data={"x": float("nan")}))
         with self.assertRaises(ValueError):
-            dumps(envelope(bad, {}, None))
+            dumps(envelope(bad, {}, NoLaunch()))
 
     def test_the_envelope_holds_the_views_of_the_steps(self) -> None:
         env = envelope(self.outcome(), SPECS, LAUNCH)
         self.assertEqual([type(v.access) for v in env.next], [HumanStep, MayTake])
         self.assertEqual(env.next[0], step_view(step(NEEDS_HUMAN), SPECS, LAUNCH))
+
+
+class EnvelopeFieldsTest(unittest.TestCase):
+    def test_every_field_of_the_envelope_in_its_order(self) -> None:
+        wire = to_wire(envelope(Outcome("c", "ai:bot", ok()), {}, NoLaunch()))
+        self.assertEqual([n.name for n in envelope_fields()], list(wire))
+        self.assertIn("command", [n.name for n in envelope_fields()])
+
+    def test_what_the_metadata_says_of_each(self) -> None:
+        notes = {n.name: n for n in envelope_fields()}
+        for status in Status:
+            self.assertIn(f"`{status.value}`", notes["status"].describe)
+        self.assertEqual(notes["command"].describe, "the command that ran")
+        self.assertEqual([p.name for p in notes["next"].parts], ["allowed", "needs"])
+        self.assertEqual([p.name for p in notes["error"].parts], ["fix", "dont"])
+        self.assertEqual((notes["actor"].describe, notes["actor"].parts), ("", ()))
+        self.assertEqual([n.name for n in envelope_fields() if n.read_first], ["status", "next"])
 
 
 class LaunchedRunTest(RunAppCase):

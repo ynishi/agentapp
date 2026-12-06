@@ -35,7 +35,7 @@ $plan audit verify                                       # the ledger's hash cha
 $plan --help
 ```
 
-Every run prints one JSON object: `status` (`ok`, `refused`, `failed`, `unusable`), the `actor`, the command's `text` and `data`, the `state` change, the `next` steps (with `allowed` and, for a step that needs a person, `needs`), an `error` with `fix` and `dont`, and the `record` number in the ledger. `guide` and `schema` describe the app and the envelope.
+Every run prints one JSON object, the envelope; `schema` prints its JSON Schema, and the skill that `emit skill` writes names each field and says which to read first. `guide` describes the app.
 
 `pylib/plan/management/commands/hello.py` is written in Django's documented form only (no framework-specific names), to show that such a command runs unchanged; what it writes with `self.stdout` ends up in `text`.
 

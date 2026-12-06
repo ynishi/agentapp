@@ -5,12 +5,12 @@ from plan import machine
 from plan.wire import Created
 
 
-@for_ai(transition=machine.NEW, keeps=("title",))
+@for_ai(transition=machine.NEW, keeps=machine.KEEPS[machine.NEW])
 class Command(BaseCommand):
     help = "Create a plan in draft."
 
     def add_arguments(self, parser):
-        parser.add_argument("title")
+        parser.add_argument(machine.TITLE)
 
     def handle(self, *args, **options):
-        return asdict(Created(self.ai.next_id("P"), options["title"]))
+        return asdict(Created(self.ai.next_id("P"), options[machine.TITLE]))

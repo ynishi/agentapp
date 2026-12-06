@@ -27,7 +27,7 @@ from __future__ import annotations
 import shlex
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Mapping
+from typing import Iterable, Mapping, assert_never
 
 from agentapp.domain.actor import ActorKind, actor_text, human_only
 from agentapp.domain.machine import Machine, work_order
@@ -219,7 +219,14 @@ class PersonLine:
 
 @dataclass(frozen=True)
 class NoLaunch:
-    """No line: the app was not started from its own entry script, so where to run is unknown."""
+    """Where the app was started is not known: it was not started from its entry
+    script, or the caller supplied the runtime. As a hand-off: no line, because
+    where to run it is unknown."""
+
+
+# Where the app was started, if that is known. ``management._binding`` makes it,
+# once per binding.
+Launched = Launch | NoLaunch
 
 
 @dataclass(frozen=True)
@@ -250,7 +257,7 @@ Who = HumanOnly | Open
 def hand_off_line(
     line: CommandLine,
     specs: Mapping[str, CommandSpec],
-    launch: Launch | None,
+    launch: Launched,
     transition: str,
 ) -> HandOff:
     """Whether a line can be handed to a person for ``transition``, and the line if so.
@@ -258,20 +265,26 @@ def hand_off_line(
     This is the one place that decides it: the step in an envelope and the
     contract of an app read the same answer. ``line`` is the command line of
     the command that takes the transition. Whether the transition is a
-    person's at all is not decided here (see ``human_only``).
+    person's at all is not decided here (see ``human_only``). Where the app was
+    started being unknown is itself the answer: the ``NoLaunch`` given is
+    returned.
     """
     if not commands_for(transition, specs):
         return NoCommand()
-    if launch is None:
-        return NoLaunch()
-    return PersonLine(hand_off(line, launch))
+    match launch:
+        case Launch():
+            return PersonLine(hand_off(line, launch))
+        case NoLaunch() as unplaced:
+            return unplaced
+        case unknown:
+            assert_never(unknown)
 
 
 def hand_off_for(
     actors: Iterable[ActorKind],
     line: CommandLine,
     specs: Mapping[str, CommandSpec],
-    launch: Launch | None,
+    launch: Launched,
     transition: str,
 ) -> Who:
     """Who may take ``transition``, and for a person's step whether a line can be handed over."""
@@ -322,7 +335,7 @@ class AppContract:
     transitions: tuple[TransitionEntry, ...]
     others: tuple[OtherCommand, ...]
     actor: ActorRule
-    launch: Launch | None
+    launch: Launched
 
 
 def app_contract(
@@ -330,7 +343,7 @@ def app_contract(
     summary: str,
     machine: Machine,
     specs: Mapping[str, CommandSpec],
-    launch: Launch | None,
+    launch: Launched,
 ) -> AppContract:
     """What the app offers, in work order. The only builder of an ``AppContract``."""
     states, ordered = work_order(machine)

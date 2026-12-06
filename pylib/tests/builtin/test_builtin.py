@@ -10,6 +10,7 @@ from unittest import mock
 
 from agentapp.domain.outcome import OkRun, Status
 from agentapp.domain.plain import plain as plain_of
+from agentapp.domain.record import Record, Unapplied, compute_hash, stored
 from agentapp.infra.runtime import default_runtime, ledger_path
 from agentapp.management import run_command, use_app
 from agentapp.testing import MemoryLedger, make_test_runtime
@@ -17,6 +18,13 @@ from tests.builtin import jsonschema_subset
 from tests.runapps import AI, HUMAN, Result, RunAppCase
 
 KEYS = {"status", "command", "actor", "text", "data", "state", "next", "error", "record"}
+
+
+def made_failed(record: Record) -> Record:
+    """``record`` (a call) with its run made to look failed and its hash left as it was."""
+    return dataclasses.replace(
+        record, entry=dataclasses.replace(record.entry, effect=Unapplied(Status.FAILED))
+    )
 
 
 class BuiltinCase(RunAppCase):
@@ -193,7 +201,7 @@ class InitTest(BuiltinCase):
         self.assertEqual((ledger.present, len(ledger.stored)), (True, 1))
         second = self.cli("init", runtime=runtime)
         self.assertEqual((second.code, second.envelope["data"]["created"]), (0, False))
-        self.assertEqual([r.invocation.command for r in ledger.stored], ["init", "init"])
+        self.assertEqual([stored(r).invocation.command for r in ledger.stored], ["init", "init"])
         self.assertEqual(self.cli("status", runtime=runtime).code, 0)
 
     def test_the_data_is_the_app_and_whether_the_state_was_created(self) -> None:
@@ -388,7 +396,7 @@ class AuditTest(BuiltinCase):
 
     def test_verify_on_a_tampered_record_fails_with_its_number_and_appends_nothing(self) -> None:
         self.seed()
-        self.ledger.stored[1] = dataclasses.replace(self.ledger.stored[1], status=Status.FAILED)
+        self.ledger.stored[1] = made_failed(self.ledger.stored[1])
         result = self.cli("audit", "verify")
         envelope = result.envelope
         self.assertEqual((result.code, envelope["status"]), (1, "failed"))
@@ -424,6 +432,27 @@ class AuditTest(BuiltinCase):
         result = self.cli("audit", "verify", runtime=runtime)
         self.assertEqual(result.envelope["data"]["broken_record"], 1)
         self.assertEqual(path.read_bytes(), tampered)
+
+    def test_verify_names_the_line_of_a_pair_no_record_has_even_with_a_fresh_hash(self) -> None:
+        """Declared: such a line is not a record. Before, a last line rewritten this way
+        with its hash made again passed verify."""
+        project, runtime = self.file_runtime()
+        path: Path = ledger_path(project, self.package)
+        for words in (("init",), ("new", "P-1")):
+            self.assertEqual(self.cli(*words, runtime=runtime).code, 0)
+        *kept, last = path.read_bytes().split(b"\n")[:-1]
+        raw = json.loads(last)
+        self.assertIsNotNone(raw["transition"])
+        raw["status"] = "refused"  # a refused run that applied a transition
+        raw["hash"] = compute_hash({k: v for k, v in raw.items() if k != "hash"})
+        line = json.dumps(raw, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        path.write_bytes(b"\n".join([*kept, line.encode()]) + b"\n")
+        tampered = path.read_bytes()
+        result = self.cli("audit", "verify", runtime=runtime)
+        self.assertEqual((result.code, result.envelope["status"]), (1, "failed"))
+        self.assertEqual(result.envelope["data"], {"ok": False, "broken_line": 2})
+        self.assertEqual(path.read_bytes(), tampered)
+        self.assertEqual(self.cli("status", runtime=runtime).code, 2)
 
 
 class AuditWireTest(BuiltinCase):
@@ -463,7 +492,7 @@ class AuditWireTest(BuiltinCase):
         self.assertEqual(
             plain(BrokenWire(3, 2)), {"ok": False, "records": 3, "broken_record": 2}
         )
-        self.ledger.stored[1] = dataclasses.replace(self.ledger.stored[1], status=Status.FAILED)
+        self.ledger.stored[1] = made_failed(self.ledger.stored[1])
         broken = self.cli("audit", "verify").envelope["data"]
         # The first verify was recorded, so the ledger now holds 4 records.
         self.assertEqual(broken, {"ok": False, "records": 4, "broken_record": 2})
@@ -479,7 +508,7 @@ class AuditWireTest(BuiltinCase):
         self.assertEqual(
             plain_of(_verify_wire(check_chain(()))), {"ok": True, "records": 0, "head": None}
         )
-        broken = dataclasses.replace(records[1], status=Status.FAILED)
+        broken = made_failed(records[1])
         self.assertEqual(check_chain((records[0], broken, records[2])), Broken(3, 2))
 
     def test_the_data_of_an_unreadable_ledger_is_the_line_and_the_ok_tag(self) -> None:

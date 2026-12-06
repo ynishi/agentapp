@@ -96,12 +96,14 @@ def _verify_wire(result: audit.VerifyResult) -> VerifiedWire | BrokenWire:
 
 def _log(records: tuple[Record, ...], parsed: dict[str, Any]) -> Done:
     chosen = audit.log(records, parsed["subject"], parsed["tail"])
+    wire = _log_wire(chosen, len(records))
+    # One line per record, read off its stored form: what the ledger line says.
     lines = [
         " ".join([str(r.seq), r.invocation.time, r.invocation.actor, r.invocation.command,
-                  *r.invocation.args, "->", r.status.value])
-        for r in chosen
+                  *r.invocation.args, "->", r.status])
+        for r in wire.records
     ]
-    return Done("\n".join(lines) or "no records", plain(_log_wire(chosen, len(records))))
+    return Done("\n".join(lines) or "no records", plain(wire))
 
 
 def _why(

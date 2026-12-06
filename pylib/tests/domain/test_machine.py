@@ -14,9 +14,9 @@ from agentapp.domain.machine import (
     work_order,
 )
 from agentapp.domain.outcome import Status
-from agentapp.domain.record import Fields, Record, RecordKind, TransitionRef, make_record
+from agentapp.domain.record import Fields, Record, TransitionRef, make_record
 from agentapp.domain.refusal import Allowed, NeedsHuman, NotForActor, StateDiffers
-from tests.domain.samples import AI, HAPPY, HUMAN, PLAN, chain, invocation
+from tests.domain.samples import AI, HAPPY, HUMAN, PLAN, call, chain, invocation
 
 
 def transition(machine: Machine, name: str) -> Transition:
@@ -110,13 +110,16 @@ class FoldTest(unittest.TestCase):
 def history(*steps: tuple[str, str, str, Status, dict[str, object]]) -> list[Record]:
     """A chain from (subject, command, to_state, status, fields) steps.
 
-    Every record names its transition, whatever its status, so that what keeps
-    a refused one out of the projection is ``applied``, not a missing name.
+    A run that is not ok applied no transition, so its record names none: a
+    record that did is not one any ledger can hold (see
+    ``test_a_record_that_is_not_ok_and_names_a_transition_cannot_be_read``).
     """
     records: list[Record] = []
     for subject, command, to_state, status, fields in steps:
         ref = TransitionRef(subject, command, None, to_state, Fields.of(fields))
-        records.append(make_record(records, RecordKind.CALL, invocation(command), status, ref))
+        records.append(
+            make_record(records, call(invocation(command), status, ref if status is OK else None))
+        )
     return records
 
 
@@ -143,8 +146,18 @@ class ProjectTest(unittest.TestCase):
         (subject,) = project(records)
         self.assertEqual(subject.last_kept.as_dict(), {"check": "c1"})
 
+    def test_a_record_that_is_not_ok_and_names_a_transition_cannot_be_read(self) -> None:
+        (applied_one,) = history(("V-1", "propose", "proposed", OK, {"check": "c1"}))
+        for status in (Status.REFUSED, Status.FAILED, Status.UNUSABLE):
+            with self.subTest(status=status.value):
+                line = {**applied_one.to_dict(), "status": status.value}
+                with self.assertRaises(ValueError):
+                    Record.from_dict(line)
+                with self.assertRaises(ValueError):
+                    call(invocation("revise"), status, applied_one.entry.effect.ref)  # type: ignore[union-attr]
+
     def test_a_call_without_a_transition_is_not_read(self) -> None:
-        records = [make_record([], RecordKind.CALL, invocation("hello"), Status.OK)]
+        records = [make_record([], call(invocation("hello"), Status.OK))]
         self.assertEqual(project(records), ())
 
     def test_subjects_come_in_the_order_they_first_appear(self) -> None:
@@ -193,7 +206,8 @@ class StepsTest(unittest.TestCase):
             (OK, TransitionRef("V-1", "revise", "active", "revising", Fields.of({"check": "c2"}))),
             (Status.FAILED, TransitionRef("V-1", "retire", "revising", "retired")),
         ):
-            records.append(make_record(records, RecordKind.CALL, invocation(ref.transition), status, ref))
+            applied_ref = ref if status is OK else None  # a run that is not ok applied nothing
+            records.append(make_record(records, call(invocation(ref.transition), status, applied_ref)))
         return records
 
     def test_a_subject_stacks_only_its_applied_transitions_in_order(self) -> None:

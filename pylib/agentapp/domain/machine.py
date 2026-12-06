@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from typing import Iterable
 
 from agentapp.domain.actor import Actor, ActorKind, human_only
-from agentapp.domain.outcome import NextStep, Status
-from agentapp.domain.record import Fields, Record, Scalar
+from agentapp.domain.outcome import NextStep
+from agentapp.domain.record import Fields, Record, Scalar, applied
 from agentapp.domain.refusal import Allowed, NeedsHuman, NotForActor, StateDiffers, Verdict
 
 
@@ -64,11 +64,6 @@ class AllowedTransition:
     verdict: Verdict
 
 
-def applied(record: Record) -> bool:
-    """The record applied a transition: a successful call that names one."""
-    return record.transition is not None and record.status is Status.OK
-
-
 @dataclass(frozen=True)
 class Step:
     """A TransitionRef without the subject, stacked inside a subject."""
@@ -104,15 +99,13 @@ class Subject:
 def project(records: Iterable[Record]) -> tuple[Subject, ...]:
     """R2: fold the records into the subjects that exist, in order of first appearance.
 
-    Only applied transitions are read. Each one adds a ``Step`` to its subject,
-    in order; a subject's state is the ``to_state`` of its last step.
-    This is the one place records are folded into subjects.
+    Only applied transitions are read (``applied``). Each one adds a ``Step`` to
+    its subject, in order; a subject's state is the ``to_state`` of its last
+    step. This is the one place records are folded into subjects.
     """
     stacked: dict[str, list[Step]] = {}
-    for record in records:
-        ref = record.transition
-        if ref is None or not applied(record):
-            continue
+    for step in applied(records):
+        ref = step.ref
         stacked.setdefault(ref.subject, []).append(
             Step(ref.transition, ref.from_state, ref.to_state, ref.fields)
         )

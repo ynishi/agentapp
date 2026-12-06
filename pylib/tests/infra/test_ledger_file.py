@@ -1,14 +1,23 @@
+import json
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 from agentapp.app.ports import LedgerBroken, LedgerMissing
 from agentapp.domain.outcome import Status
-from agentapp.domain.record import Record, RecordKind, Sound, make_record, verify
-from agentapp.infra.ledger_file import FileLedger
-from tests.domain.samples import invocation
+from agentapp.domain.record import (
+    AppChangedEntry,
+    Record,
+    Sound,
+    compute_hash,
+    make_record,
+    verify,
+)
+from agentapp.infra.ledger_file import FileLedger, encode_record, parse_ledger
+from tests.domain.samples import call, chain, invocation
 
 PYLIB = Path(__file__).resolve().parents[2]
 
@@ -17,22 +26,53 @@ import sys
 sys.path.insert(0, sys.argv[1])
 from pathlib import Path
 from agentapp.domain.outcome import Status
-from agentapp.domain.record import RecordKind, make_record
+from agentapp.domain.record import make_record
 from agentapp.infra.ledger_file import FileLedger
-from tests.domain.samples import invocation
+from tests.domain.samples import call, invocation
 
 ledger = FileLedger(Path(sys.argv[2]))
 for _ in range(int(sys.argv[3])):
     with ledger.transact() as tx:
-        tx.append(make_record(tx.records(), RecordKind.CALL, invocation(), Status.OK))
+        tx.append(make_record(tx.records(), call(invocation(), Status.OK)))
 """
 
 
 def add_one(ledger: FileLedger) -> Record:
     with ledger.transact() as tx:
-        record = make_record(tx.records(), RecordKind.CALL, invocation(), Status.OK)
+        record = make_record(tx.records(), call(invocation(), Status.OK))
         tx.append(record)
     return record
+
+
+def resealed(raw: dict[str, Any]) -> bytes:
+    """A line holding ``raw`` with its hash made again, as one who rewrote the line would."""
+    raw = {**raw, "hash": compute_hash({k: v for k, v in raw.items() if k != "hash"})}
+    return (json.dumps(raw, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n").encode()
+
+
+class ImpossibleLineTest(unittest.TestCase):
+    """A line whose values no record has is broken where it is, even with a fresh hash."""
+
+    def test_each_impossible_line_is_broken_at_its_number(self) -> None:
+        records = chain(("new", None, "draft", Status.OK))
+        records.append(make_record(records, AppChangedEntry("ai:bot", "T", "v2", "v1")))
+        head = b"".join(encode_record(r) for r in records)
+        applied_line, changed_line = (r.to_dict() for r in records)
+        transition = applied_line["transition"]
+        for label, raw in (
+            ("an app change with a transition", {**changed_line, "transition": transition}),
+            ("an app change under another command",
+             {**changed_line, "invocation": {**changed_line["invocation"], "command": "new"}}),
+            ("an app change that is not ok", {**changed_line, "status": "failed"}),
+            ("a call with a previous version",
+             {**applied_line, "invocation": {**applied_line["invocation"], "previous_version": "v0"}}),
+            ("a refused call naming a transition", {**applied_line, "status": "refused"}),
+        ):
+            with self.subTest(label):
+                with self.assertRaises(LedgerBroken) as caught:
+                    parse_ledger(head + resealed(raw))
+                self.assertEqual(caught.exception.line, 3)
+                self.assertIn("ValueError", caught.exception.reason)
 
 
 class FileLedgerTest(unittest.TestCase):

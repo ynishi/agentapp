@@ -66,12 +66,12 @@ class HandOffForTest(unittest.TestCase):
 
     def test_without_a_launch_there_is_no_line(self) -> None:
         self.assertEqual(
-            hand_off_for(HUMAN, self.line(), {"go": GO}, None, "go"), HumanOnly(NoLaunch())
+            hand_off_for(HUMAN, self.line(), {"go": GO}, NoLaunch(), "go"), HumanOnly(NoLaunch())
         )
 
     def test_a_transition_no_command_takes_has_no_line_launch_or_not(self) -> None:
         line = command_line("ghost", None, {"go": GO})
-        for launch in (LAUNCH, None):
+        for launch in (LAUNCH, NoLaunch()):
             self.assertEqual(
                 hand_off_for(HUMAN, line, {"go": GO}, launch, "ghost"), HumanOnly(NoCommand())
             )
@@ -97,9 +97,9 @@ class HandOffLineTest(unittest.TestCase):
         )
 
     def test_without_a_launch_or_a_command_it_says_why_there_is_no_line(self) -> None:
-        self.assertEqual(hand_off_line(self.line(), {"go": GO}, None, "go"), NoLaunch())
+        self.assertEqual(hand_off_line(self.line(), {"go": GO}, NoLaunch(), "go"), NoLaunch())
         ghost = command_line("ghost", None, {"go": GO})
-        for launch in (LAUNCH, None):
+        for launch in (LAUNCH, NoLaunch()):
             self.assertEqual(hand_off_line(ghost, {"go": GO}, launch, "ghost"), NoCommand())
 
     def test_hand_off_for_is_this_answer_for_a_human_only_transition(self) -> None:
@@ -143,10 +143,10 @@ class ViewpointContractTest(unittest.TestCase):
         )
 
     def test_without_a_launch_a_human_only_transition_has_no_line(self) -> None:
-        for t in contract(None).transitions:
+        for t in contract(NoLaunch()).transitions:
             if t.name in HUMAN_ONLY_TRANSITIONS:
                 self.assertEqual(t.who, HumanOnly(NoLaunch()), t.name)
-        self.assertIsNone(contract(None).launch)
+        self.assertEqual(contract(NoLaunch()).launch, NoLaunch())
 
     def test_transitions_an_ai_may_take_are_open_to_the_actors_of_the_machine(self) -> None:
         from viewpoint.machine import MACHINE
@@ -181,7 +181,7 @@ class ViewpointContractTest(unittest.TestCase):
             Unmarked(),
         )
         machine = Machine(("a",), (Transition("go", (), "a", HUMAN),))
-        c = app_contract("tiny", "tiny app", machine, {"go": GO, "peek": peek}, None)
+        c = app_contract("tiny", "tiny app", machine, {"go": GO, "peek": peek}, NoLaunch())
         (other,) = c.others
         self.assertEqual(other.name, "peek")
         self.assertEqual(other.line.words, (Literal("--how"), Slot("how")))
@@ -226,7 +226,7 @@ class ContractDataTest(unittest.TestCase):
         self.assertEqual(rows["propose"]["who"], {"kind": "open", "actors": ["ai", "human"]})
 
     def test_who_says_no_launch_and_no_command(self) -> None:
-        rows = {r["transition"]: r for r in contract_data(contract(None))["transitions"]}
+        rows = {r["transition"]: r for r in contract_data(contract(NoLaunch()))["transitions"]}
         self.assertEqual(
             rows["adopt"]["who"], {"kind": "human_only", "hand_off": {"kind": "no_launch"}}
         )
@@ -242,7 +242,7 @@ class ContractDataTest(unittest.TestCase):
             {"env_var": ENV_VAR, "ai_form": "ai:<agent name>", "human_form": "human:<name>"},
         )
         self.assertEqual(data["launch"], {"entry": "/work/vp/manage.py", "root": "/work/vp"})
-        self.assertIsNone(contract_data(contract(None))["launch"])
+        self.assertIsNone(contract_data(contract(NoLaunch()))["launch"])
         self.assertEqual(
             contract_data(contract(Launch(Path("/a/m.py"), Path("/a"))))["launch"],
             {"entry": "/a/m.py", "root": "/a"},

@@ -16,15 +16,20 @@ framework's wire DTOs into a dict (an app's own commands are user code and
 use ``dataclasses.asdict``).
 The domain's names are never the wire's keys: ``ErrorInfo``, ``StateChange``
 and ``ActorRule`` are each mapped to a DTO of their own.
+
+What the envelope's fields mean is written once, as ``DESCRIBE`` metadata on
+``EnvelopeWire`` and the DTOs it holds; ``envelope_fields`` reads it, and the
+text that tells an agent about the envelope (``emit``) is made from that.
 """
 
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
-from typing import Any, Iterable, Mapping, assert_never
+from dataclasses import dataclass, field, fields, is_dataclass
+from typing import Any, Iterable, Mapping, assert_never, get_args, get_type_hints
 
 from agentapp.domain.outcome import (
+    AppliedRun,
     ErrorInfo,
     FailedRun,
     NextStep,
@@ -33,6 +38,7 @@ from agentapp.domain.outcome import (
     RefusedRun,
     RunResult,
     StateChange,
+    Status,
     UnusableRun,
 )
 from agentapp.domain.plain import WIRE, plain
@@ -44,6 +50,7 @@ from agentapp.management.contract import (
     HandOff,
     HumanOnly,
     Launch,
+    Launched,
     Literal,
     NoCommand,
     NoLaunch,
@@ -62,6 +69,12 @@ from agentapp.management.contract import (
     hand_off_line,
 )
 from agentapp.management.registry import CommandSpec
+
+# field(metadata={DESCRIBE: "..."}): what a wire field holds, in words for a
+# reader; ``envelope_fields`` reads it. Empty: the field's name says enough.
+DESCRIBE = "describe"
+# field(metadata={READ_FIRST: True}): a field to read before deciding what to do.
+READ_FIRST = "read_first"
 
 
 @dataclass(frozen=True)
@@ -123,7 +136,7 @@ def _actor(step: NextStep) -> str:
 
 
 def _access(
-    step: NextStep, line: CommandLine, specs: Mapping[str, CommandSpec], launch: Launch | None
+    step: NextStep, line: CommandLine, specs: Mapping[str, CommandSpec], launch: Launched
 ) -> StepAccess:
     match step.verdict:
         case Allowed():
@@ -137,7 +150,7 @@ def _access(
 
 
 def step_view(
-    step: NextStep, specs: Mapping[str, CommandSpec], launch: Launch | None
+    step: NextStep, specs: Mapping[str, CommandSpec], launch: Launched
 ) -> StepView:
     """The step with its command: what to run, what to fill in, and for a human, the line."""
     line = command_line(step.transition, step.subject, specs)
@@ -153,7 +166,7 @@ def step_view(
 
 
 def envelope(
-    outcome: Outcome, specs: Mapping[str, CommandSpec], launch: Launch | None
+    outcome: Outcome, specs: Mapping[str, CommandSpec], launch: Launched
 ) -> Envelope:
     return Envelope(
         command=outcome.command,
@@ -240,7 +253,7 @@ class StepWire:
     command: str
     transition: str
     actor: str
-    allowed: bool
+    allowed: bool = field(metadata={DESCRIBE: ""})
     effect: str
     argv: tuple[WordWire, ...]
     params: tuple[ParamWire, ...]
@@ -257,7 +270,9 @@ class HumanStepWire:
     argv: tuple[WordWire, ...]
     params: tuple[ParamWire, ...]
     allowed: bool = field(default=False, init=False)
-    needs: str = field(default="human", init=False)
+    needs: str = field(
+        default="human", init=False, metadata={DESCRIBE: "when a person is needed"}
+    )
 
 
 @dataclass(frozen=True)
@@ -458,8 +473,15 @@ class LaunchWire:
     root: str
 
 
-def _launch_wire(launch: Launch | None) -> LaunchWire | None:
-    return None if launch is None else LaunchWire(str(launch.entry), str(launch.root))
+def _launch_wire(launch: Launched) -> LaunchWire | None:
+    """The one place an unknown launch becomes null on the wire."""
+    match launch:
+        case Launch(entry=entry, root=root):
+            return LaunchWire(str(entry), str(root))
+        case NoLaunch():
+            return None
+        case unknown:
+            assert_never(unknown)
 
 
 @dataclass(frozen=True)
@@ -507,8 +529,8 @@ def _state_wire(change: StateChange) -> StateWire:
 class ErrorWire:
     what: str
     why: str
-    fix: str
-    dont: tuple[str, ...]
+    fix: str = field(metadata={DESCRIBE: ""})
+    dont: tuple[str, ...] = field(metadata={DESCRIBE: ""})
 
 
 def _error_wire(error: ErrorInfo) -> ErrorWire:
@@ -517,17 +539,79 @@ def _error_wire(error: ErrorInfo) -> ErrorWire:
 
 @dataclass(frozen=True)
 class EnvelopeWire:
-    status: str
-    command: str
+    """The one object a run prints. Its fields, in this order, and their
+    ``DESCRIBE`` and ``READ_FIRST`` metadata are what ``envelope_fields`` says
+    of the envelope."""
+
+    status: str = field(metadata={
+        DESCRIBE: "one of " + ", ".join(f"`{s.value}`" for s in Status), READ_FIRST: True,
+    })
+    command: str = field(metadata={DESCRIBE: "the command that ran"})
     actor: str
     text: str
     # The command's own data. ``plain`` still walks it: tuples become lists, a
     # dict subclass a dict, and a dataclass in it a dict like any DTO.
     data: dict[str, Any]
     state: StateWire | None
-    next: tuple[AnyStepWire, ...]
-    error: ErrorWire | None
+    next: tuple[AnyStepWire, ...] = field(
+        metadata={DESCRIBE: "the steps that can follow", READ_FIRST: True}
+    )
+    error: ErrorWire | None = field(metadata={DESCRIBE: "what went wrong"})
     record: int | None
+
+
+# What the envelope's fields are, for the text that tells a reader about them.
+
+@dataclass(frozen=True)
+class FieldNote:
+    """One field of the envelope as a reader is told about it.
+
+    ``describe`` is what it holds (empty: its name says enough), ``parts`` are
+    the fields inside it worth naming, and ``read_first`` says it is one to
+    read before deciding what to do.
+    """
+
+    name: str
+    describe: str
+    parts: tuple[FieldNote, ...] = ()
+    read_first: bool = False
+
+
+def _dtos(hint: Any) -> tuple[type, ...]:
+    """The DTO classes a field's type holds: itself, or those in its union or tuple."""
+    if is_dataclass(hint) and isinstance(hint, type):
+        return (hint,)
+    return tuple(dto for arg in get_args(hint) for dto in _dtos(arg))
+
+
+def _parts(hint: Any) -> tuple[FieldNote, ...]:
+    """The fields with ``DESCRIBE`` of the DTOs ``hint`` holds, each name once, in order."""
+    found: dict[str, FieldNote] = {}
+    for dto in _dtos(hint):
+        for f in fields(dto):
+            name = f.metadata.get(WIRE, f.name)
+            if DESCRIBE in f.metadata and name not in found:
+                found[name] = FieldNote(name, f.metadata[DESCRIBE])
+    return tuple(found.values())
+
+
+def envelope_fields() -> tuple[FieldNote, ...]:
+    """Every field of ``EnvelopeWire``, in its order, with what its metadata says.
+
+    The one place the envelope is described: the name each is written under,
+    its ``DESCRIBE`` text, the described fields of the DTOs it holds, and
+    whether it is read first.
+    """
+    hints = get_type_hints(EnvelopeWire)
+    return tuple(
+        FieldNote(
+            f.metadata.get(WIRE, f.name),
+            f.metadata.get(DESCRIBE, ""),
+            _parts(hints[f.name]),
+            f.metadata.get(READ_FIRST, False),
+        )
+        for f in fields(EnvelopeWire)
+    )
 
 
 def _result_wire(
@@ -539,8 +623,10 @@ def _result_wire(
     ``{}``, ``null``), so the envelope keeps one form whatever the result.
     """
     match result:
-        case OkRun(text=text, data=data, state=state):
-            return text, data, None if state is None else _state_wire(state), None
+        case OkRun(text=text, data=data):
+            return text, data, None, None
+        case AppliedRun(text=text, data=data, state=state):
+            return text, data, _state_wire(state), None
         case FailedRun(error=error, data=data, text=text):
             return text, data, None, _error_wire(error)
         case RefusedRun(error=error) | UnusableRun(error=error):

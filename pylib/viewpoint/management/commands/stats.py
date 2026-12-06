@@ -2,7 +2,7 @@ from dataclasses import asdict, dataclass
 
 from agentapp.management.base import BaseCommand, for_ai
 from viewpoint.machine import MACHINE
-from viewpoint.views import Unreadable, state_of, viewpoints
+from viewpoint.views import Unreadable, viewpoints
 
 
 @dataclass(frozen=True)
@@ -20,7 +20,7 @@ class Command(BaseCommand):
         counts = dict.fromkeys(MACHINE.states, 0)
         unreadable = 0
         for v in viewpoints(self.ai.subjects.values()):
-            state = state_of(v)
+            state = v.state
             counts[state] = counts.get(state, 0) + 1  # an unreadable one may have an unknown state
             if isinstance(v, Unreadable):
                 unreadable += 1

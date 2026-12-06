@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Mapping
 
 import viewpoint
-from agentapp.management.contract import AppContract, Launch, app_contract
+from agentapp.management.contract import AppContract, Launch, Launched, app_contract
 from agentapp.management.registry import CommandSpec, discover
 from viewpoint.machine import MACHINE
 
@@ -30,5 +30,5 @@ def specs() -> Mapping[str, CommandSpec]:
     return found.specs
 
 
-def contract(launch: Launch | None = LAUNCH) -> AppContract:
+def contract(launch: Launched = LAUNCH) -> AppContract:
     return app_contract("viewpoint", SUMMARY, MACHINE, specs(), launch)

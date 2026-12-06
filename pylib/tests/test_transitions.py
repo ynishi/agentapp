@@ -18,6 +18,7 @@ from agentapp.app.run import (
     Unresolved,
 )
 from agentapp.domain.outcome import Status
+from agentapp.domain.record import CallEntry, Unapplied, applied, stored
 from tests.runapps import RunAppCase
 
 
@@ -50,15 +51,18 @@ class RefusalTest(RunAppCase):
         envelope = self.cli("approve", "P-1").envelope
         record = self.ledger.stored[-1]
         self.assertEqual((record.seq, envelope["record"]), (3, 3))
-        self.assertEqual((record.status, record.transition), (Status.REFUSED, None))
-        self.assertEqual(record.invocation.args, ("P-1",))
+        self.assertEqual(
+            record.entry, CallEntry(record.entry.invocation, Unapplied(Status.REFUSED))  # type: ignore[union-attr]
+        )
+        self.assertEqual(stored(record).invocation.args, ("P-1",))
 
     def test_a_human_actor_passes_and_the_state_moves(self) -> None:
         self.reach_proposed()
         result = self.cli("approve", "P-1", runtime=self.as_human())
         self.assertEqual((result.code, result.envelope["status"]), (0, "ok"))
         self.assertEqual(result.envelope["state"]["to"], "approved")
-        self.assertEqual(self.ledger.stored[-1].transition.to_state, "approved")  # type: ignore[union-attr]
+        (step,) = applied(self.ledger.stored[-1:])
+        self.assertEqual(step.ref.to_state, "approved")
         self.assertEqual(result.envelope["next"], [])  # nothing leaves "approved"
 
     def test_a_step_out_of_order_is_refused_for_the_state_not_the_actor(self) -> None:
@@ -95,7 +99,7 @@ class RefusalTest(RunAppCase):
             "'ghost' is tied to the transition 'ghost', which the machine lacks",
         )
         self.assertEqual(len(self.ledger.stored), 1)
-        self.assertEqual(self.ledger.stored[-1].status, Status.UNUSABLE)
+        self.assertEqual(stored(self.ledger.stored[-1]).status, Status.UNUSABLE.value)
 
     def test_a_command_tied_to_a_transition_the_machine_lacks_offers_no_next_steps(self) -> None:
         """The one declared wire change of resolving the transition where the call is built.
@@ -147,7 +151,7 @@ class RefusalTest(RunAppCase):
         self.assertEqual(envelope["status"], "unusable")
         self.assertEqual(envelope["error"]["what"], "'stray' changes 'propose' but names no subject")
         self.assertEqual((envelope["next"], len(self.calls)), ([], handled))
-        self.assertEqual(self.ledger.stored[-1].status, Status.UNUSABLE)
+        self.assertEqual(stored(self.ledger.stored[-1]).status, Status.UNUSABLE.value)
 
 
 class CallBodyTest(RunAppCase):
@@ -192,7 +196,7 @@ class CallBodyTest(RunAppCase):
         self.assertEqual(self.cli("mint", "--plan-id", "").envelope["status"], "ok")
         self.assertEqual(self.cli("mint", "--plan-id", "").envelope["status"], "unusable")
         self.assertEqual(self.cli("new", "").envelope["status"], "unusable")
-        subjects = [r.transition.subject for r in self.ledger.stored if r.transition]
+        subjects = [s.ref.subject for s in applied(self.ledger.stored)]
         self.assertEqual(subjects, ["M-1"])
 
     def test_an_empty_or_missing_id_for_an_existing_subject_asks_for_the_id(self) -> None:
@@ -215,7 +219,7 @@ class CallBodyTest(RunAppCase):
                 self.assertIn("plan_id", envelope["error"]["fix"])
                 self.assertEqual(envelope["next"], [])
         self.assertIn("--plan-id", self.cli("nudge").envelope["error"]["fix"])
-        moved = [r.transition.subject for r in self.ledger.stored if r.transition]
+        moved = [s.ref.subject for s in applied(self.ledger.stored)]
         self.assertEqual(moved, ["P-1"])
 
     def test_a_list_given_from_code_for_the_subject_is_not_taken_as_an_id(self) -> None:
@@ -234,7 +238,7 @@ class CallBodyTest(RunAppCase):
             outcome = management.run_command("nudge", plan_id=["P-1"])
         self.assertEqual(outcome.status, Status.UNUSABLE)
         self.assertIn("one id", outcome.result.error.what)  # type: ignore[union-attr]
-        moved = [r.transition.subject for r in self.ledger.stored if r.transition]
+        moved = [s.ref.subject for s in applied(self.ledger.stored)]
         self.assertEqual(moved, ["P-1"])
 
     def test_a_transition_of_an_existing_subject_moves_it(self) -> None:

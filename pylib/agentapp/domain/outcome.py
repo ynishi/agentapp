@@ -68,8 +68,9 @@ class StateChange:
 class Done:
     """What an executor returns when the command succeeded.
 
-    It carries no state change: ``run`` turns it into an ``OkRun`` and decides
-    the state change itself, when it applies a transition.
+    It carries no state change: ``run`` turns it into an ``OkRun``, or into an
+    ``AppliedRun`` with the state change it decides itself when it applies a
+    transition.
     """
 
     text: str = ""
@@ -78,7 +79,7 @@ class Done:
 
 @dataclass(frozen=True)
 class OkRun:
-    """The run succeeded. ``state`` is set when it applied a transition.
+    """The run succeeded and applied no transition: no subject's state changed.
 
     Built by ``run`` only, from an executor's ``Done``.
     """
@@ -86,7 +87,19 @@ class OkRun:
     STATUS: ClassVar[Status] = Status.OK
     text: str
     data: Mapping[str, Any]
-    state: StateChange | None
+
+
+@dataclass(frozen=True)
+class AppliedRun:
+    """The run succeeded and applied a transition: ``state`` is the change it made.
+
+    Built by ``run`` only, in the one place it applies a transition.
+    """
+
+    STATUS: ClassVar[Status] = Status.OK
+    text: str
+    data: Mapping[str, Any]
+    state: StateChange
 
 
 @dataclass(frozen=True)
@@ -123,7 +136,7 @@ class UnusableRun:
     error: ErrorInfo
 
 
-RunResult = OkRun | RefusedRun | FailedRun | UnusableRun
+RunResult = OkRun | AppliedRun | RefusedRun | FailedRun | UnusableRun
 
 
 @dataclass(frozen=True)
@@ -152,7 +165,7 @@ def exit_code(result: RunResult) -> int:
     becomes 1.
     """
     match result:
-        case OkRun():
+        case OkRun() | AppliedRun():
             return 0
         case RefusedRun():
             return 1

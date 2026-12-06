@@ -2,8 +2,8 @@
 
 Pure functions over records. They read nothing and write nothing; the built-in
 ``audit`` command hands them the records the execution path read under the lock.
-A subject's records are those whose applied transition names it: a refused or
-failed run applied no transition, so it belongs to no subject here.
+A subject's records are those whose applied transition names it (``applied``):
+a refused or failed run applied no transition, so it belongs to no subject here.
 """
 
 from __future__ import annotations
@@ -11,8 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Sequence, assert_never
 
-from agentapp.domain.machine import applied
-from agentapp.domain.record import BrokenAt, Record, RecordKind, Sound, verify
+from agentapp.domain.record import BrokenAt, Record, Sound, applied, verify
 
 
 @dataclass(frozen=True)
@@ -56,10 +55,10 @@ def log(
     records: Sequence[Record], subject: str | None = None, tail: int | None = None
 ) -> tuple[Record, ...]:
     """The records, oldest first; only a subject's, and only the last ``tail``."""
-    chosen = [
-        r for r in records
-        if subject is None or (r.transition is not None and r.transition.subject == subject)
-    ]
+    chosen = (
+        list(records) if subject is None
+        else [step.record for step in applied(records) if step.ref.subject == subject]
+    )
     if tail is not None:
         chosen = chosen[len(chosen) - tail:] if tail else []
     return tuple(chosen)
@@ -70,15 +69,12 @@ def why(
 ) -> tuple[WhyEntry, ...]:
     """The history of ``subject``: each applied transition, oldest first."""
     entries: list[WhyEntry] = []
-    for record in records:
-        ref = record.transition
-        if record.kind is not RecordKind.CALL or not applied(record):
+    for step in applied(records):
+        ref, invocation = step.ref, step.invocation
+        if ref.subject != subject:
             continue
-        if ref is None or ref.subject != subject:
-            continue
-        invocation = record.invocation
         entries.append(WhyEntry(
-            record.seq, invocation.actor, invocation.time, invocation.command,
+            step.record.seq, invocation.actor, invocation.time, invocation.command,
             ref.transition, ref.from_state, ref.to_state, invocation.app_version,
             invocation.app_version != current_version,
         ))

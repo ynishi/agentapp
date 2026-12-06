@@ -16,7 +16,7 @@ from typing import Callable, Mapping
 
 from agentapp.app.run import Executor, LedgerUse
 from agentapp.domain.machine import Machine
-from agentapp.management.contract import Launch
+from agentapp.management.contract import Launched
 from agentapp.management.registry import CommandSpec
 
 
@@ -27,7 +27,7 @@ class BuiltinContext:
 
     machine: Machine
     specs: Mapping[str, CommandSpec]  # the app's commands, not the built-ins
-    launch: Launch | None  # None when the app was not started from its own entry script
+    launch: Launched  # NoLaunch when where the app was started is not known
     app_version: Callable[[], str]
     package: str
     summary: str  # the first line of the app package's docstring; the package name if none

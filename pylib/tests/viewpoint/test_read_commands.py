@@ -4,11 +4,11 @@ import unittest
 from typing import Any
 
 from agentapp.domain.actor import Actor, ActorKind
-from agentapp.domain.outcome import ErrorInfo, FailedRun, OkRun, Outcome, Status
-from agentapp.domain.record import RecordKind, TransitionRef, make_record
+from agentapp.domain.outcome import AppliedRun, ErrorInfo, FailedRun, OkRun, Outcome, Status
+from agentapp.domain.record import TransitionRef, make_record
 from agentapp.management import run_command, use_app
 from agentapp.testing import MemoryLedger, make_test_runtime
-from tests.domain.samples import invocation
+from tests.domain.samples import call, invocation
 from viewpoint.machine import MACHINE
 
 AI = Actor(ActorKind.AI, "bot")
@@ -24,9 +24,10 @@ class ViewpointCase(unittest.TestCase):
         with use_app("viewpoint", runtime=runtime):
             return run_command(name, *args, **options)
 
-    def ok(self, actor: Actor, name: str, *args: str, **options: str) -> OkRun:
+    def ok(self, actor: Actor, name: str, *args: str, **options: str) -> OkRun | AppliedRun:
+        """The result of a run that succeeded, whether it applied a transition or not."""
         result = self.run_as(actor, name, *args, **options).result
-        if not isinstance(result, OkRun):
+        if not isinstance(result, (OkRun, AppliedRun)):
             self.fail(f"{name} did not succeed: {result}")
         return result
 
@@ -198,7 +199,7 @@ class UnreadableTest(ViewpointCase):
             ("propose", None, "proposed"), ("adopt", "proposed", "active"),
         ):
             ref = TransitionRef("V-1", command, from_state, to_state)
-            records.append(make_record(records, RecordKind.CALL, invocation(command), Status.OK, ref))
+            records.append(make_record(records, call(invocation(command), Status.OK, ref)))
         self.ledger = MemoryLedger(records)
 
     def test_one_unreadable_viewpoint_does_not_stop_the_reads_of_the_others(self) -> None:

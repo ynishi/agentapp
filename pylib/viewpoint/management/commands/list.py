@@ -2,7 +2,7 @@ from dataclasses import asdict, dataclass
 
 from agentapp.management.base import BaseCommand, for_ai
 from viewpoint.machine import MACHINE
-from viewpoint.views import Unreadable, state_of, viewpoints
+from viewpoint.views import Unreadable, viewpoints
 
 
 @dataclass(frozen=True)
@@ -42,7 +42,7 @@ class Command(BaseCommand):
             if isinstance(v, Unreadable):
                 found.append(UnreadableRow(v.id, v.state, v.why, v.fix))
             else:
-                found.append(Row(v.id, v.title, state_of(v)))
+                found.append(Row(v.id, v.title, v.state))
         if wanted is not None:
             found = [v for v in found if v.state == wanted]
         for v in found:

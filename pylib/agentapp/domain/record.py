@@ -1,10 +1,25 @@
 """Record: one ledger entry, and the hash chain that links entries (R4).
 
+A record is its place in the chain (``seq``, ``prev``, ``hash``) and its
+``entry``: a call (``CallEntry``), which applied a transition (``Applied``) or
+did not (``Unapplied``, with the status of the run), or a change of the app's
+version (``AppChangedEntry``). A pair of values no record has (a transition on
+a refused call, a previous version on a call) cannot be built. Which records
+applied a transition is answered in one place, ``applied``.
+
 A record is stored, and hashed, in its stored form: a storage DTO made by the
 one mapper ``stored_body`` (and ``stored``, which adds the hash), turned into a
-dict by ``plain``. ``from_dict`` reads that form back. The form is hashed, so
-the bytes of an existing ledger must not change; ``tests/golden/ledger.jsonl``
+dict by ``plain``. ``from_dict`` reads that form back, and refuses with
+``ValueError`` a line whose values no record has. The form is hashed, so the
+bytes of an existing ledger must not change; ``tests/golden/ledger.jsonl``
 pins them.
+
+The stored form lives here, in the domain, because it is not an outside format:
+it is part of R4. The hash of a record is defined over that form, so
+``make_record`` (which seals a record) and ``verify`` (which checks one) must
+build it themselves. What is outside is infra's (``infra/ledger_file.py``): the
+bytes, the lines, the encoding and the file. ``from_dict`` takes the dict that
+infra decoded, never bytes or a line.
 """
 
 from __future__ import annotations
@@ -14,7 +29,7 @@ import json
 import math
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterable, Mapping, Sequence, assert_never
 
 from agentapp.domain.outcome import Status
 from agentapp.domain.plain import WIRE, plain
@@ -23,8 +38,14 @@ GENESIS_PREV = "0" * 64
 
 
 class RecordKind(Enum):
+    """The ``kind`` a record is stored under; the tag strings of the stored form only."""
+
     CALL = "call"
     APP_CHANGED = "app-changed"
+
+
+# The command an app-changed record is stored under: the same word as its kind.
+APP_CHANGED_COMMAND = RecordKind.APP_CHANGED.value
 
 
 @dataclass(frozen=True)
@@ -36,7 +57,6 @@ class Invocation:
     args: tuple[str, ...]
     time: str
     app_version: str
-    previous_version: str | None = None  # set on app-changed records
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> Invocation:
@@ -46,7 +66,6 @@ class Invocation:
             args=tuple(raw["args"]),
             time=raw["time"],
             app_version=raw["app_version"],
-            previous_version=raw.get("previous_version"),
         )
 
 
@@ -117,13 +136,49 @@ class TransitionRef:
 
 
 @dataclass(frozen=True)
+class Applied:
+    """The call applied ``ref``; such a run is ok."""
+
+    ref: TransitionRef
+
+
+@dataclass(frozen=True)
+class Unapplied:
+    """The call applied no transition; ``status`` is how the run ended (ok for a
+    command with no transition)."""
+
+    status: Status
+
+
+Effect = Applied | Unapplied
+
+
+@dataclass(frozen=True)
+class CallEntry:
+    """A run of a command (R6), and what it did to the subjects."""
+
+    invocation: Invocation
+    effect: Effect
+
+
+@dataclass(frozen=True)
+class AppChangedEntry:
+    """The app's version moved from ``previous_version`` to ``app_version`` (R7)."""
+
+    actor: str
+    time: str
+    app_version: str
+    previous_version: str
+
+
+Entry = CallEntry | AppChangedEntry
+
+
+@dataclass(frozen=True)
 class Record:
     seq: int
     prev: str
-    kind: RecordKind
-    invocation: Invocation
-    status: Status
-    transition: TransitionRef | None
+    entry: Entry
     hash: str
 
     def body(self) -> dict[str, Any]:
@@ -136,16 +191,88 @@ class Record:
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> Record:
-        transition = raw.get("transition")
-        return cls(
-            seq=raw["seq"],
-            prev=raw["prev"],
-            kind=RecordKind(raw["kind"]),
-            invocation=Invocation.from_dict(raw["invocation"]),
-            status=Status(raw["status"]),
-            transition=TransitionRef.from_dict(transition) if transition else None,
-            hash=raw["hash"],
-        )
+        """The record a stored line holds, from the dict infra decoded it into.
+
+        ``ValueError`` for a line whose values no record has (see ``_entry_from``).
+        """
+        return cls(seq=raw["seq"], prev=raw["prev"], entry=_entry_from(raw), hash=raw["hash"])
+
+
+def _entry_from(raw: dict[str, Any]) -> Entry:
+    """The entry of a stored line; the one place a line's kind and values are judged.
+
+    A call with a ``previous_version``, a call that names a transition and is
+    not ok, an app-changed record with another command, arguments, status or a
+    transition than ``stored_body`` writes for one, or one without a previous
+    version, is not a record: ``ValueError``. A call line without a
+    ``previous_version`` key reads as one with null.
+    """
+    invocation = raw["invocation"]
+    status = Status(raw["status"])
+    transition = raw.get("transition")
+    match RecordKind(raw["kind"]):
+        case RecordKind.CALL:
+            if invocation.get("previous_version") is not None:
+                raise ValueError("a call record has a previous_version")
+            call = Invocation.from_dict(invocation)
+            if transition is None:
+                return CallEntry(call, Unapplied(status))
+            if status is not Status.OK:
+                raise ValueError(f"a call record that is {status.value} names a transition")
+            return CallEntry(call, Applied(TransitionRef.from_dict(transition)))
+        case RecordKind.APP_CHANGED:
+            written = (invocation["command"], tuple(invocation["args"]), status, transition)
+            if written != (APP_CHANGED_COMMAND, (), Status.OK, None):
+                raise ValueError(
+                    "an app-changed record has another command, arguments, status or "
+                    "transition than one is written with"
+                )
+            previous = invocation.get("previous_version")
+            if not isinstance(previous, str):
+                raise ValueError("an app-changed record has no previous_version")
+            return AppChangedEntry(
+                invocation["actor"], invocation["time"], invocation["app_version"], previous
+            )
+        case unknown:
+            assert_never(unknown)
+
+
+@dataclass(frozen=True)
+class AppliedStep:
+    """A record that applied a transition: the record, what ran, and ``ref``."""
+
+    record: Record
+    invocation: Invocation
+    ref: TransitionRef
+
+
+def applied(records: Iterable[Record]) -> tuple[AppliedStep, ...]:
+    """The records that applied a transition, oldest first, and nothing else.
+
+    The one place that answers which records applied a transition: only a call
+    whose effect is ``Applied`` did.
+    """
+    steps: list[AppliedStep] = []
+    for record in records:
+        match record.entry:
+            case CallEntry(invocation=invocation, effect=Applied(ref=ref)):
+                steps.append(AppliedStep(record, invocation, ref))
+            case CallEntry() | AppChangedEntry():
+                pass
+            case unknown:
+                assert_never(unknown)
+    return tuple(steps)
+
+
+def app_version_of(record: Record) -> str:
+    """The app version ``record`` was made under."""
+    match record.entry:
+        case CallEntry(invocation=invocation):
+            return invocation.app_version
+        case AppChangedEntry(app_version=version):
+            return version
+        case unknown:
+            assert_never(unknown)
 
 
 # The stored form. Each DTO's fields are the keys it is stored under (a key that
@@ -205,24 +332,53 @@ class RecordStored(RecordBody):
 
 
 def stored_body(record: Record) -> RecordBody:
-    """The one mapper from a record to its stored form (without the hash)."""
-    invocation = record.invocation
+    """The one mapper from a record to its stored form (without the hash).
+
+    The values an entry does not hold are written as constants here: a call
+    has a null ``previous_version``; an app-changed record is stored as the
+    command ``app-changed`` with no arguments, ok, and no transition.
+    """
+    # By keyword throughout: most of these fields are ``str``, so a positional
+    # slip would write (and hash) one value under another's key without an error.
+    transition: TransitionStored | TransitionStoredWithFields | None
+    match record.entry:
+        case CallEntry(invocation=invocation, effect=effect):
+            kind = RecordKind.CALL
+            stored_invocation = InvocationStored(
+                actor=invocation.actor,
+                command=invocation.command,
+                args=invocation.args,
+                time=invocation.time,
+                app_version=invocation.app_version,
+                previous_version=None,
+            )
+            match effect:
+                case Applied(ref=ref):
+                    status, transition = Status.OK, _transition_stored(ref)
+                case Unapplied(status=status):
+                    transition = None
+                case unknown:
+                    assert_never(unknown)
+        case AppChangedEntry() as changed:
+            kind = RecordKind.APP_CHANGED
+            stored_invocation = InvocationStored(
+                actor=changed.actor,
+                command=APP_CHANGED_COMMAND,
+                args=(),
+                time=changed.time,
+                app_version=changed.app_version,
+                previous_version=changed.previous_version,
+            )
+            status, transition = Status.OK, None
+        case unknown:
+            assert_never(unknown)
     return RecordBody(
         seq=record.seq,
         prev=record.prev,
-        kind=record.kind.value,
-        # By keyword: most of these fields are ``str``, so a positional slip
-        # would write (and hash) one value under another's key without an error.
-        invocation=InvocationStored(
-            actor=invocation.actor,
-            command=invocation.command,
-            args=invocation.args,
-            time=invocation.time,
-            app_version=invocation.app_version,
-            previous_version=invocation.previous_version,
-        ),
-        status=record.status.value,
-        transition=_transition_stored(record.transition) if record.transition else None,
+        kind=kind.value,
+        invocation=stored_invocation,
+        status=status.value,
+        transition=transition,
     )
 
 
@@ -260,20 +416,11 @@ def compute_hash(body: dict[str, Any]) -> str:
     return hashlib.sha256(data.encode("utf-8")).hexdigest()
 
 
-def make_record(
-    records: Sequence[Record],
-    kind: RecordKind,
-    invocation: Invocation,
-    status: Status,
-    transition: TransitionRef | None = None,
-) -> Record:
-    """Build the record that follows ``records``, linked to the last one."""
+def make_record(records: Sequence[Record], entry: Entry) -> Record:
+    """Build the record of ``entry`` that follows ``records``, linked to the last one."""
     prev = records[-1].hash if records else GENESIS_PREV
-    unsealed = Record(len(records) + 1, prev, kind, invocation, status, transition, "")
-    return Record(
-        unsealed.seq, prev, kind, invocation, status, transition,
-        compute_hash(unsealed.body()),
-    )
+    unsealed = Record(len(records) + 1, prev, entry, "")
+    return Record(unsealed.seq, prev, entry, compute_hash(unsealed.body()))
 
 
 @dataclass(frozen=True)

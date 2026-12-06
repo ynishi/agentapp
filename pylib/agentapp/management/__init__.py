@@ -50,6 +50,7 @@ from agentapp.app.run import (
 from agentapp.domain.actor import Actor
 from agentapp.domain.machine import Machine
 from agentapp.domain.outcome import (
+    AppliedRun,
     Done,
     ErrorInfo,
     FailedRun,
@@ -81,7 +82,7 @@ from agentapp.management.base import (
 )
 from agentapp.management.builtin import BuiltinContext
 from agentapp.management.commands import builtin_class
-from agentapp.management.contract import Launch
+from agentapp.management.contract import Launch, Launched, NoLaunch
 from agentapp.management.envelope import dumps, envelope
 from agentapp.management.registry import (
     BUILTIN_NAMES,
@@ -128,15 +129,15 @@ class Binding:
     """The app, how to reach its ledger and the clock, and the program name for usage text.
 
     ``launch`` says where the app was started, so a next step can hand a human
-    a line that runs from the right place. It is set only when this binding
-    built the runtime itself, because only then is the ledger known to be under
-    the root the launch names.
+    a line that runs from the right place. It is a ``Launch`` only when this
+    binding built the runtime itself, because only then is the ledger known to
+    be under the root the launch names; otherwise it is ``NoLaunch``.
     """
 
     app: App
     runtime: Runtime
-    prog: str = "manage.py"
-    launch: Launch | None = None
+    prog: str
+    launch: Launched
 
 
 def load_app(app: str | ModuleType | App, machine: Machine | None = None) -> App:
@@ -183,9 +184,14 @@ def _binding(
     prog: str = "manage.py",
     argv0: str | None = None,
 ) -> Binding:
-    """Bind an app. ``argv0`` is how the process was started; a file there is the entry script."""
+    """Bind an app. ``argv0`` is how the process was started; a file there is the entry script.
+
+    The one place a ``Launch`` or a ``NoLaunch`` is decided: where the app was
+    started is known only when the runtime is built here and the process was
+    started from a file.
+    """
     loaded = load_app(app, machine)
-    launch = None
+    launch: Launched = NoLaunch()
     if runtime is None:
         where = root or Path.cwd()
         runtime = default_runtime(where, loaded.package, loaded.directory, environ)
@@ -455,7 +461,9 @@ def run_from_argv(
             Path(args[0]).name if args else "manage.py", args[0] if args else None,
         )
     except AppError as exc:
-        return _emit(adapt.bare_outcome(rest[0] if rest else "", adapt.app_error(str(exc))), {}, None)
+        # No app is bound, so there are no next steps and no place it was started.
+        failed = adapt.bare_outcome(rest[0] if rest else "", adapt.app_error(str(exc)))
+        return _emit(failed, {}, NoLaunch())
     if not rest or rest[0] in HELP_WORDS:
         print(help_text(binding))
         return 0
@@ -471,7 +479,7 @@ def run_from_argv(
     return _emit(outcome, prepared.specs, binding.launch)
 
 
-def _emit(outcome: Outcome, specs: Mapping[str, CommandSpec], launch: Launch | None) -> int:
+def _emit(outcome: Outcome, specs: Mapping[str, CommandSpec], launch: Launched) -> int:
     print(dumps(envelope(outcome, specs, launch)))
     sys.stdout.flush()
     return exit_code(outcome.result)
@@ -514,15 +522,16 @@ def run_command(name: str, *args: Any, **options: Any) -> Outcome:
     """Run a command through the one path and return its Outcome (never raises for a status).
 
     What the run did is ``outcome.result``: match on it (``OkRun``,
-    ``RefusedRun``, ``FailedRun``, ``UnusableRun``) to read its text, data,
-    state change or error. ``--help`` or ``--version`` in ``args`` runs nothing
-    and leaves no record; the result is then an empty ``OkRun`` with no record
+    ``AppliedRun``, ``RefusedRun``, ``FailedRun``, ``UnusableRun``) to read its
+    text, data, state change or error; only an ``AppliedRun`` changed a
+    subject's state. ``--help`` or ``--version`` in ``args`` runs nothing and
+    leaves no record; the result is then an empty ``OkRun`` with no record
     number.
     """
     outcome, _ = _api_call(name, args, options)
     if outcome is not None:
         return outcome
-    return Outcome(name, "unknown", OkRun("", {}, None))
+    return Outcome(name, "unknown", OkRun("", {}))
 
 
 def call_command(name: str, *args: Any, **options: Any) -> Any:
@@ -536,7 +545,7 @@ def call_command(name: str, *args: Any, **options: Any) -> Any:
     if outcome is None:
         return box.value
     match outcome.result:
-        case OkRun():
+        case OkRun() | AppliedRun():
             return box.value
         case RefusedRun() | FailedRun() | UnusableRun() as failed:
             raise adapt.caller_error(failed, box)

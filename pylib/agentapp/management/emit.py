@@ -25,7 +25,6 @@ from dataclasses import dataclass
 from typing import Callable, assert_never
 
 from agentapp.domain.actor import ActorKind, actor_text
-from agentapp.domain.outcome import Status
 from agentapp.domain.plain import plain
 from agentapp.management.contract import (
     HAND_OFF_PREFIX,
@@ -33,6 +32,8 @@ from agentapp.management.contract import (
     CommandLine,
     HandOff,
     HumanOnly,
+    Launch,
+    Launched,
     Literal,
     NoLaunch,
     OptionParam,
@@ -43,6 +44,7 @@ from agentapp.management.contract import (
     slot_text,
     word_text,
 )
+from agentapp.management.envelope import FieldNote, envelope_fields
 
 SKILL_NAME_MAX = 64
 SKILL_DESCRIPTION_MAX = 1024
@@ -118,11 +120,14 @@ def _body(contract: AppContract) -> str:
         f"Never claim `{actor.human_form}`: only a person says that, and a step that needs "
         "one is theirs."
     )
-    if contract.launch is not None:
-        start = " ".join(shlex.quote(p) for p in (*HAND_OFF_PREFIX, str(contract.launch.entry)))
-        lines.append(
-            f"Run the app from `{contract.launch.root}`: `{ai} {start} <command>`."
-        )
+    match contract.launch:
+        case Launch(entry=entry, root=root):
+            start = " ".join(shlex.quote(p) for p in (*HAND_OFF_PREFIX, str(entry)))
+            lines.append(f"Run the app from `{root}`: `{ai} {start} <command>`.")
+        case NoLaunch():
+            pass
+        case unknown:
+            assert_never(unknown)
     lines += ["", "### Transitions", ""]
     lines += ["| transition | from | to | who | command |", "|---|---|---|---|---|"]
     for t in contract.transitions:
@@ -162,15 +167,36 @@ def _body(contract: AppContract) -> str:
         "Do not read the ledger file yourself. Use the read commands above, and the `next` "
         "steps of each run to see what may come after."
     )
-    statuses = ", ".join(f"`{s.value}`" for s in Status)
     lines += ["", "### Output", ""]
-    lines.append(
-        f"Each run prints one JSON object: `status` ({statuses}), `actor`, `text`, `data`, "
-        "`state`, `next` (the steps that can follow, each with `allowed`, and `needs` when a "
-        "person is needed), `error` (with `fix` and `dont`) and `record`. Read `status` and "
-        "`next` before you decide what to do."
-    )
+    lines.append(_output_paragraph(envelope_fields()))
     return "\n".join(lines) + "\n"
+
+
+def _listed(items: list[str]) -> str:
+    """``a``, ``a and b``, ``a, b and c``; empty for no items."""
+    if len(items) <= 1:
+        return "".join(items)
+    return ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _part_text(note: FieldNote) -> str:
+    """A field inside another: its name, then what it holds as a phrase after it."""
+    return f"`{note.name}` {note.describe}" if note.describe else f"`{note.name}`"
+
+
+def _field_text(note: FieldNote) -> str:
+    """A field of the envelope: its name, and in brackets what it holds and its parts."""
+    inside = [note.describe] if note.describe else []
+    if note.parts:
+        inside.append("with " + _listed([_part_text(p) for p in note.parts]))
+    return f"`{note.name}` ({', '.join(inside)})" if inside else f"`{note.name}`"
+
+
+def _output_paragraph(notes: tuple[FieldNote, ...]) -> str:
+    """What a run prints, named field by field from the envelope's own description."""
+    first = _listed([f"`{n.name}`" for n in notes if n.read_first])
+    text = f"Each run prints one JSON object: {_listed([_field_text(n) for n in notes])}."
+    return f"{text} Read {first} before you decide what to do." if first else text
 
 
 def _skill_name(package: str) -> str:
@@ -202,18 +228,6 @@ def render_agents(contract: AppContract) -> Rendered:
 # The hook: its rules, and the script that applies them.
 
 @dataclass(frozen=True)
-class Entry:
-    """The app's entry script, by file name, as the hook looks for it in a command."""
-
-    basename: str
-
-
-@dataclass(frozen=True)
-class NoEntry:
-    """The entry script is not known (the app was not started from one)."""
-
-
-@dataclass(frozen=True)
 class HookCommand:
     """A command only a person may run, and what to tell the caller instead."""
 
@@ -223,24 +237,24 @@ class HookCommand:
 
 @dataclass(frozen=True)
 class HookRules:
+    """``entry`` is where the app was started: the hook looks for the entry
+    script's file name in a command, and has none to look for with ``NoLaunch``."""
+
     env_var: str
-    entry: Entry | NoEntry
+    entry: Launched
     commands: tuple[HookCommand, ...]
 
 
 def hook_rules(contract: AppContract) -> HookRules:
     """The rules of the hook: every command of every human-only transition, all
-    sharing that transition's hand-off, and the entry script's file name."""
+    sharing that transition's hand-off, and where the app was started."""
     commands = tuple(
         HookCommand(name, t.who.hand_off)
         for t in contract.transitions
         if isinstance(t.who, HumanOnly)
         for name in t.taken_by
     )
-    entry: Entry | NoEntry = (
-        NoEntry() if contract.launch is None else Entry(contract.launch.entry.name)
-    )
-    return HookRules(contract.actor.env_var, entry, commands)
+    return HookRules(contract.actor.env_var, contract.launch, commands)
 
 
 # The rules as the hook script reads them (``RULES``): a wire DTO each, made by
@@ -269,9 +283,9 @@ def hook_rules_wire(rules: HookRules, human_prefix: str, claiming: str) -> HookR
     reason to print for it (``hand_off_reason``).
     """
     match rules.entry:
-        case Entry(basename=basename):
-            entry: str | None = basename
-        case NoEntry():
+        case Launch(entry=script):
+            entry: str | None = script.name
+        case NoLaunch():
             entry = None
         case unknown:
             assert_never(unknown)
@@ -492,7 +506,7 @@ def _hook_header(contract: AppContract, rules: HookRules) -> str:
         "# around it can; it stops the plain mistakes of an agent that has not been told.",
         "# It works only inside Claude Code.",
     ]
-    if isinstance(rules.entry, NoEntry):
+    if isinstance(rules.entry, NoLaunch):
         lines += [
             "#",
             "# The app was not started from its entry script when this was emitted, so the",
@@ -522,7 +536,7 @@ def render_hook(contract: AppContract) -> Rendered:
     scope = (
         "The hook works only inside Claude Code and is not a trust boundary. "
     )
-    if isinstance(rules.entry, NoEntry):
+    if isinstance(rules.entry, NoLaunch):
         scope += (
             "The app was not started from its entry script, so only the check that stops a "
             "caller from claiming to be a person is active; run emit through the entry "

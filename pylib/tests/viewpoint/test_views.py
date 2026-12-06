@@ -12,7 +12,6 @@ from viewpoint.views import (
     Unreadable,
     as_data,
     in_force,
-    state_of,
     view_of,
     viewpoints,
 )
@@ -66,6 +65,10 @@ class ViewOfTest(unittest.TestCase):
 
     def test_a_rejected_proposal_is_rejected(self) -> None:
         self.assertEqual(view_of(subject(PROPOSE, REJECT)), Rejected("V-1", "Errors"))
+
+    def test_a_rejected_proposal_that_kept_only_its_title_is_still_rejected(self) -> None:
+        title_only = Step("propose", None, "proposed", Fields.of({"title": "Errors"}))
+        self.assertEqual(view_of(subject(title_only, REJECT)), Rejected("V-1", "Errors"))
 
     def test_a_ledger_where_revise_led_back_to_proposed_reads_the_same(self) -> None:
         old_revise = Step("revise", "active", "proposed", Fields.of({"check": "new"}))
@@ -123,10 +126,10 @@ class ViewOfTest(unittest.TestCase):
         self.assertIsInstance(view_of(subject(number)), Unreadable)
 
 
-class StateOfTest(unittest.TestCase):
+class StateTest(unittest.TestCase):
     def test_each_variant_names_one_state_of_the_machine(self) -> None:
         found = [
-            state_of(v)
+            v.state
             for v in (
                 Proposed("V-1", "t", "c"), Active("V-1", "t", "c"),
                 Revising("V-1", "t", "c", "p"), Rejected("V-1", "t"), Retired("V-1", "t"),
@@ -135,7 +138,11 @@ class StateOfTest(unittest.TestCase):
         self.assertEqual(found, list(MACHINE.states))
 
     def test_an_unreadable_one_names_the_state_it_is_recorded_in(self) -> None:
-        self.assertEqual(state_of(Unreadable("V-1", "active", "w", "f")), "active")
+        self.assertEqual(Unreadable("V-1", "active", "w", "f").state, "active")
+
+    def test_the_state_of_a_readable_variant_cannot_be_given(self) -> None:
+        with self.assertRaises(TypeError):
+            Rejected("V-1", "t", "active")  # type: ignore[call-arg]
 
 
 class AsDataTest(unittest.TestCase):
@@ -146,6 +153,12 @@ class AsDataTest(unittest.TestCase):
         )
         self.assertEqual(
             as_data(Rejected("V-1", "t")), {"id": "V-1", "title": "t", "state": "rejected"}
+        )
+
+    def test_the_state_comes_last_as_show_prints_it(self) -> None:
+        self.assertEqual(
+            list(as_data(Revising("V-1", "t", "c", "p"))),
+            ["id", "title", "check", "proposed", "state"],
         )
 
 

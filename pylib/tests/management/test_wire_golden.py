@@ -38,7 +38,8 @@ from agentapp.domain.actor import Actor, ActorKind
 from agentapp.domain.machine import Machine, Transition, next_steps
 from agentapp.domain.outcome import Status
 from agentapp.management import run_from_argv
-from agentapp.management.contract import Launch, app_contract
+from agentapp.domain.record import Unapplied
+from agentapp.management.contract import Launch, Launched, NoLaunch, app_contract
 from agentapp.management.emit import render_agents, render_hook, render_skill
 from agentapp.management.envelope import contract_data, step_view, step_wire
 from agentapp.management.registry import CommandSpec, discover
@@ -225,7 +226,10 @@ class BrokenLedgerTest(GoldenCase):
         session = Session(self, plan_app)
         steps = [session.run(AI, "new", "first plan"), session.run(AI, "propose", "P-1")]
         stored = session.ledger.stored
-        stored[1] = dataclasses.replace(stored[1], status=Status.FAILED)  # not what its hash says
+        # Not what its hash says: the applied call made to look failed.
+        stored[1] = dataclasses.replace(
+            stored[1], entry=dataclasses.replace(stored[1].entry, effect=Unapplied(Status.FAILED))
+        )
         steps += [
             session.run(AI, "audit", "verify"),  # failed: names record 2, appends nothing
             session.run(AI, "status"),  # unusable: the chain is broken
@@ -237,7 +241,7 @@ class BrokenLedgerTest(GoldenCase):
 class LaunchDependentTest(GoldenCase):
     """What changes with where the app was started, built with a fixed launch."""
 
-    def contract_of(self, package: ModuleType, machine: Machine, launch: Launch | None):  # type: ignore[no-untyped-def]
+    def contract_of(self, package: ModuleType, machine: Machine, launch: Launched):  # type: ignore[no-untyped-def]
         return app_contract(
             package.__name__, summary_of(package), machine, app_specs(package), launch
         )
@@ -245,7 +249,9 @@ class LaunchDependentTest(GoldenCase):
     def test_the_guide_data_with_and_without_a_launch(self) -> None:
         data = {
             "plan": contract_data(self.contract_of(plan_app, PLAN_MACHINE, LAUNCH)),
-            "plan_without_launch": contract_data(self.contract_of(plan_app, PLAN_MACHINE, None)),
+            "plan_without_launch": contract_data(
+                self.contract_of(plan_app, PLAN_MACHINE, NoLaunch())
+            ),
             "viewpoint": contract_data(self.contract_of(viewpoint_app, VIEWPOINT_MACHINE, LAUNCH)),
         }
         self.assertGolden("guide_launch", data, 2)
@@ -263,7 +269,7 @@ class LaunchDependentTest(GoldenCase):
         )
         cases = [
             ("a human step, handed over as a line", PLAN_MACHINE, plan_specs, LAUNCH, "proposed", AI, "P-1"),
-            ("a human step, no launch", PLAN_MACHINE, plan_specs, None, "proposed", AI, "P-1"),
+            ("a human step, no launch", PLAN_MACHINE, plan_specs, NoLaunch(), "proposed", AI, "P-1"),
             ("a human step, no command takes it", PLAN_MACHINE, without_commands, LAUNCH, "proposed", AI, "P-1"),
             ("a step the actor may take", PLAN_MACHINE, plan_specs, LAUNCH, "draft", HUMAN, "P-2"),
             ("a step that creates a subject", PLAN_MACHINE, plan_specs, LAUNCH, None, AI, None),
@@ -285,7 +291,7 @@ class LaunchDependentTest(GoldenCase):
     def test_what_emit_writes_with_a_launch(self) -> None:
         plan_contract = self.contract_of(plan_app, PLAN_MACHINE, LAUNCH)
         viewpoint_contract = self.contract_of(viewpoint_app, VIEWPOINT_MACHINE, LAUNCH)
-        no_launch = self.contract_of(plan_app, PLAN_MACHINE, None)
+        no_launch = self.contract_of(plan_app, PLAN_MACHINE, NoLaunch())
         skill = render_skill(plan_contract)
         data = {
             "plan_skill": {

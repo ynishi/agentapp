@@ -2,12 +2,14 @@ import unittest
 
 from agentapp.domain.actor import ActorKind
 from agentapp.domain.outcome import (
+    AppliedRun,
     ErrorInfo,
     FailedRun,
     NextStep,
     OkRun,
     Outcome,
     RefusedRun,
+    StateChange,
     Status,
     UnusableRun,
     exit_code,
@@ -15,11 +17,13 @@ from agentapp.domain.outcome import (
 from agentapp.domain.refusal import Allowed, NeedsHuman, NotForActor, StepVerdict
 
 ERROR = ErrorInfo("what", "why", "fix")
+CHANGE = StateChange("P-1", None, "draft")
 
 
 class ExitCodeTest(unittest.TestCase):
     def test_r8_exit_codes_follow_the_kind_of_result(self) -> None:
-        self.assertEqual(exit_code(OkRun("", {}, None)), 0)
+        self.assertEqual(exit_code(OkRun("", {})), 0)
+        self.assertEqual(exit_code(AppliedRun("", {}, CHANGE)), 0)
         self.assertEqual(exit_code(RefusedRun(ERROR)), 1)
         self.assertEqual(exit_code(FailedRun(ERROR)), 1)
         self.assertEqual(exit_code(UnusableRun(ERROR)), 2)
@@ -32,7 +36,8 @@ class ExitCodeTest(unittest.TestCase):
 class OutcomeTest(unittest.TestCase):
     def test_the_status_is_the_kind_of_result(self) -> None:
         for result, status in (
-            (OkRun("", {}, None), Status.OK), (RefusedRun(ERROR), Status.REFUSED),
+            (OkRun("", {}), Status.OK), (AppliedRun("", {}, CHANGE), Status.OK),
+            (RefusedRun(ERROR), Status.REFUSED),
             (FailedRun(ERROR), Status.FAILED), (UnusableRun(ERROR), Status.UNUSABLE),
         ):
             with self.subTest(status=status):

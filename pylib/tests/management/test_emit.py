@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -20,16 +21,15 @@ from agentapp.management.base import SubjectArg, Tied
 from agentapp.management.contract import (
     HumanOnly,
     Launch,
+    Launched,
     NoCommand,
     NoLaunch,
     PersonLine,
     app_contract,
 )
 from agentapp.management.emit import (
-    Entry,
     HookCommand,
     HookRules,
-    NoEntry,
     Rendered,
     _body,
     hand_off_reason,
@@ -38,6 +38,7 @@ from agentapp.management.emit import (
     render_hook,
     render_skill,
 )
+from agentapp.management.envelope import envelope_fields
 from agentapp.management.registry import ArgumentSpec, CommandSpec
 from tests.management.viewpoint_app import (
     HUMAN_ONLY_TRANSITIONS,
@@ -95,13 +96,13 @@ class SkillTest(unittest.TestCase):
     def test_the_name_is_lowercase_letters_digits_and_hyphens_up_to_64(self) -> None:
         for package, name in (("My_App.X", "my-app-x"), ("a" * 80, "a" * 64), ("plan", "plan")):
             with self.subTest(package=package):
-                c = app_contract(package, "s", Machine((), ()), {}, None)
+                c = app_contract(package, "s", Machine((), ()), {}, NoLaunch())
                 fields = frontmatter(render_skill(c).content)
                 self.assertEqual(fields["name"], name)
                 self.assertRegex(fields["name"], r"^[a-z0-9-]{1,64}$")
 
     def test_a_long_summary_is_cut_so_the_description_stays_within_1024(self) -> None:
-        c = app_contract("plan", "word " * 400, Machine((), ()), {}, None)
+        c = app_contract("plan", "word " * 400, Machine((), ()), {}, NoLaunch())
         description = json.loads(frontmatter(render_skill(c).content)["description"])
         self.assertEqual(len(description), 1024)
         self.assertTrue(description.startswith("Use when working with the plan app: word"))
@@ -134,17 +135,32 @@ class SkillTest(unittest.TestCase):
         self.assertIn("python3 -I /work/vp/manage.py <command>", content)
 
     def test_without_a_launch_the_body_says_no_line_can_be_given(self) -> None:
-        content = render_skill(contract(None)).content
+        content = render_skill(contract(NoLaunch())).content
         self.assertIn("no line is available", content)
         self.assertIn('adopt "<viewpoint_id>" --reason "<reason>"', content)
         self.assertNotIn("cd /work/vp", content)
 
     def test_an_app_with_no_human_step_or_other_command_says_so(self) -> None:
         machine = Machine(("a",), (Transition("go", (), "a", frozenset(ActorKind)),))
-        content = render_skill(app_contract("tiny", "tiny", machine, {}, None)).content
+        content = render_skill(app_contract("tiny", "tiny", machine, {}, NoLaunch())).content
         self.assertIn("There are none: every transition is open to you.", content)
         self.assertIn("(no command yet)", content)
         self.assertIn("no commands besides its transitions", content)
+
+    def test_the_output_paragraph_names_every_field_of_the_envelope(self) -> None:
+        content = render_skill(contract()).content
+        output = content.split("### Output\n\n", 1)[1]
+        for note in envelope_fields():
+            self.assertIn(f"`{note.name}`", output)
+        self.assertIn("`command` (the command that ran)", output)
+        self.assertIn("`error` (what went wrong, with `fix` and `dont`)", output)
+        self.assertTrue(output.rstrip().endswith("Read `status` and `next` before you decide what to do."))
+
+    def test_with_no_field_to_read_first_the_paragraph_has_no_read_sentence(self) -> None:
+        notes = tuple(replace(n, read_first=False) for n in envelope_fields())
+        paragraph = emit_module._output_paragraph(notes)
+        self.assertTrue(paragraph.startswith("Each run prints one JSON object: "))
+        self.assertNotIn("Read ", paragraph)
 
     def test_the_notes_say_where_it_goes_and_how_to_take_the_content(self) -> None:
         notes = render_skill(contract()).notes
@@ -168,7 +184,7 @@ class AgentsTest(unittest.TestCase):
             self.assertIn(text, render_agents(c).content)
 
 
-def small_app(*names: str, launch: Launch | None = Launch(Path("/work/app/run.py"), Path("/work/app"))):  # type: ignore[no-untyped-def]
+def small_app(*names: str, launch: Launched = Launch(Path("/work/app/run.py"), Path("/work/app"))):  # type: ignore[no-untyped-def]
     """An app whose one human-only transition ``sign`` is taken by each of ``names``."""
     arguments = (
         ArgumentSpec("item", (), True, "the item", True, None),
@@ -187,7 +203,7 @@ class HookRulesTest(unittest.TestCase):
         c = contract()
         rules = hook_rules(c)
         self.assertEqual(rules.env_var, "AGENTAPP_ACTOR")
-        self.assertEqual(rules.entry, Entry("manage.py"))
+        self.assertEqual(rules.entry, LAUNCH)
         by_transition = {t.name: t for t in c.transitions}
         self.assertEqual(
             rules.commands,
@@ -210,14 +226,23 @@ class HookRulesTest(unittest.TestCase):
         self.assertIsInstance(rules.commands[0].hand_off, PersonLine)
 
     def test_without_a_launch_there_is_no_entry(self) -> None:
-        rules = hook_rules(contract(None))
-        self.assertEqual(rules.entry, NoEntry())
+        rules = hook_rules(contract(NoLaunch()))
+        self.assertEqual(rules.entry, NoLaunch())
+        self.assertIsNone(render_rules(contract(NoLaunch()))["entry"])
+        self.assertEqual(render_rules(contract())["entry"], "manage.py")
         self.assertTrue(all(h.hand_off == NoLaunch() for h in rules.commands))
 
     def test_a_transition_no_command_takes_adds_no_hook_command(self) -> None:
         machine = Machine(("a",), (Transition("ghost", (), "a", HUMAN),))
         self.assertEqual(hook_rules(app_contract("t", "t", machine, {}, LAUNCH)),
-                         HookRules("AGENTAPP_ACTOR", Entry("manage.py"), ()))
+                         HookRules("AGENTAPP_ACTOR", LAUNCH, ()))
+
+
+def render_rules(c: Any) -> dict[str, Any]:
+    """The rules the generated hook reads (``RULES``)."""
+    rendered = render_hook(c)
+    (line,) = [l for l in rendered.content.splitlines() if l.startswith("RULES = ")]
+    return json.loads(ast.literal_eval(line[len("RULES = json.loads("):-1]))  # type: ignore[no-any-return]
 
 
 def load(c: Any) -> dict[str, Any]:
@@ -258,7 +283,7 @@ class HookScriptTest(unittest.TestCase):
     def test_the_hook_prints_the_reason_of_each_hand_off_variant(self) -> None:
         cases = (
             small_app("sign"),
-            small_app("sign", launch=None),
+            small_app("sign", launch=NoLaunch()),
         )
         for app in cases:
             (entry,) = (t for t in app.transitions if t.name == "sign")
@@ -501,7 +526,7 @@ class HookScriptTest(unittest.TestCase):
 class HookWithoutEntryTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.c = contract(None)
+        cls.c = contract(NoLaunch())
         cls.decide = staticmethod(load(cls.c)["decide"])
 
     def test_the_claim_check_is_still_active(self) -> None:

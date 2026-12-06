@@ -1,8 +1,9 @@
 """Golden test: a ledger file written before the stored form was typed.
 
 ``tests/golden/ledger.jsonl`` was written once by the code of the time (the hand
-built dicts of ``Record.to_dict``), from the ``STEPS`` below; it is not written
-by hand and this module does not regenerate it. The records are hashed over
+built dicts of ``Record.to_dict``), from the records ``STEPS`` below describes
+(then as a kind, an invocation, a status and a transition; now as the entry of
+each record); it is not written by hand and this module does not regenerate it. The records are hashed over
 their stored form, so a ledger that exists today must stay readable and
 verifiable after any change to how that form is made. The file holds records
 with and without a transition, with and without fields (str, int, float and
@@ -26,11 +27,15 @@ from pathlib import Path
 from agentapp.app import audit
 from agentapp.domain.outcome import Status
 from agentapp.domain.record import (
+    AppChangedEntry,
+    Applied,
+    CallEntry,
+    Entry,
     Fields,
     Invocation,
     Record,
-    RecordKind,
     TransitionRef,
+    Unapplied,
     compute_hash,
     make_record,
 )
@@ -41,63 +46,44 @@ GOLDEN = Path(__file__).resolve().parents[1] / "golden" / "ledger.jsonl"
 AI = "ai:bot"
 HUMAN = "human:alice"
 
-# (kind, invocation, status, transition), one per record, in order.
-STEPS: tuple[tuple[RecordKind, Invocation, Status, TransitionRef | None], ...] = (
-    (
-        RecordKind.CALL,
+# The entry of each record, in order.
+STEPS: tuple[Entry, ...] = (
+    CallEntry(
         Invocation(AI, "new", ("P-1",), "2026-01-01T00:00:00Z", "v1"),
-        Status.OK,
-        TransitionRef("P-1", "new", None, "draft"),
+        Applied(TransitionRef("P-1", "new", None, "draft")),
     ),
-    (
-        RecordKind.CALL,
+    CallEntry(
         Invocation(
             HUMAN, "propose", ("V-1", "--title", "Café ☕ 見る"), "2026-01-01T00:01:00Z", "v1"
         ),
-        Status.OK,
-        TransitionRef(
+        Applied(TransitionRef(
             "V-1", "propose", None, "proposed",
             Fields.of({
                 "title": "Café ☕ 見る", "count": 3, "score": 0.1, "big": 1e20,
                 "urgent": True, "archived": False,
             }),
-        ),
+        )),
     ),
-    (
-        RecordKind.CALL,
+    CallEntry(
         Invocation(AI, "approve", ("P-1",), "2026-01-01T00:02:00Z", "v1"),
-        Status.REFUSED,
-        None,
+        Unapplied(Status.REFUSED),
     ),
-    (
-        RecordKind.APP_CHANGED,
-        Invocation(AI, "app-changed", (), "2026-01-02T00:00:00Z", "v2", "v1"),
-        Status.OK,
-        None,
-    ),
-    (
-        RecordKind.CALL,
+    AppChangedEntry(AI, "2026-01-02T00:00:00Z", "v2", "v1"),
+    CallEntry(
         Invocation(AI, "propose", ("P-1",), "2026-01-02T00:00:00Z", "v2"),
-        Status.OK,
-        TransitionRef("P-1", "propose", "draft", "proposed"),
+        Applied(TransitionRef("P-1", "propose", "draft", "proposed")),
     ),
-    (
-        RecordKind.CALL,
+    CallEntry(
         Invocation(HUMAN, "revise", ("V-1", "--title", "t2"), "2026-01-02T00:01:00Z", "v2"),
-        Status.OK,
-        TransitionRef("V-1", "revise", "proposed", "proposed", Fields.of({"title": "t2"})),
+        Applied(TransitionRef("V-1", "revise", "proposed", "proposed", Fields.of({"title": "t2"}))),
     ),
-    (
-        RecordKind.CALL,
+    CallEntry(
         Invocation(AI, "start", ("P-1",), "2026-01-02T00:02:00Z", "v2"),
-        Status.FAILED,
-        None,
+        Unapplied(Status.FAILED),
     ),
-    (
-        RecordKind.CALL,
+    CallEntry(
         Invocation(AI, "status", (), "2026-01-02T00:03:00Z", "v2"),
-        Status.UNUSABLE,
-        None,
+        Unapplied(Status.UNUSABLE),
     ),
 )
 
@@ -105,8 +91,8 @@ STEPS: tuple[tuple[RecordKind, Invocation, Status, TransitionRef | None], ...] =
 def build() -> list[Record]:
     """The records of ``STEPS``, each linked to the one before."""
     records: list[Record] = []
-    for kind, invocation, status, transition in STEPS:
-        records.append(make_record(records, kind, invocation, status, transition))
+    for entry in STEPS:
+        records.append(make_record(records, entry))
     return records
 
 

@@ -37,25 +37,29 @@ from agentapp.app.ports import (
 from agentapp.domain.actor import Actor
 from agentapp.domain.machine import Machine, Transition, fold, judge, next_steps
 from agentapp.domain.outcome import (
+    AppliedRun,
     Done,
     ErrorInfo,
     FailedRun,
+    NextStep,
     OkRun,
     Outcome,
     RefusedRun,
-    RunResult,
     StateChange,
-    Status,
     UnusableRun,
 )
 from agentapp.domain.plain import plain
 from agentapp.domain.record import (
+    AppChangedEntry,
+    Applied,
     BrokenAt,
+    CallEntry,
     Fields,
     Invocation,
     Record,
-    RecordKind,
     TransitionRef,
+    Unapplied,
+    app_version_of,
     make_record,
     verify,
 )
@@ -171,11 +175,37 @@ class Call:
 
 
 @dataclass(frozen=True)
-class _Decision:
-    result: RunResult
-    ref: TransitionRef | None = None
-    subject: str | None = None
-    state: str | None = None  # the subject's state after the run
+class AtSubject:
+    """The run named ``subject``; ``state`` is its state after the run (``None``
+    while it has none)."""
+
+    subject: str
+    state: str | None
+
+
+@dataclass(frozen=True)
+class NoSubject:
+    """The run named no subject: a command with no transition, a run that was not
+    resolved, or a creating run whose new subject was not named."""
+
+
+# What ``run`` decided about one call. A run that applied a transition holds the
+# one ``ref`` its result's state change, its record and its next steps are made
+# from; any other run holds the subject it named, if it named one.
+
+@dataclass(frozen=True)
+class _Applied:
+    result: AppliedRun
+    ref: TransitionRef
+
+
+@dataclass(frozen=True)
+class _Stayed:
+    result: OkRun | RefusedRun | FailedRun | UnusableRun
+    at: AtSubject | NoSubject
+
+
+_Decision = _Applied | _Stayed
 
 
 # One run at a time per process. The lock is a thread lock, so a run in another
@@ -273,10 +303,26 @@ def _locked(
         # A broken ledger is read, never appended to: no record, no next steps.
         return Outcome(call.command, str(actor), decision.result)
     seq = _append(handle, records, call, actor, ports, decision)
-    steps = ()
-    if decision.subject is not None:
-        steps = next_steps(machine, decision.state, actor, decision.subject)
-    return Outcome(call.command, str(actor), decision.result, steps, seq)
+    return Outcome(
+        call.command, str(actor), decision.result, _next(decision, machine, actor), seq
+    )
+
+
+def _next(decision: _Decision, machine: Machine, actor: Actor) -> tuple[NextStep, ...]:
+    """R10: the steps after the run, for the subject it applied a transition to or named."""
+    match decision:
+        case _Applied(ref=ref):
+            return next_steps(machine, ref.to_state, actor, ref.subject)
+        case _Stayed(at=at):
+            match at:
+                case AtSubject(subject=subject, state=state):
+                    return next_steps(machine, state, actor, subject)
+                case NoSubject():
+                    return ()
+                case unknown:
+                    assert_never(unknown)
+        case unknown:
+            assert_never(unknown)
 
 
 @dataclass(frozen=True)
@@ -305,14 +351,14 @@ def _unreadable(call: Call, actor: Actor, exc: LedgerBroken) -> Outcome:
 def _decide(call: Call, actor: Actor, records: tuple[Record, ...]) -> _Decision:
     match call.body:
         case Unresolved(problem=problem):
-            return _Decision(UnusableRun(problem))
+            return _Stayed(UnusableRun(problem), NoSubject())
         case Plain(execute=execute):
             executed = execute(actor, None, records)
             match executed:
                 case Done(text=text, data=data):
-                    return _Decision(OkRun(text, data, None))
+                    return _Stayed(OkRun(text, data), NoSubject())
                 case FailedRun() | UnusableRun():
-                    return _Decision(executed)
+                    return _Stayed(executed, NoSubject())
                 case unknown:
                     assert_never(unknown)
         case Changing(execute=execute, change=change):
@@ -321,13 +367,14 @@ def _decide(call: Call, actor: Actor, records: tuple[Record, ...]) -> _Decision:
             assert_never(unknown)
 
 
-def _named(change: Change) -> str | None:
-    """The subject the call named before running; ``None`` when the command names it after."""
+def _named(change: Change, records: tuple[Record, ...]) -> AtSubject | NoSubject:
+    """The subject the call named before running, with its state; ``NoSubject``
+    when the command names it only after it ran (``Creates``)."""
     match change:
         case Creates():
-            return None
+            return NoSubject()
         case CreatesNamed(subject=subject) | Moves(subject=subject):
-            return subject
+            return AtSubject(subject, fold(records, subject))
         case unknown:
             assert_never(unknown)
 
@@ -335,32 +382,40 @@ def _named(change: Change) -> str | None:
 def _change(
     command: str, execute: Executor, change: Change, actor: Actor, records: tuple[Record, ...]
 ) -> _Decision:
-    subject = _named(change)
-    state = fold(records, subject) if subject else None
-    refused = _gate(command, change.transition, actor, state)
-    if refused is not None:
-        return _Decision(refused, subject=subject, state=state)
-    executed = execute(actor, state, records)
+    """Step 6 before ``handle``, then the run: the one place the machine's verdict
+    on a call is matched."""
+    at = _named(change, records)
+    match at:
+        case AtSubject(state=state):
+            before = state
+        case NoSubject():
+            before = None
+        case unknown:
+            assert_never(unknown)
+    match judge(before, change.transition, actor):
+        case Allowed():
+            pass
+        case StateDiffers() | NeedsHuman() | NotForActor() as refused:
+            return _Stayed(_refusal(command, refused), at)
+        case unknown:
+            assert_never(unknown)
+    executed = execute(actor, before, records)
     match executed:
         case Done():
-            return _apply(command, change, actor, records, executed, state)
+            return _apply(command, change, actor, records, executed, before, at)
         case FailedRun() | UnusableRun():
-            return _Decision(executed, subject=subject, state=state)
+            return _Stayed(executed, at)
         case unknown:
             assert_never(unknown)
 
 
-def _gate(
-    name: str, transition: Transition, actor: Actor, state: str | None
-) -> RefusedRun | None:
-    """Step 6 before ``handle``: the refusal when the run must not go on, else ``None``.
+def _refusal(name: str, verdict: StateDiffers | NeedsHuman | NotForActor) -> RefusedRun:
+    """The ``RefusedRun`` of a verdict that refuses: the one place one is made.
 
-    This is the one place a ``RefusedRun`` is made.
+    It decides nothing; ``_change`` has matched the verdict already.
     """
     fix = "take one of the allowed steps in next"
-    match judge(state, transition, actor):
-        case Allowed():
-            return None
+    match verdict:
         case StateDiffers(message):
             pass
         case NeedsHuman(message):
@@ -374,15 +429,15 @@ def _gate(
 
 def _apply(
     command: str, change: Change, actor: Actor, records: tuple[Record, ...],
-    done: Done, before: str | None,
+    done: Done, before: str | None, at: AtSubject | NoSubject,
 ) -> _Decision:
     """A successful run with a transition: find the subject, write the transition.
 
-    ``before`` is the state of the subject the call named, if it named one; the
-    gate has already judged that. A subject the command named only after it
-    ran (``Creates``) is judged then: creating a subject that already exists
-    would overwrite its state. This is the one place an ``OkRun`` with a state
-    change is made.
+    ``before`` is the state of the subject the call named (``at``), if it named
+    one; ``_change`` has already judged that. A subject the command named only
+    after it ran (``Creates``) is judged then: creating a subject that already
+    exists would overwrite its state. This is the one place an ``AppliedRun``
+    is made, and its state change comes from the one ``ref`` it is recorded with.
     """
     transition = change.transition
     match change:
@@ -391,28 +446,39 @@ def _apply(
         case Creates():
             named = done.data.get("subject")
             if not isinstance(named, str) or not named:
-                return _Decision(UnusableRun(ErrorInfo(
+                return _Stayed(UnusableRun(ErrorInfo(
                     f"'{command}' ran but did not say which subject it created",
                     "a command that creates a subject must name it in its data under 'subject'",
                     "put the new subject's id under 'subject' in the data the command returns",
-                )), state=before)
+                )), at)
             subject, state = named, fold(records, named)
             match judge(state, transition, actor):
                 case Allowed():
                     pass
                 case StateDiffers(message) | NeedsHuman(message) | NotForActor(message):
-                    return _Decision(UnusableRun(ErrorInfo(
+                    return _Stayed(UnusableRun(ErrorInfo(
                         f"'{command}' named the subject '{subject}', which already exists",
                         message,
                         "give each new subject an id that no record names yet",
-                    )), state=before)
+                    )), at)
                 case unknown:
                     assert_never(unknown)
         case unknown:
             assert_never(unknown)
-    moved = StateChange(subject, state, transition.to_state)
     ref = TransitionRef(subject, transition.name, state, transition.to_state, change.fields)
-    return _Decision(OkRun(done.text, done.data, moved), ref, subject, transition.to_state)
+    moved = StateChange(ref.subject, ref.from_state, ref.to_state)
+    return _Applied(AppliedRun(done.text, done.data, moved), ref)
+
+
+def _effect(decision: _Decision) -> Applied | Unapplied:
+    """What the call record says the run did to the subjects."""
+    match decision:
+        case _Applied(ref=ref):
+            return Applied(ref)
+        case _Stayed(result=result):
+            return Unapplied(result.STATUS)
+        case unknown:
+            assert_never(unknown)
 
 
 def _append(
@@ -426,15 +492,13 @@ def _append(
     """Steps 5 and 8: the app-changed record when the version moved, then the call record."""
     now, version = ports.clock.now(), ports.hasher.app_version()
     chain = list(records)
-    if chain and chain[-1].invocation.app_version != version:
-        changed = Invocation(
-            str(actor), "app-changed", (), now, version, chain[-1].invocation.app_version
-        )
-        _add(handle, chain, make_record(chain, RecordKind.APP_CHANGED, changed, Status.OK))
+    if chain:
+        last = app_version_of(chain[-1])
+        if last != version:
+            changed = AppChangedEntry(str(actor), now, version, last)
+            _add(handle, chain, make_record(chain, changed))
     invocation = Invocation(str(actor), call.command, call.args, now, version)
-    record = make_record(
-        chain, RecordKind.CALL, invocation, decision.result.STATUS, decision.ref
-    )
+    record = make_record(chain, CallEntry(invocation, _effect(decision)))
     _add(handle, chain, record)
     return record.seq
 

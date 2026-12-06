@@ -5,7 +5,7 @@ import unittest
 
 from agentapp.domain.actor import DEFAULT_ACTOR
 from agentapp.domain.outcome import Status
-from agentapp.domain.record import Fields, RecordKind, TransitionRef, make_record
+from agentapp.domain.record import Fields, TransitionRef, make_record
 from agentapp.management.base import (
     UNSUPPORTED_FLAGS,
     UNSUPPORTED_OPTIONS,
@@ -27,7 +27,7 @@ from agentapp.management.base import (
     unsupported_error,
     unsupported_flag,
 )
-from tests.domain.samples import invocation
+from tests.domain.samples import call, invocation
 
 
 class Greeter(BaseCommand):
@@ -271,7 +271,7 @@ class MarkerTest(unittest.TestCase):
 
     def test_ai_subjects_fold_the_records_by_id(self) -> None:
         ref = TransitionRef("V-1", "propose", None, "proposed", Fields.of({"title": "T"}))
-        record = make_record([], RecordKind.CALL, invocation("propose"), Status.OK, ref)
+        record = make_record([], call(invocation("propose"), Status.OK, ref))
         context = AiContext(DEFAULT_ACTOR, None, (record,))
         self.assertEqual(list(context.subjects), ["V-1"])
         self.assertEqual(context.subjects["V-1"].state, "proposed")

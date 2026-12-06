@@ -11,7 +11,18 @@ from typing import Iterator
 
 from agentapp.app.ports import LedgerHandle
 from agentapp.domain.outcome import OkRun, Status
-from agentapp.domain.record import Record, RecordKind, Sound, verify
+from agentapp.domain.record import (
+    AppChangedEntry,
+    CallEntry,
+    Invocation,
+    Record,
+    Sound,
+    Unapplied,
+    app_version_of,
+    applied,
+    stored,
+    verify,
+)
 from agentapp.infra.actor_env import EnvActor
 from agentapp.infra.ledger_file import FileLedger
 from agentapp.infra.runtime import default_runtime, ledger_path
@@ -19,6 +30,17 @@ from agentapp.management import call_command, run_command, use_app
 from agentapp.management.base import CommandError, Refused
 from agentapp.testing import MemoryLedger, make_test_runtime
 from tests.runapps import AI, RunAppCase
+
+
+def statuses(records: list[Record]) -> list[str]:
+    """The status each record is stored with."""
+    return [stored(r).status for r in records]
+
+
+def invocation_of(record: Record) -> Invocation:
+    """What a call record ran (the record must be a call)."""
+    assert isinstance(record.entry, CallEntry), record.entry
+    return record.entry.invocation
 
 
 class TracingLedger(MemoryLedger):
@@ -62,21 +84,22 @@ class RecordTest(RunAppCase):
         result = self.cli("hello")
         self.assertEqual((result.code, self.count()), (0, 1))
         record = self.ledger.stored[0]
-        self.assertEqual(record.kind, RecordKind.CALL)
         self.assertEqual(
-            (record.invocation.command, str(record.invocation.actor), record.status),
-            ("hello", "ai:bot", Status.OK),
+            record.entry, CallEntry(invocation_of(record), Unapplied(Status.OK))
+        )
+        self.assertEqual(
+            (invocation_of(record).command, invocation_of(record).actor), ("hello", "ai:bot")
         )
         self.assertEqual(result.envelope["record"], 1)
 
     def test_r6_a_failed_run_leaves_one_record(self) -> None:
         self.assertEqual(self.cli("fail").code, 3)
-        self.assertEqual([r.status for r in self.ledger.stored], [Status.FAILED])
+        self.assertEqual(statuses(self.ledger.stored), ["failed"])
 
     def test_r6_a_command_that_raises_leaves_one_record_and_a_traceback_on_stderr(self) -> None:
         result = self.cli("boom")
         self.assertEqual(result.code, 2)
-        self.assertEqual([r.status for r in self.ledger.stored], [Status.UNUSABLE])
+        self.assertEqual(statuses(self.ledger.stored), ["unusable"])
         self.assertIn("ValueError: kaput", result.err)
         self.assertIn("Traceback", result.err)
 
@@ -87,13 +110,13 @@ class RecordTest(RunAppCase):
         result = self.cli("approve", "P-1")
         self.assertEqual(result.code, 1)
         self.assertEqual(self.calls, before)
-        self.assertEqual(self.ledger.stored[-1].status, Status.REFUSED)
+        self.assertEqual(statuses(self.ledger.stored)[-1], "refused")
         self.assertEqual(self.count(), 3)
 
     def test_r6_an_unknown_command_and_an_argument_error_leave_one_record_each(self) -> None:
         self.assertEqual(self.cli("nosuch").code, 2)
         self.assertEqual(self.cli("echo").code, 2)  # the required word is missing
-        self.assertEqual([r.status for r in self.ledger.stored], [Status.UNUSABLE] * 2)
+        self.assertEqual(statuses(self.ledger.stored), ["unusable"] * 2)
         self.assertEqual(self.calls, [])
 
     def test_r6_help_and_version_leave_no_record(self) -> None:
@@ -105,8 +128,8 @@ class RecordTest(RunAppCase):
         with use_app(self.package, runtime=self.runtime):
             self.assertEqual(call_command("echo", "hi", loud=True), "hi")
         record = self.ledger.stored[0]
-        self.assertEqual((record.invocation.command, record.status), ("echo", Status.OK))
-        self.assertEqual(record.invocation.args, ("hi", "--loud=True"))
+        self.assertEqual((invocation_of(record).command, statuses([record])), ("echo", ["ok"]))
+        self.assertEqual(invocation_of(record).args, ("hi", "--loud=True"))
 
     def test_r6_call_command_that_is_refused_raises_refused_and_still_leaves_a_record(self) -> None:
         with use_app(self.package, runtime=self.runtime):
@@ -114,7 +137,7 @@ class RecordTest(RunAppCase):
             call_command("propose", "P-1")
             with self.assertRaises(Refused):
                 call_command("approve", "P-1")
-        self.assertEqual([r.status for r in self.ledger.stored][-1], Status.REFUSED)
+        self.assertEqual(statuses(self.ledger.stored)[-1], "refused")
 
     def test_call_command_follows_the_documented_errors_and_leaves_records(self) -> None:
         with use_app(self.package, runtime=self.runtime):
@@ -136,7 +159,7 @@ class RecordTest(RunAppCase):
         sink = io.StringIO()
         with use_app(self.package, runtime=self.runtime):
             outcome = run_command("hello", stdout=sink)
-        self.assertEqual((outcome.result, outcome.record), (OkRun("hello\n", {}, None), 1))
+        self.assertEqual((outcome.result, outcome.record), (OkRun("hello\n", {}), 1))
         self.assertEqual(sink.getvalue(), "hello\n")
 
     def test_call_command_outside_a_binding_is_an_error(self) -> None:
@@ -154,7 +177,7 @@ class RecordTest(RunAppCase):
         ))
         with use_app(self.package, runtime=self.runtime):
             outcome = run_command("nested")
-        self.assertEqual(outcome.result, OkRun("", {"inner": "unusable"}, None))
+        self.assertEqual(outcome.result, OkRun("", {"inner": "unusable"}))
         self.assertEqual(len(self.ledger.stored), 1)
 
 
@@ -167,13 +190,14 @@ class VersionTest(RunAppCase):
         self.run_as("v1")
         self.run_as("v1")
         self.run_as("v2")
-        kinds = [(r.kind, r.invocation.app_version) for r in self.ledger.stored]
+        kinds = [(type(r.entry), app_version_of(r)) for r in self.ledger.stored]
         self.assertEqual(kinds, [
-            (RecordKind.CALL, "v1"), (RecordKind.CALL, "v1"),
-            (RecordKind.APP_CHANGED, "v2"), (RecordKind.CALL, "v2"),
+            (CallEntry, "v1"), (CallEntry, "v1"), (AppChangedEntry, "v2"), (CallEntry, "v2"),
         ])
-        changed = self.ledger.stored[2]
-        self.assertEqual(changed.invocation.previous_version, "v1")
+        self.assertEqual(
+            self.ledger.stored[2].entry,
+            AppChangedEntry("ai:bot", "2026-01-01T00:00:00Z", "v2", "v1"),
+        )
         self.assertEqual(verify(self.ledger.stored), Sound())
 
 
@@ -243,7 +267,8 @@ class FoldedStateTest(RunAppCase):
     def test_a_creating_command_without_a_subject_argument_names_the_subject_in_its_data(self) -> None:
         result = self.cli("spawn")
         self.assertEqual(result.envelope["state"]["subject"], "S-1")
-        self.assertEqual(self.ledger.stored[0].transition.to_state, "draft")  # type: ignore[union-attr]
+        (step,) = applied(self.ledger.stored)
+        self.assertEqual((step.ref.subject, step.ref.to_state), ("S-1", "draft"))
 
     def test_a_creating_command_that_names_an_existing_subject_does_not_reset_it(self) -> None:
         self.cli("spawn")
@@ -252,7 +277,7 @@ class FoldedStateTest(RunAppCase):
         self.assertEqual((result.code, result.envelope["status"]), (2, "unusable"))
         self.assertIn("already exists", result.envelope["error"]["what"])
         self.assertEqual(len(self.ledger.stored), 3)
-        self.assertIsNone(self.ledger.stored[2].transition)
+        self.assertEqual(applied(self.ledger.stored[2:]), ())
         status = self.cli("status", "S-1").envelope["data"]["subjects"][0]
         self.assertEqual(status["state"], "proposed")
 

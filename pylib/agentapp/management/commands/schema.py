@@ -26,6 +26,7 @@ from typing import Any, Mapping
 
 from agentapp.domain.actor import Actor, ActorKind
 from agentapp.domain.outcome import (
+    AppliedRun,
     Done,
     ErrorInfo,
     FailedRun,
@@ -53,22 +54,25 @@ JSON_SCHEMA = "https://json-schema.org/draft/2020-12/schema"
 def schema_samples() -> tuple[Outcome, ...]:
     """Sample Outcomes: each kind of result, and each field away from its default once.
 
-    An ok run bare, one that created a subject (``from`` is null), one with
-    text, data, a state change, next steps (one with a hand-off) and a record;
-    then a refused run with ``dont`` entries, a failed run with its own
-    returncode, data and text, and an unusable run. A test holds that every kind and
-    every field stays covered, which is what lets a field added to a result
-    reach the schema without a change here.
+    An ok run bare and one with text and data; a run that applied a transition
+    and created a subject (``from`` is null), and one with text, data, a state
+    change, next steps (one with a hand-off) and a record; then a refused run
+    with ``dont`` entries, a failed run with its own returncode, data and text,
+    and an unusable run. A test holds that every kind and every field stays
+    covered, which is what lets a field added to a result reach the schema
+    without a change here.
     """
     open_step = NextStep("t", "s", (ActorKind.AI,), "a -> b")
     gated = NextStep(
         "t", None, (ActorKind.HUMAN,), "a -> b", NeedsHuman("'t' needs a human decision")
     )
     return (
-        Outcome("c", "ai:a", OkRun("", {}, None)),
-        Outcome("c", "ai:a", OkRun("", {}, StateChange("s", None, "b"))),
+        Outcome("c", "ai:a", OkRun("", {})),
+        Outcome("c", "ai:a", OkRun("text", {"k": 1})),
+        Outcome("c", "ai:a", AppliedRun("", {}, StateChange("s", None, "b"))),
         Outcome(
-            "c", "ai:a", OkRun("text", {"k": 1}, StateChange("s", "a", "b")), (open_step, gated), 1
+            "c", "ai:a", AppliedRun("text", {"k": 1}, StateChange("s", "a", "b")),
+            (open_step, gated), 1,
         ),
         Outcome("c", "ai:a", RefusedRun(ErrorInfo("what", "why", "fix", ("dont",)))),
         Outcome("c", "ai:a", FailedRun(ErrorInfo("what", "why", "fix"), 3, {"k": 1}, "text")),
