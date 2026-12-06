@@ -2,7 +2,7 @@
   "plan": {
     "actor": {"ai_form": "ai:<agent name>", "env_var": "AGENTAPP_ACTOR", "human_form": "human:<name>"},
     "launch": {"entry": "/sample/manage.py", "root": "/sample"},
-    "others": [{"argv": ["hello"], "help": "Say hello.", "name": "hello", "params": [{"choices": null, "help": "", "kind": "positional", "name": "who", "required": false}]}],
+    "others": [{"argv": ["hello"], "help": "Say hello.", "name": "hello", "params": [{"choices": null, "help": "", "kind": "positional", "name": "who", "required": false}], "reads": false}],
     "package": "plan",
     "states": ["draft", "proposed", "approved", "doing", "done"],
     "summary": "The sample app: plans that are proposed, approved by a human, started and finished.",
@@ -11,7 +11,7 @@
   "plan_without_launch": {
     "actor": {"ai_form": "ai:<agent name>", "env_var": "AGENTAPP_ACTOR", "human_form": "human:<name>"},
     "launch": null,
-    "others": [{"argv": ["hello"], "help": "Say hello.", "name": "hello", "params": [{"choices": null, "help": "", "kind": "positional", "name": "who", "required": false}]}],
+    "others": [{"argv": ["hello"], "help": "Say hello.", "name": "hello", "params": [{"choices": null, "help": "", "kind": "positional", "name": "who", "required": false}], "reads": false}],
     "package": "plan",
     "states": ["draft", "proposed", "approved", "doing", "done"],
     "summary": "The sample app: plans that are proposed, approved by a human, started and finished.",
@@ -20,7 +20,7 @@
   "viewpoint": {
     "actor": {"ai_form": "ai:<agent name>", "env_var": "AGENTAPP_ACTOR", "human_form": "human:<name>"},
     "launch": {"entry": "/sample/manage.py", "root": "/sample"},
-    "others": [{"argv": ["checklist"], "help": "Print a Markdown checklist of the viewpoints in force, to paste into a review. Viewpoints that cannot be read are left out and their ids listed.", "name": "checklist", "params": []}, {"argv": ["list"], "help": "List the viewpoints with their id, title and state.", "name": "list", "params": [{"choices": ["proposed", "active", "revising", "rejected", "retired"], "flag": "--state", "help": "Only viewpoints in this state.", "kind": "option", "name": "state", "required": false, "takes_value": true}]}, {"argv": ["search", {"slot": "text"}], "help": "Find the viewpoints whose title or check contains the text (any case). Viewpoints that cannot be read are not searched and their ids listed.", "name": "search", "params": [{"choices": null, "help": "", "kind": "positional", "name": "text", "required": true}]}, {"argv": ["show", {"slot": "viewpoint_id"}], "help": "Show one viewpoint: its title, state, the check in force and any check proposed.", "name": "show", "params": [{"choices": null, "help": "", "kind": "positional", "name": "viewpoint_id", "required": true}]}, {"argv": ["stats"], "help": "Show how many viewpoints are in each state, the total and how many cannot be read.", "name": "stats", "params": []}],
+    "others": [{"argv": ["checklist"], "help": "Print a Markdown checklist of the viewpoints in force, to paste into a review. Viewpoints that cannot be read are left out and their ids listed.", "name": "checklist", "params": [], "reads": false}, {"argv": ["list"], "help": "List the viewpoints with their id, title and state.", "name": "list", "params": [{"choices": ["proposed", "active", "revising", "rejected", "retired"], "flag": "--state", "help": "Only viewpoints in this state.", "kind": "option", "name": "state", "required": false, "takes_value": true}], "reads": false}, {"argv": ["search", {"slot": "text"}], "help": "Find the viewpoints whose title or check contains the text (any case). Viewpoints that cannot be read are not searched and their ids listed.", "name": "search", "params": [{"choices": null, "help": "", "kind": "positional", "name": "text", "required": true}], "reads": false}, {"argv": ["show", {"slot": "viewpoint_id"}], "help": "Show one viewpoint: its title, state, the check in force and any check proposed.", "name": "show", "params": [{"choices": null, "help": "", "kind": "positional", "name": "viewpoint_id", "required": true}], "reads": false}, {"argv": ["stats"], "help": "Show how many viewpoints are in each state, the total and how many cannot be read.", "name": "stats", "params": [], "reads": false}],
     "package": "viewpoint",
     "states": ["proposed", "active", "rejected", "revising", "retired"],
     "summary": "The second sample app: review viewpoints that an AI proposes and a human puts in force.",

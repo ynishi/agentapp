@@ -113,6 +113,17 @@ mistakes them for guarantees, and they are out of scope for security reports.
   too much in one case: a heredoc line that starts with the actor assignment, or
   with the entry script and a human-only command, is read as a command and
   denied.
+- **A context hook trusts the word of the command it runs.** The hooks that
+  `emit hook --event SessionStart` and `--event UserPromptSubmit` write run one
+  command of the app, which must say it only reads (`@for_ai(reads=True)`).
+  That is a promise by the command's author: the framework does not check that
+  the command writes nothing but the line of the ledger every run leaves, so a
+  command that says it reads and writes can be run by a hook. The hook runs
+  the command as `ai:hook`, and its run is recorded and takes the ledger's lock
+  like any other (`UserPromptSubmit` once for every prompt); when the lock is
+  not free in time the text is not added. The command's text goes to the
+  agent's context as it is, cut to a limit (10000 characters by default), and
+  anything it holds is as readable to the agent as the ledger is.
 - **The app hashes its own version.** The ledger records a hash of the app's
   source so that a change of version is visible, but the app computes that hash
   itself; a rewritten app could report a false one.

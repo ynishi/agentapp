@@ -27,6 +27,7 @@ class BuiltinContext:
 
     machine: Machine
     specs: Mapping[str, CommandSpec]  # the app's commands, not the built-ins
+    builtin_specs: Mapping[str, CommandSpec]  # the built-in commands, by name
     launch: Launched  # NoLaunch when where the app was started is not known
     app_version: Callable[[], str]
     package: str

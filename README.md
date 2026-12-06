@@ -92,15 +92,30 @@ Two built-in commands describe an app from one source, its contract (the states,
 
 `guide` prints it: the data is the whole contract, and the text is one line per transition, with the line to hand a person under each transition only a person may take. In that line each placeholder is in double quotes, so a value with spaces stays one argument: `cd <project root> && AGENTAPP_ACTOR=human:"<name>" python3 -I <entry script> approve P-1 --reason "<reason>"`.
 
-`emit <skill|agents|hook>` writes it for an agent. It writes no file: the content is in the envelope's `data` (`filename`, `content`, `notes`), and `text` says where to put it.
+`emit <skill|agents|hook>` writes it for an agent. It writes no file: the content is in the envelope's `data` (`filename`, `content`, `notes`, `settings`), and `text` says where to put it. `settings` is the entry of `settings.json` that runs a hook (`null` for the skill and the section); `emit` does not write `settings.json`, so merge it in yourself.
 
 ```sh
 $vp emit skill | jq -r .data.content     # a Claude Code skill (SKILL.md)
 $vp emit agents | jq -r .data.content    # a section to paste into AGENTS.md
 $vp emit hook | jq -r .data.content      # a PreToolUse hook (agentapp_hook.py)
+$vp emit hook | jq .data.settings        # the entry that registers it
 ```
 
-The skill and the section tell the agent to name itself `ai:<agent name>`, list the transitions, and hand the person the line for each step only a person may take. The hook is a standalone script for Claude Code (`settings.json`, `hooks.PreToolUse`, matcher `Bash`; `emit` does not write `settings.json`). It denies a Bash command that claims to be a person or runs one of those commands through the entry script. It is not a trust boundary; its limits are in [CONTRIBUTING.md](CONTRIBUTING.md#known-limitations-of-the-prototype).
+The skill and the section tell the agent to name itself `ai:<agent name>`, list the transitions, and hand the person the line for each step only a person may take. The hook is a standalone script for Claude Code (`hooks.PreToolUse`, matcher `Bash`). It denies a Bash command that claims to be a person or runs one of those commands through the entry script. It is not a trust boundary; its limits are in [CONTRIBUTING.md](CONTRIBUTING.md#known-limitations-of-the-prototype).
+
+A hook can also put what the app knows into the agent's context. `--event SessionStart` or `--event UserPromptSubmit` writes a script that runs one command of the app and adds its text to the context:
+
+```sh
+$vp emit hook --event SessionStart --run status                    # at the start of a session
+$vp emit hook --event SessionStart --run status --matcher resume   # only for these sources (startup, resume, clear, compact, fork, joined by |)
+$vp emit hook --event UserPromptSubmit --run status --max-chars 2000
+```
+
+The command must say it only reads: its class carries `@for_ai(reads=True)` (from `agentapp.management.base`), and it needs no arguments. The built-ins `status`, `guide`, `schema` and `audit` say so (`audit` needs an action, so a hook cannot run it); `guide` shows `reads` on each of the app's other commands. The word is a promise by the command's author. The framework does not check that the command writes nothing but the line of the ledger that every run leaves.
+
+When Claude Code runs the script, it runs the command from the project root as `ai:hook`, and adds the command's text to the context, cut to `--max-chars` (10000 by default, the most Claude Code takes). The command finds the event and the session in its environment: `AGENTAPP_HOOK_EVENT`, `AGENTAPP_HOOK_SESSION_ID`, `AGENTAPP_HOOK_CWD` and, for `SessionStart` only, `AGENTAPP_HOOK_SOURCE`; `AGENTAPP_ACTOR` is `ai:hook`. The prompt is never passed. If the command cannot start, takes longer than 8 seconds, fails, or prints no text, the script adds nothing, writes one line to stderr (`agentapp hook: <kind>`) and exits 0, so the session goes on.
+
+A run of the hook is a run of a command like any other: it leaves one line in the ledger (as `ai:hook`) and takes the ledger's lock. A `UserPromptSubmit` hook leaves a line for every prompt, and if the lock is not free before the hook's timeout, the text is not added and the reason is on stderr. Two apps in one project emit files of the same name: save each under a name of its own and change the file name in its `settings` command to match.
 
 ## Layout
 

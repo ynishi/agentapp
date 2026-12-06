@@ -14,7 +14,7 @@ from typing import Any
 from agentapp.domain.actor import Actor
 from agentapp.domain.outcome import Done
 from agentapp.domain.record import Record
-from agentapp.management.base import BaseCommand
+from agentapp.management.base import BaseCommand, for_ai
 from agentapp.management.builtin import BuiltinContext, Plan
 from agentapp.management.contract import (
     HumanOnly,
@@ -38,12 +38,15 @@ def _text_lines(entry: TransitionEntry) -> list[str]:
     return lines
 
 
+@for_ai(reads=True)
 class Command(BaseCommand):
     help = "Show the states and transitions, their commands and who may take them."
 
     def plan(self, ctx: BuiltinContext, parsed: dict[str, Any]) -> Plan:
         def execute(actor: Actor, records: tuple[Record, ...]) -> Done:
-            contract = app_contract(ctx.package, ctx.summary, ctx.machine, ctx.specs, ctx.launch)
+            contract = app_contract(
+                ctx.package, ctx.summary, ctx.machine, ctx.specs, ctx.builtin_specs, ctx.launch
+            )
             lines = [
                 line for entry in contract.transitions for line in _text_lines(entry)
             ]

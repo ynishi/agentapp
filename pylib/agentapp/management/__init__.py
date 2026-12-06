@@ -71,6 +71,7 @@ from agentapp.management.base import (
     CommandParser,
     Marked,
     NoSubjectArg,
+    Reads,
     Refused,
     Parsed,
     SubjectArg,
@@ -80,7 +81,7 @@ from agentapp.management.base import (
     unsupported_error,
 )
 from agentapp.management.builtin import BuiltinContext
-from agentapp.management.commands import builtin_class
+from agentapp.management.commands import builtin_class, builtin_specs
 from agentapp.management.contract import Launch, Launched, NoLaunch
 from agentapp.management.envelope import dumps, envelope
 from agentapp.management.registry import (
@@ -312,7 +313,7 @@ def _prepare_resolved(
 
     body: Unresolved | Plain | Changing
     match spec.role:
-        case Unmarked() | Marked():
+        case Unmarked() | Marked() | Reads():
             body = Plain(execute)
         case TiedTo() | TiedToMissing() as tied:
             dest = subject_dest(spec)
@@ -438,7 +439,7 @@ def _prepare_builtin(
     parsed = read.options
     hasher = binding.runtime.hasher
     context = BuiltinContext(
-        binding.app.machine, discovery.specs, binding.launch,
+        binding.app.machine, discovery.specs, builtin_specs(), binding.launch,
         hasher.app_version, binding.app.package, binding.app.summary or binding.app.package,
     )
     try:

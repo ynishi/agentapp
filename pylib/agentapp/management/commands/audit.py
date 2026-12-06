@@ -16,7 +16,7 @@ from agentapp.domain.actor import Actor
 from agentapp.domain.outcome import Done, ErrorInfo, FailedRun
 from agentapp.domain.plain import WIRE, plain
 from agentapp.domain.record import Record, RecordStored, stored
-from agentapp.management.base import BaseCommand, CommandError, CommandParser
+from agentapp.management.base import BaseCommand, CommandError, CommandParser, for_ai
 from agentapp.management.builtin import BuiltinContext, LedgerUse, Plan
 
 ACTIONS = ("log", "why", "verify")
@@ -141,6 +141,7 @@ def _verify(records: tuple[Record, ...]) -> Done | FailedRun:
             assert_never(unknown)
 
 
+@for_ai(reads=True)
 class Command(BaseCommand):
     help = "Read the ledger: log, why <subject>, verify."
 

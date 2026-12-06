@@ -60,6 +60,7 @@ from agentapp.management.contract import (
     Param,
     PersonLine,
     Positional,
+    ReadCommand,
     Slot,
     SubjectWord,
     TransitionEntry,
@@ -441,19 +442,26 @@ def _transition_wire(entry: TransitionEntry) -> TransitionWire:
 
 @dataclass(frozen=True)
 class OtherWire:
+    """A command of the app that takes no transition. ``reads`` is true when the
+    command says it only reads (``for_ai(reads=True)``)."""
+
     name: str
     help: str
     argv: tuple[WordWire, ...]
     params: tuple[ParamWire, ...]
+    reads: bool
 
 
-def _other_wire(other: OtherCommand) -> OtherWire:
-    return OtherWire(
-        other.name,
-        other.help,
-        _argv_wire((Literal(other.line.name), *other.line.words)),
-        _params_wire(other.line.params),
-    )
+def _other_wire(other: ReadCommand | OtherCommand) -> OtherWire:
+    argv = _argv_wire((Literal(other.line.name), *other.line.words))
+    params = _params_wire(other.line.params)
+    match other:
+        case ReadCommand():
+            return OtherWire(other.name, other.help, argv, params, True)
+        case OtherCommand():
+            return OtherWire(other.name, other.help, argv, params, False)
+        case unknown:
+            assert_never(unknown)
 
 
 @dataclass(frozen=True)
@@ -486,6 +494,13 @@ def _launch_wire(launch: Launched) -> LaunchWire | None:
 
 @dataclass(frozen=True)
 class ContractWire:
+    """An app's contract as ``guide`` prints it.
+
+    It differs from ``AppContract`` in one way: the built-in commands that only
+    read (``builtin_reads``) are not here, because the guide describes the app,
+    not the framework.
+    """
+
     package: str
     summary: str
     states: tuple[str, ...]

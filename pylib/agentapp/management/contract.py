@@ -32,7 +32,7 @@ from typing import Iterable, Mapping, assert_never
 from agentapp.domain.actor import ActorKind, actor_text, human_only
 from agentapp.domain.machine import Machine, work_order
 from agentapp.infra.actor_env import ENV_VAR
-from agentapp.management.base import Marked, Unmarked
+from agentapp.management.base import Marked, Reads, Unmarked
 from agentapp.management.registry import (
     ArgumentSpec,
     CommandSpec,
@@ -157,7 +157,7 @@ def _asks_for_id(spec: CommandSpec) -> bool:
     match spec.role:
         case TiedTo(way=CreatesBy(new_id=FromArgument())):
             return True
-        case TiedTo() | TiedToMissing() | Marked() | Unmarked():
+        case TiedTo() | TiedToMissing() | Marked() | Reads() | Unmarked():
             return False
         case unknown:
             assert_never(unknown)
@@ -333,8 +333,20 @@ class TransitionEntry:
 
 
 @dataclass(frozen=True)
+class ReadCommand:
+    """A command that takes no transition and says it only reads (``for_ai(reads=True)``).
+
+    The word is a promise by the command's author; nothing checks it.
+    """
+
+    name: str
+    help: str
+    line: CommandLine
+
+
+@dataclass(frozen=True)
 class OtherCommand:
-    """A command of the app that takes no transition, such as one that only reads."""
+    """A command of the app that takes no transition and does not say it only reads."""
 
     name: str
     help: str
@@ -352,13 +364,89 @@ class ActorRule:
 
 @dataclass(frozen=True)
 class AppContract:
+    """``others`` are the app's commands with no transition, by name, each a
+    ``ReadCommand`` or an ``OtherCommand``; ``builtin_reads`` are the built-in
+    commands that only read, by name."""
+
     package: str
     summary: str
     states: tuple[str, ...]
     transitions: tuple[TransitionEntry, ...]
-    others: tuple[OtherCommand, ...]
+    others: tuple[ReadCommand | OtherCommand, ...]
+    builtin_reads: tuple[ReadCommand, ...]
     actor: ActorRule
     launch: Launched
+
+
+@dataclass(frozen=True)
+class NoSuchCommand:
+    """Neither the app nor the built-ins that only read have a command of this name."""
+
+    name: str
+
+
+@dataclass(frozen=True)
+class NotDeclaredReads:
+    """The command exists but does not say it only reads."""
+
+    name: str
+
+
+@dataclass(frozen=True)
+class NeedsArguments:
+    """The command only reads, but it must be given arguments (``params``), and a hook gives none."""
+
+    name: str
+    params: tuple[str, ...]
+
+
+NotReadable = NoSuchCommand | NotDeclaredReads | NeedsArguments
+
+
+def read_command(contract: AppContract, name: str) -> ReadCommand | NotReadable:
+    """The command of ``name`` that a hook may run: one that says it only reads and needs no arguments.
+
+    This is the one place that decides it, and ``emit_request`` is its only
+    caller. The app's commands are looked at first, then the built-ins that only
+    read (an app may not take a built-in's name, so the two do not overlap).
+    """
+    for found in (*contract.others, *contract.builtin_reads):
+        if found.name != name:
+            continue
+        match found:
+            case OtherCommand():
+                return NotDeclaredReads(name)
+            case ReadCommand() as read:
+                if read.line.words:  # the words hold only what must be given
+                    return NeedsArguments(name, tuple(p.name for p in read.line.params if p.required))
+                return read
+            case unknown:
+                assert_never(unknown)
+    return NoSuchCommand(name)
+
+
+def _commands_of(specs: Mapping[str, CommandSpec]) -> tuple[ReadCommand | OtherCommand, ...]:
+    """The commands that take no transition, by name: the one place that says
+    which of them only read, from the role discovery gave each."""
+    found: list[ReadCommand | OtherCommand] = []
+    for name in sorted(specs):
+        spec = specs[name]
+        line = _line_of(spec, None)
+        match spec.role:
+            case Reads():
+                found.append(ReadCommand(spec.name, spec.help, line))
+            case Marked() | Unmarked():
+                found.append(OtherCommand(spec.name, spec.help, line))
+            case TiedTo() | TiedToMissing():
+                pass  # a transition's command is listed with its transition
+            case unknown:
+                assert_never(unknown)
+    return tuple(found)
+
+
+def _reads_of(specs: Mapping[str, CommandSpec]) -> tuple[ReadCommand, ...]:
+    """The commands among ``specs`` that say they only read, by name."""
+    return tuple(c for c in _commands_of(specs) if isinstance(c, ReadCommand))
 
 
 def app_contract(
@@ -366,9 +454,13 @@ def app_contract(
     summary: str,
     machine: Machine,
     specs: Mapping[str, CommandSpec],
+    builtin_specs: Mapping[str, CommandSpec],
     launch: Launched,
 ) -> AppContract:
-    """What the app offers, in work order. The only builder of an ``AppContract``."""
+    """What the app offers, in work order. The only builder of an ``AppContract``.
+
+    ``specs`` are the app's commands and ``builtin_specs`` the built-in ones.
+    """
     states, ordered = work_order(machine)
     entries = []
     for transition in ordered:
@@ -381,11 +473,10 @@ def app_contract(
             tuple(s.name for s in commands_for(transition.name, specs)),
             hand_off_for(transition.actors, line, specs, launch, transition.name),
         ))
-    others = tuple(
-        OtherCommand(specs[n].name, specs[n].help, _line_of(specs[n], None))
-        for n in sorted(specs) if specs[n].transition is None
-    )
     actor = ActorRule(
         ENV_VAR, actor_text(ActorKind.AI, "<agent name>"), actor_text(ActorKind.HUMAN, "<name>")
     )
-    return AppContract(package, summary, states, tuple(entries), others, actor, launch)
+    return AppContract(
+        package, summary, states, tuple(entries), _commands_of(specs), _reads_of(builtin_specs),
+        actor, launch,
+    )

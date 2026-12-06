@@ -13,6 +13,8 @@ from agentapp.domain.plain import plain as plain_of
 from agentapp.domain.record import Record, Unapplied, compute_hash, stored
 from agentapp.infra.runtime import default_runtime, ledger_path
 from agentapp.management import run_command, use_app
+from agentapp.management.base import Reads, Unmarked
+from agentapp.management.commands import builtin_specs
 from agentapp.testing import MemoryLedger, make_test_runtime
 from tests.builtin import jsonschema_subset
 from tests.runapps import AI, HUMAN, Result, RunAppCase
@@ -53,6 +55,9 @@ class EnvelopeSchemaTest(BuiltinCase):
         runs = [
             ("init",), ("status",), ("status", "P-1"), ("status", "nobody"), ("guide",),
             ("emit", "skill"), ("emit", "agents"), ("emit", "hook"), ("schema",), ("audit", "log"), ("audit", "log", "--subject", "P-1", "--tail", "1"),
+            ("emit", "hook", "--event", "SessionStart", "--run", "peek"),  # failed: no entry script
+            ("emit", "hook", "--event", "UserPromptSubmit"),  # failed: nothing to run
+            ("emit", "skill", "--run", "peek"),  # failed: an option for a hook
             ("audit", "why", "P-1"), ("audit", "why", "nobody"), ("audit", "verify"),
             ("audit", "why"), ("audit", "bogus"), ("status", "--help-me"),
         ]
@@ -62,6 +67,20 @@ class EnvelopeSchemaTest(BuiltinCase):
             seen.add(result.envelope["status"])
             self.assertEqual(jsonschema_subset.errors(result.envelope, schema), [], words)
         self.assertEqual(seen, {"ok", "failed", "unusable"})
+
+    def test_a_launched_emit_of_each_kind_of_hook_validates_against_the_schema(self) -> None:
+        self.assertEqual(self.launched("init").code, 0)
+        schema = self.launched("schema").envelope["data"]["envelope"]
+        for words in (
+            ("emit", "hook"),
+            ("emit", "hook", "--event", "SessionStart", "--run", "peek"),
+            ("emit", "hook", "--event", "SessionStart", "--run", "peek", "--matcher", "resume|clear"),
+            ("emit", "hook", "--event", "UserPromptSubmit", "--run", "status", "--max-chars", "300"),
+        ):
+            with self.subTest(words=words):
+                result = self.launched(*words)
+                self.assertEqual(result.envelope["status"], "ok")
+                self.assertEqual(jsonschema_subset.errors(result.envelope, schema), [])
 
     def test_the_refused_and_failed_shapes_validate_too(self) -> None:
         self.seed()
@@ -295,7 +314,7 @@ class EmitTest(BuiltinCase):
                 result = self.cli("emit", target)
                 self.assertEqual((result.code, result.envelope["status"]), (0, "ok"))
                 data = result.envelope["data"]
-                self.assertEqual(set(data), {"target", "filename", "content", "notes"})
+                self.assertEqual(set(data), {"target", "filename", "content", "notes", "settings"})
                 self.assertEqual((data["target"], data["filename"]), (target, filename))
                 self.assertTrue(data["content"])
                 self.assertEqual(result.envelope["text"], data["notes"])
@@ -345,6 +364,75 @@ class EmitTest(BuiltinCase):
             description(), f"Use when working with the {self.package} app: A tiny app for tests."
         )
 
+    def test_a_skill_and_a_section_have_no_settings_and_the_guard_has_one_entry(self) -> None:
+        for target in ("skill", "agents"):
+            self.assertIsNone(self.cli("emit", target).envelope["data"]["settings"], target)
+        settings = self.cli("emit", "hook").envelope["data"]["settings"]
+        (group,) = settings["hooks"]["PreToolUse"]
+        self.assertEqual(group["matcher"], "Bash")
+        (hook,) = group["hooks"]
+        self.assertEqual(set(hook), {"type", "command", "timeout"})
+        self.assertEqual(
+            hook["command"], 'python3 "$CLAUDE_PROJECT_DIR"/.claude/hooks/agentapp_hook.py'
+        )
+
+    def test_a_launched_app_emits_a_context_hook_that_runs_its_read_command(self) -> None:
+        self.assertEqual(self.launched("init").code, 0)
+        result = self.launched("emit", "hook", "--event", "SessionStart", "--run", "peek")
+        self.assertEqual((result.code, result.envelope["status"]), (0, "ok"))
+        data = result.envelope["data"]
+        self.assertEqual(data["filename"], "agentapp_sessionstart_hook.py")
+        self.assertIn('"argv": ["python3", "-I", ' + json.dumps(str(self.script.resolve())), data["content"])
+        self.assertIn('"peek"]', data["content"])
+        self.assertEqual(list(data["settings"]["hooks"]), ["SessionStart"])
+        (group,) = data["settings"]["hooks"]["SessionStart"]
+        self.assertNotIn("matcher", group)
+        prompt = self.launched("emit", "hook", "--event", "UserPromptSubmit", "--run", "status")
+        self.assertEqual(prompt.envelope["data"]["filename"], "agentapp_userpromptsubmit_hook.py")
+        some = self.launched(
+            "emit", "hook", "--event", "SessionStart", "--run", "peek", "--matcher", "startup|resume"
+        )
+        (group,) = some.envelope["data"]["settings"]["hooks"]["SessionStart"]
+        self.assertEqual(group["matcher"], "resume|startup")
+
+    def test_a_hook_that_cannot_be_made_is_a_failed_run_that_says_how_to_fix_it(self) -> None:
+        self.assertEqual(self.launched("init").code, 0)
+        cases = (
+            (("hook", "--event", "SessionStart"), "needs --run"),
+            (("hook", "--event", "SessionStart", "--run", "nope"), "'nope'"),
+            (("hook", "--event", "SessionStart", "--run", "init"), "'init'"),
+            (("hook", "--event", "SessionStart", "--run", "hello"), "'hello'"),
+            (("hook", "--event", "SessionStart", "--run", "lookup"), "'lookup'"),
+            (("hook", "--event", "SessionStart", "--run", "audit"), "'audit'"),
+            (("hook", "--event", "SessionStart", "--run", "peek", "--matcher", "bogus"), "'bogus'"),
+            (("hook", "--event", "UserPromptSubmit", "--run", "peek", "--matcher", "x"), "no --matcher"),
+            (("hook", "--event", "SessionStart", "--run", "peek", "--max-chars", "5"), "too small"),
+            (("hook", "--run", "peek"), "takes no --run"),
+            (("skill", "--event", "SessionStart"), "takes no --event"),
+        )
+        for words, what in cases:
+            with self.subTest(words=words):
+                result = self.launched("emit", *words)
+                self.assertEqual((result.code, result.envelope["status"]), (1, "failed"))
+                error = result.envelope["error"]
+                self.assertIn(what, error["what"])
+                self.assertTrue(error["why"] and error["fix"])
+                self.assertEqual(result.envelope["data"], {})
+        fix = self.launched("emit", "hook", "--event", "SessionStart", "--run", "hello")
+        self.assertIn("@for_ai(reads=True)", fix.envelope["error"]["fix"])
+
+    def test_a_context_hook_needs_the_entry_script(self) -> None:
+        result = self.cli("emit", "hook", "--event", "SessionStart", "--run", "peek")
+        self.assertEqual((result.code, result.envelope["status"]), (1, "failed"))
+        self.assertIn("entry script", result.envelope["error"]["what"])
+        self.assertEqual(len(self.ledger.stored), 1)  # a failed emit is recorded too
+
+    def test_an_unknown_event_or_a_limit_that_is_not_a_number_is_an_argument_error(self) -> None:
+        for words in (("hook", "--event", "Bogus"), ("hook", "--max-chars", "many")):
+            with self.subTest(words=words):
+                result = self.cli("emit", *words)
+                self.assertEqual((result.code, result.envelope["status"]), (2, "unusable"))
+
     def test_an_unknown_target_is_an_argument_error(self) -> None:
         result = self.cli("emit", "bogus")
         self.assertEqual((result.code, result.envelope["status"]), (2, "unusable"))
@@ -352,6 +440,26 @@ class EmitTest(BuiltinCase):
         self.assertEqual(self.cli("emit").code, 2)
         with use_app(self.package, runtime=self.runtime):
             self.assertEqual(run_command("emit", "bogus").status, Status.UNUSABLE)
+
+
+class ReadsTest(BuiltinCase):
+    def test_only_the_built_ins_that_only_read_say_so(self) -> None:
+        roles = {name: spec.role for name, spec in builtin_specs().items()}
+        self.assertEqual(
+            {name for name, role in roles.items() if role == Reads()},
+            {"audit", "guide", "schema", "status"},
+        )
+        self.assertEqual(
+            {name for name, role in roles.items() if role == Unmarked()}, {"emit", "init"}
+        )
+
+    def test_the_guide_says_which_commands_of_the_app_only_read(self) -> None:
+        others = {o["name"]: o["reads"] for o in self.cli("guide").envelope["data"]["others"]}
+        self.assertIs(others["peek"], True)
+        self.assertIs(others["lookup"], True)
+        self.assertIs(others["echo"], False)
+        self.assertIs(others["hello"], False)
+        self.assertNotIn("status", others)  # a built-in is not one of the app's commands
 
 
 class AuditTest(BuiltinCase):

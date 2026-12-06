@@ -37,10 +37,12 @@ import viewpoint as viewpoint_app
 from agentapp.domain.actor import Actor, ActorKind
 from agentapp.domain.machine import Machine, Transition, next_steps
 from agentapp.domain.outcome import Status
+from agentapp.domain.plain import plain
 from agentapp.management import run_from_argv
 from agentapp.domain.record import Unapplied
+from agentapp.management.commands import builtin_specs
 from agentapp.management.contract import Launch, Launched, NoLaunch, app_contract
-from agentapp.management.emit import render_agents, render_hook, render_skill
+from agentapp.management.emit import Guard, render_agents, render_hook, render_skill
 from agentapp.management.envelope import contract_data, step_view, step_wire
 from agentapp.management.registry import CommandSpec, discover
 from agentapp.testing import MemoryLedger, make_test_runtime
@@ -243,7 +245,8 @@ class LaunchDependentTest(GoldenCase):
 
     def contract_of(self, package: ModuleType, machine: Machine, launch: Launched):  # type: ignore[no-untyped-def]
         return app_contract(
-            package.__name__, summary_of(package), machine, app_specs(package, machine), launch
+            package.__name__, summary_of(package), machine, app_specs(package, machine),
+            builtin_specs(), launch,
         )
 
     def test_the_guide_data_with_and_without_a_launch(self) -> None:
@@ -300,16 +303,21 @@ class LaunchDependentTest(GoldenCase):
                 "content": skill.content.split("\n"),
             },
             "plan_agents": self.shown(render_agents(plan_contract), describe),
-            "plan_hook": self.shown(render_hook(plan_contract), describe_hook),
-            "plan_hook_without_launch": self.shown(render_hook(no_launch), describe_hook),
+            "plan_hook": self.shown(render_hook(plan_contract, Guard()), describe_hook),
+            "plan_hook_without_launch": self.shown(render_hook(no_launch, Guard()), describe_hook),
             "viewpoint_skill": self.shown(render_skill(viewpoint_contract), describe),
-            "viewpoint_hook": self.shown(render_hook(viewpoint_contract), describe_hook),
+            "viewpoint_hook": self.shown(render_hook(viewpoint_contract, Guard()), describe_hook),
         }
         self.assertGolden("emit_launch", data, 2)
 
     @staticmethod
     def shown(rendered: Any, how: Any) -> dict[str, Any]:
-        return {"filename": rendered.filename, "notes": rendered.notes, "content": how(rendered.content)}
+        return {
+            "filename": rendered.filename,
+            "notes": rendered.notes,
+            "settings": plain(rendered.settings),
+            "content": how(rendered.content),
+        }
 
 
 if __name__ == "__main__":

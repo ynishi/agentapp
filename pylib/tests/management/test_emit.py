@@ -4,6 +4,7 @@ import ast
 import contextlib
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -11,29 +12,70 @@ import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 from unittest import mock
 
 from agentapp.domain.actor import ActorKind, actor_text
 from agentapp.domain.machine import Machine, Transition
 from agentapp.management import emit as emit_module
-from agentapp.management.base import SubjectArg
+from agentapp.domain.outcome import ErrorInfo
+from agentapp.management.base import Reads, SubjectArg, Unmarked
 from agentapp.management.contract import (
+    AppContract,
     HumanOnly,
     Launch,
     Launched,
+    NeedsArguments,
     NoCommand,
     NoLaunch,
+    NoSuchCommand,
+    NotDeclaredReads,
     PersonLine,
+    ReadCommand,
     app_contract,
+    read_command,
 )
 from agentapp.management.emit import (
+    DEFAULT_MAX_CHARS,
+    EVENTS,
+    HOOK_TIMEOUT,
+    MIN_MAX_CHARS,
+    SETTINGS_TIMEOUT,
+    TARGETS,
+    TRUNCATED,
+    AgentsRequest,
+    AnySource,
+    BadSessionMatcher,
+    NotAChoice,
+    CannotRun,
+    Context,
+    ContextNeedsRun,
+    Guard,
+    GuardTakesNoOptions,
     HookCommand,
+    HookEventName,
+    HookOptionWithoutHook,
     HookRules,
+    MaxCharsTooSmall,
+    NoLaunchForContext,
+    NoSettings,
+    PromptSubmit,
+    PromptTakesNoMatcher,
     Rendered,
+    SessionSource,
+    SessionStartOn,
+    SettingsFragment,
+    SkillRequest,
+    Sources,
+    Target,
     _body,
+    emit_request,
+    event_name,
     hand_off_reason,
     hook_rules,
+    matcher_text,
+    passes_source,
+    problem_info,
     render_agents,
     render_hook,
     render_skill,
@@ -45,6 +87,7 @@ from tests.management.viewpoint_app import (
     LAUNCH,
     READ_COMMANDS,
     SUMMARY,
+    builtins,
     contract,
 )
 
@@ -96,13 +139,13 @@ class SkillTest(unittest.TestCase):
     def test_the_name_is_lowercase_letters_digits_and_hyphens_up_to_64(self) -> None:
         for package, name in (("My_App.X", "my-app-x"), ("a" * 80, "a" * 64), ("plan", "plan")):
             with self.subTest(package=package):
-                c = app_contract(package, "s", Machine((), ()), {}, NoLaunch())
+                c = app_contract(package, "s", Machine((), ()), {}, {}, NoLaunch())
                 fields = frontmatter(render_skill(c).content)
                 self.assertEqual(fields["name"], name)
                 self.assertRegex(fields["name"], r"^[a-z0-9-]{1,64}$")
 
     def test_a_long_summary_is_cut_so_the_description_stays_within_1024(self) -> None:
-        c = app_contract("plan", "word " * 400, Machine((), ()), {}, NoLaunch())
+        c = app_contract("plan", "word " * 400, Machine((), ()), {}, {}, NoLaunch())
         description = json.loads(frontmatter(render_skill(c).content)["description"])
         self.assertEqual(len(description), 1024)
         self.assertTrue(description.startswith("Use when working with the plan app: word"))
@@ -142,7 +185,7 @@ class SkillTest(unittest.TestCase):
 
     def test_an_app_with_no_human_step_or_other_command_says_so(self) -> None:
         machine = Machine(("a",), (Transition("go", (), "a", frozenset(ActorKind)),))
-        content = render_skill(app_contract("tiny", "tiny", machine, {}, NoLaunch())).content
+        content = render_skill(app_contract("tiny", "tiny", machine, {}, {}, NoLaunch())).content
         self.assertIn("There are none: every transition is open to you.", content)
         self.assertIn("(no command yet)", content)
         self.assertIn("no commands besides its transitions", content)
@@ -193,7 +236,7 @@ def small_app(*names: str, launch: Launched = Launch(Path("/work/app/run.py"), P
     sign = Transition("sign", ("a",), "b", HUMAN)
     specs = {n: CommandSpec(n, "", arguments, TiedTo(sign, MovesBy(SubjectArg("item")))) for n in names}
     machine = Machine(("a", "b"), (Transition("make", (), "a", frozenset(ActorKind)), sign))
-    return app_contract("small", "a small app", machine, specs, launch)
+    return app_contract("small", "a small app", machine, specs, {}, launch)
 
 
 class HookRulesTest(unittest.TestCase):
@@ -232,20 +275,20 @@ class HookRulesTest(unittest.TestCase):
 
     def test_a_transition_no_command_takes_adds_no_hook_command(self) -> None:
         machine = Machine(("a",), (Transition("ghost", (), "a", HUMAN),))
-        self.assertEqual(hook_rules(app_contract("t", "t", machine, {}, LAUNCH)),
+        self.assertEqual(hook_rules(app_contract("t", "t", machine, {}, {}, LAUNCH)),
                          HookRules("AGENTAPP_ACTOR", LAUNCH, ()))
 
 
 def render_rules(c: Any) -> dict[str, Any]:
     """The rules the generated hook reads (``RULES``)."""
-    rendered = render_hook(c)
+    rendered = render_hook(c, Guard())
     (line,) = [l for l in rendered.content.splitlines() if l.startswith("RULES = ")]
     return json.loads(ast.literal_eval(line[len("RULES = json.loads("):-1]))  # type: ignore[no-any-return]
 
 
 def load(c: Any) -> dict[str, Any]:
     """The generated hook, compiled and run as a module into a namespace."""
-    rendered = render_hook(c)
+    rendered = render_hook(c, Guard())
     namespace: dict[str, Any] = {"__name__": "agentapp_hook_under_test"}
     exec(compile(rendered.content, rendered.filename, "exec"), namespace)
     return namespace
@@ -310,7 +353,7 @@ class HookScriptTest(unittest.TestCase):
         self.assertIsNone(self.decide(bash(command)), command)
 
     def test_the_script_is_standalone_and_its_rules_are_one_line(self) -> None:
-        rendered = render_hook(self.c)
+        rendered = render_hook(self.c, Guard())
         self.assertEqual(rendered.filename, "agentapp_hook.py")
         compile(rendered.content, rendered.filename, "exec")
         (line,) = [l for l in rendered.content.splitlines() if l.startswith("RULES = ")]
@@ -332,7 +375,7 @@ class HookScriptTest(unittest.TestCase):
         self.assertEqual(imports, {"json", "os", "re", "shlex", "sys"})
 
     def test_the_header_says_what_it_blocks_that_it_is_no_trust_boundary_and_how_to_install(self) -> None:
-        head = render_hook(self.c).content.split("import json", 1)[0]
+        head = render_hook(self.c, Guard()).content.split("import json", 1)[0]
         self.assertIn("claims to be a person", head)
         self.assertIn("not a trust boundary", head)
         self.assertIn("hooks.PreToolUse", head)
@@ -544,7 +587,7 @@ class HookWithoutEntryTest(unittest.TestCase):
         reason_of(self.decide(bash('echo "AGENTAPP_ACTOR=human:x')))
 
     def test_the_header_and_notes_say_only_the_claim_check_is_active(self) -> None:
-        rendered = render_hook(self.c)
+        rendered = render_hook(self.c, Guard())
         self.assertIn("only check 1 is active", rendered.content.split("import json", 1)[0])
         self.assertIn("only the check", rendered.notes)
         self.assertIn('"entry": null', rendered.content)
@@ -600,13 +643,766 @@ class HookMainTest(unittest.TestCase):
     def test_the_script_run_as_a_process_denies_broken_input_and_exits_0(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "agentapp_hook.py"
-            script.write_text(render_hook(self.c).content)
+            script.write_text(render_hook(self.c, Guard()).content)
             done = subprocess.run(
                 [sys.executable, "-I", str(script)], input="{broken", capture_output=True,
                 text=True, timeout=30,
             )
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(reason_of(json.loads(done.stdout)), "the hook could not read its input")
+
+
+# The context hook (SessionStart, UserPromptSubmit) and what decides it.
+
+def reads_app(launch: Launched = LAUNCH) -> AppContract:
+    """An app with a read command that needs nothing, one that needs an argument, and one that is not a read."""
+    specs = {
+        "peek": CommandSpec("peek", "show the brief", (), Reads()),
+        "lookup": CommandSpec(
+            "lookup", "look one up", (ArgumentSpec("key", (), True, "the key", True, None),), Reads()
+        ),
+        "plain": CommandSpec("plain", "a command", (), Unmarked()),
+    }
+    return app_contract("brief", "a brief app", Machine((), ()), specs, builtins(), launch)
+
+
+READS = reads_app()
+FLAGS = {"event": "--event", "run": "--run", "matcher": "--matcher", "max_chars": "--max-chars"}
+ALL_SOURCES = "startup|resume|clear|compact|fork"
+
+
+def peek() -> ReadCommand:
+    found = read_command(READS, "peek")
+    assert isinstance(found, ReadCommand)
+    return found
+
+
+def ask(contract: AppContract = READS, target: str = "hook", **options: Any) -> Any:
+    """``emit_request`` with the options given by name; the rest are not given."""
+    given = {"event": None, "run": None, "matcher": None, "max_chars": None, **options}
+    return emit_request(contract, target, given["event"], given["run"], given["matcher"], given["max_chars"])
+
+
+class EmitRequestTest(unittest.TestCase):
+    def test_the_choices_are_the_values_as_strings_and_no_option_has_a_default(self) -> None:
+        from agentapp.management.commands import builtin_class
+
+        self.assertEqual(TARGETS, ("skill", "agents", "hook"))
+        self.assertEqual(EVENTS, ("PreToolUse", "SessionStart", "UserPromptSubmit"))
+        arguments = {a.dest: a for a in builtins()["emit"].arguments}
+        self.assertEqual(arguments["target"].choices, TARGETS)
+        self.assertEqual(arguments["event"].choices, EVENTS)
+        parser = builtin_class("emit")().create_parser("manage", "emit")
+        parsed = vars(parser.parse_args(["hook"]))
+        for dest in FLAGS:
+            self.assertIsNone(parsed[dest], dest)
+        self.assertEqual(vars(parser.parse_args(["hook", "--max-chars", "7"]))["max_chars"], 7)
+
+    def test_a_skill_an_agents_section_and_the_guard_are_requested_by_the_target_and_no_option(self) -> None:
+        self.assertEqual(ask(target="skill"), SkillRequest())
+        self.assertEqual(ask(target="agents"), AgentsRequest())
+        self.assertEqual(ask(), Guard())
+        self.assertEqual(ask(event="PreToolUse"), Guard())
+
+    def test_a_context_hook_gets_its_defaults_from_emit_request(self) -> None:
+        self.assertEqual(
+            ask(event="SessionStart", run="peek"),
+            Context(SessionStartOn(AnySource()), peek(), LAUNCH, DEFAULT_MAX_CHARS),
+        )
+        self.assertEqual(
+            ask(event="UserPromptSubmit", run="peek"),
+            Context(PromptSubmit(), peek(), LAUNCH, DEFAULT_MAX_CHARS),
+        )
+
+    def test_the_options_that_are_given_are_kept(self) -> None:
+        self.assertEqual(
+            ask(event="SessionStart", run="peek", matcher="resume", max_chars=500),
+            Context(SessionStartOn(Sources(frozenset({SessionSource.RESUME}))), peek(), LAUNCH, 500),
+        )
+        self.assertEqual(
+            ask(event="UserPromptSubmit", run="peek", max_chars=MIN_MAX_CHARS),
+            Context(PromptSubmit(), peek(), LAUNCH, MIN_MAX_CHARS),
+        )
+
+    def test_a_built_in_that_reads_can_be_run(self) -> None:
+        request = ask(event="UserPromptSubmit", run="status")
+        self.assertIsInstance(request, Context)
+        self.assertEqual(request.read.name, "status")
+
+    def test_a_skill_or_an_agents_section_takes_no_hook_option(self) -> None:
+        values = {"event": "SessionStart", "run": "peek", "matcher": "resume", "max_chars": 100}
+        for target in ("skill", "agents"):
+            for key, value in values.items():
+                with self.subTest(target=target, option=key):
+                    self.assertEqual(
+                        ask(target=target, **{key: value}),
+                        HookOptionWithoutHook(Target(target), (FLAGS[key],)),
+                    )
+        self.assertEqual(
+            ask(target="skill", event="SessionStart", max_chars=5),
+            HookOptionWithoutHook(Target.SKILL, ("--event", "--max-chars")),
+        )
+
+    def test_the_guard_takes_no_run_matcher_or_limit(self) -> None:
+        values = {"run": "peek", "matcher": "Bash", "max_chars": 100}
+        for event in (None, "PreToolUse"):
+            for key, value in values.items():
+                with self.subTest(event=event, option=key):
+                    self.assertEqual(
+                        ask(event=event, **{key: value}), GuardTakesNoOptions((FLAGS[key],))
+                    )
+        self.assertEqual(
+            ask(run="peek", matcher="x", max_chars=9),
+            GuardTakesNoOptions(("--run", "--matcher", "--max-chars")),
+        )
+
+    def test_a_context_hook_needs_a_command_to_run(self) -> None:
+        self.assertEqual(ask(event="SessionStart"), ContextNeedsRun("SessionStart"))
+        self.assertEqual(ask(event="UserPromptSubmit"), ContextNeedsRun("UserPromptSubmit"))
+
+    def test_the_command_must_be_one_a_hook_can_run(self) -> None:
+        for run, why in (
+            ("nope", NoSuchCommand("nope")),
+            ("init", NoSuchCommand("init")),
+            ("plain", NotDeclaredReads("plain")),
+            ("lookup", NeedsArguments("lookup", ("key",))),
+            ("audit", NeedsArguments("audit", ("action",))),
+        ):
+            for event in ("SessionStart", "UserPromptSubmit"):
+                with self.subTest(run=run, event=event):
+                    self.assertEqual(ask(event=event, run=run), CannotRun(why))
+
+    def test_a_context_hook_needs_to_know_where_the_app_was_started(self) -> None:
+        for event in ("SessionStart", "UserPromptSubmit"):
+            with self.subTest(event=event):
+                self.assertEqual(
+                    ask(reads_app(NoLaunch()), event=event, run="peek"), NoLaunchForContext()
+                )
+
+    def test_a_prompt_hook_takes_no_matcher(self) -> None:
+        self.assertEqual(
+            ask(event="UserPromptSubmit", run="peek", matcher="startup"), PromptTakesNoMatcher()
+        )
+
+    def test_a_session_start_matcher_is_sources_joined_by_a_bar(self) -> None:
+        for matcher in ("bogus", "", "startup|", "|startup", "startup,resume", "Startup", "startup|forks"):
+            with self.subTest(matcher=matcher):
+                self.assertEqual(
+                    ask(event="SessionStart", run="peek", matcher=matcher), BadSessionMatcher(matcher)
+                )
+
+    def test_a_matcher_of_every_source_is_any_source_whatever_its_order_or_repeats(self) -> None:
+        for matcher in (
+            None, ALL_SOURCES, "fork|compact|clear|resume|startup",
+            "startup|startup|resume|clear|compact|fork",
+        ):
+            with self.subTest(matcher=matcher):
+                self.assertEqual(
+                    ask(event="SessionStart", run="peek", matcher=matcher).on,
+                    SessionStartOn(AnySource()),
+                )
+
+    def test_a_matcher_of_some_sources_is_those_sources_whatever_its_order_or_repeats(self) -> None:
+        for matcher, members in (
+            ("startup", {SessionSource.STARTUP}),
+            ("startup|startup", {SessionSource.STARTUP}),
+            ("resume|startup", {SessionSource.STARTUP, SessionSource.RESUME}),
+            ("compact|clear|resume", {SessionSource.COMPACT, SessionSource.CLEAR, SessionSource.RESUME}),
+            ("startup|resume|clear|compact", set(SessionSource) - {SessionSource.FORK}),
+            ("fork", {SessionSource.FORK}),
+        ):
+            with self.subTest(matcher=matcher):
+                self.assertEqual(
+                    ask(event="SessionStart", run="peek", matcher=matcher).on,
+                    SessionStartOn(Sources(frozenset(members))),
+                )
+
+    def test_sources_holds_some_of_the_sources_not_none_and_not_all(self) -> None:
+        with self.assertRaises(ValueError):
+            Sources(frozenset())
+        with self.assertRaises(ValueError):
+            Sources(frozenset(SessionSource))
+        Sources(frozenset(SessionSource) - {SessionSource.CLEAR})
+
+    def test_the_limit_has_a_floor_that_leaves_room_for_the_cut_mark_and_a_character(self) -> None:
+        self.assertEqual(MIN_MAX_CHARS, len(TRUNCATED) + 1)
+        for limit in (MIN_MAX_CHARS - 1, 1, 0, -5):
+            with self.subTest(limit=limit):
+                self.assertEqual(
+                    ask(event="SessionStart", run="peek", max_chars=limit), MaxCharsTooSmall(limit)
+                )
+        self.assertIsInstance(ask(event="SessionStart", run="peek", max_chars=MIN_MAX_CHARS), Context)
+
+    def test_a_target_or_an_event_that_is_not_a_choice_is_a_problem_not_an_error(self) -> None:
+        # The command line stops these; code that calls the command does not pass it.
+        self.assertEqual(ask(target="bogus"), NotAChoice("target", "bogus", TARGETS))
+        self.assertEqual(ask(event="Stop", run="peek"), NotAChoice("--event", "Stop", EVENTS))
+
+    def test_the_problems_are_found_in_a_fixed_order(self) -> None:
+        # The matcher first, then the command to run, where the app was started, the limit.
+        self.assertEqual(
+            ask(event="UserPromptSubmit", matcher="x", max_chars=1), PromptTakesNoMatcher()
+        )
+        self.assertEqual(ask(event="SessionStart", matcher="x"), BadSessionMatcher("x"))
+        self.assertEqual(ask(event="SessionStart", run="nope", max_chars=1), CannotRun(NoSuchCommand("nope")))
+        self.assertEqual(
+            ask(reads_app(NoLaunch()), event="SessionStart", run="nope"), CannotRun(NoSuchCommand("nope"))
+        )
+        self.assertEqual(
+            ask(reads_app(NoLaunch()), event="SessionStart", run="peek", max_chars=1),
+            NoLaunchForContext(),
+        )
+
+
+class EventTextTest(unittest.TestCase):
+    def test_the_event_name_the_matcher_and_the_source_come_from_the_event(self) -> None:
+        some = SessionStartOn(Sources(frozenset({SessionSource.STARTUP, SessionSource.RESUME})))
+        three = SessionStartOn(Sources(frozenset({SessionSource.COMPACT, SessionSource.CLEAR, SessionSource.RESUME})))
+        rows = (
+            (SessionStartOn(AnySource()), "SessionStart", None, True),
+            (some, "SessionStart", "resume|startup", True),
+            (three, "SessionStart", "clear|compact|resume", True),
+            (PromptSubmit(), "UserPromptSubmit", None, False),
+        )
+        for on, name, matcher, source in rows:
+            with self.subTest(on=on):
+                self.assertEqual(event_name(on), name)
+                self.assertEqual(matcher_text(on), matcher)
+                self.assertIs(passes_source(on), source)
+
+    def test_the_event_names_are_the_ones_the_command_line_offers(self) -> None:
+        names = {event_name(SessionStartOn(AnySource())), event_name(PromptSubmit())}
+        self.assertEqual(names | {HookEventName.PRE_TOOL_USE.value}, set(EVENTS))
+
+
+class ProblemInfoTest(unittest.TestCase):
+    PROBLEMS = (
+        HookOptionWithoutHook(Target.SKILL, ("--run", "--event")),
+        GuardTakesNoOptions(("--matcher",)),
+        ContextNeedsRun("SessionStart"),
+        CannotRun(NoSuchCommand("nope")),
+        CannotRun(NotDeclaredReads("plain")),
+        CannotRun(NeedsArguments("lookup", ("key", "page"))),
+        NoLaunchForContext(),
+        PromptTakesNoMatcher(),
+        BadSessionMatcher("bogus"),
+        MaxCharsTooSmall(3),
+        NotAChoice("--event", "Stop", EVENTS),
+    )
+
+    def test_every_problem_says_what_why_and_how_to_fix_it(self) -> None:
+        seen = set()
+        for problem in self.PROBLEMS:
+            with self.subTest(problem=problem):
+                info = problem_info(problem)
+                self.assertIsInstance(info, ErrorInfo)
+                self.assertTrue(info.what and info.why and info.fix)
+                seen.add(info.what)
+        self.assertEqual(len(seen), len(self.PROBLEMS))
+
+    def test_the_words_name_what_was_given_and_the_way_out(self) -> None:
+        info = {type(p).__name__ + str(i): problem_info(p) for i, p in enumerate(self.PROBLEMS)}
+        self.assertIn("--run and --event", info["HookOptionWithoutHook0"].what)
+        self.assertIn("SessionStart", info["ContextNeedsRun2"].what)
+        self.assertIn("'nope'", info["CannotRun3"].what)
+        self.assertIn("@for_ai(reads=True)", info["CannotRun4"].fix)
+        self.assertIn("key and page", info["CannotRun5"].why)
+        self.assertIn("entry script", info["NoLaunchForContext6"].fix)
+        self.assertIn("'bogus'", info["BadSessionMatcher8"].what)
+        self.assertIn("startup, resume, clear, compact and fork", info["BadSessionMatcher8"].why)
+        self.assertIn(str(MIN_MAX_CHARS), info["MaxCharsTooSmall9"].fix)
+        self.assertIn("'Stop'", info["NotAChoice10"].what)
+        self.assertIn("SessionStart", info["NotAChoice10"].fix)
+
+
+class SettingsTest(unittest.TestCase):
+    COMMAND = 'python3 "$CLAUDE_PROJECT_DIR"/.claude/hooks/'
+
+    def test_the_two_timeouts_come_from_one_value(self) -> None:
+        self.assertEqual((HOOK_TIMEOUT, SETTINGS_TIMEOUT), (8, 10))
+        self.assertEqual(SETTINGS_TIMEOUT, HOOK_TIMEOUT + 2)
+
+    def test_a_skill_and_an_agents_section_have_no_settings(self) -> None:
+        self.assertEqual(render_skill(READS).settings, NoSettings())
+        self.assertEqual(render_agents(READS).settings, NoSettings())
+
+    def test_the_guard_is_registered_for_the_bash_tool(self) -> None:
+        self.assertEqual(
+            render_hook(READS, Guard()).settings,
+            SettingsFragment("PreToolUse", "Bash", self.COMMAND + "agentapp_hook.py", SETTINGS_TIMEOUT),
+        )
+
+    def test_a_session_start_hook_for_every_source_has_no_matcher(self) -> None:
+        rendered = render_hook(READS, ask(event="SessionStart", run="peek"))
+        self.assertEqual(rendered.filename, "agentapp_sessionstart_hook.py")
+        self.assertEqual(
+            rendered.settings,
+            SettingsFragment("SessionStart", None, self.COMMAND + "agentapp_sessionstart_hook.py", 10),
+        )
+
+    def test_a_session_start_hook_for_some_sources_has_them_in_name_order(self) -> None:
+        rendered = render_hook(READS, ask(event="SessionStart", run="peek", matcher="startup|resume"))
+        self.assertEqual(rendered.settings.matcher, "resume|startup")  # type: ignore[union-attr]
+        self.assertEqual(rendered.settings.event, "SessionStart")  # type: ignore[union-attr]
+
+    def test_a_prompt_hook_has_no_matcher(self) -> None:
+        rendered = render_hook(READS, ask(event="UserPromptSubmit", run="peek"))
+        self.assertEqual(rendered.filename, "agentapp_userpromptsubmit_hook.py")
+        self.assertEqual(
+            rendered.settings,
+            SettingsFragment(
+                "UserPromptSubmit", None, self.COMMAND + "agentapp_userpromptsubmit_hook.py", 10
+            ),
+        )
+
+    def test_the_notes_of_a_hook_tell_about_settings_and_a_second_app(self) -> None:
+        for target in (Guard(), ask(event="SessionStart", run="peek"), ask(event="UserPromptSubmit", run="peek")):
+            with self.subTest(target=target):
+                notes = render_hook(READS, target).notes
+                self.assertIn("settings", notes)
+                self.assertIn("settings.json", notes)
+                self.assertIn("more than one agentapp app", notes)
+                self.assertIn("jq -r .data.content", notes)
+
+
+def rules_of(content: str) -> dict[str, Any]:
+    """The ``RULES`` of a generated script."""
+    (line,) = [l for l in content.splitlines() if l.startswith("RULES = json.loads(")]
+    return json.loads(ast.literal_eval(line[len("RULES = json.loads("):-1]))  # type: ignore[no-any-return]
+
+
+def with_rules(content: str, **changes: Any) -> str:
+    """The script with some of its rules replaced (to run it against a stand-in, or with a short timeout)."""
+    line = f"RULES = json.loads({json.dumps({**rules_of(content), **changes}, sort_keys=True)!r})"
+    return "\n".join(
+        line if l.startswith("RULES = json.loads(") else l for l in content.splitlines()
+    ) + "\n"
+
+
+class ContextScriptTest(unittest.TestCase):
+    def test_the_script_is_standalone_and_its_rules_are_what_the_request_says(self) -> None:
+        rendered = render_hook(READS, ask(event="SessionStart", run="peek", max_chars=500))
+        compile(rendered.content, rendered.filename, "exec")
+        self.assertEqual(
+            rules_of(rendered.content),
+            {
+                "event": "SessionStart",
+                "argv": ["python3", "-I", "/work/vp/manage.py", "peek"],
+                "root": "/work/vp",
+                "max_chars": 500,
+                "timeout": HOOK_TIMEOUT,
+                "passes_source": True,
+                "truncated": TRUNCATED,
+                "actor_env": "AGENTAPP_ACTOR",
+                "actor": "ai:hook",
+            },
+        )
+        imports = set(re.findall(r"^import (\w+)", rendered.content, re.M))
+        self.assertEqual(imports, {"json", "os", "subprocess", "sys"})
+
+    def test_a_prompt_hook_does_not_pass_the_source_and_a_built_in_is_run_by_its_name(self) -> None:
+        rules = rules_of(render_hook(READS, ask(event="UserPromptSubmit", run="status")).content)
+        self.assertEqual(rules["event"], "UserPromptSubmit")
+        self.assertIs(rules["passes_source"], False)
+        self.assertEqual(rules["argv"][-1], "status")
+
+    def test_the_header_says_what_it_does_and_how_to_change_the_limit(self) -> None:
+        head = render_hook(READS, ask(event="SessionStart", run="peek")).content.split("import json", 1)[0]
+        self.assertIn("agentapp_sessionstart_hook.py: a Claude Code SessionStart hook for the brief app", head)
+        self.assertIn("emit it again instead of editing this", head)
+        self.assertIn("--max-chars", head)
+        self.assertIn("ai:hook", head)
+        self.assertIn("AGENTAPP_HOOK_SOURCE", head)
+        prompt = render_hook(READS, ask(event="UserPromptSubmit", run="peek")).content.split("import json", 1)[0]
+        self.assertNotIn("AGENTAPP_HOOK_SOURCE", prompt)
+        self.assertIn("never the prompt", prompt)
+
+    def test_the_notes_say_the_run_is_recorded_and_takes_the_ledger_lock(self) -> None:
+        notes = render_hook(READS, ask(event="UserPromptSubmit", run="peek", max_chars=300)).notes
+        self.assertIn("recorded in the app's ledger", notes)
+        self.assertIn("lock", notes)
+        self.assertIn("every prompt", notes)
+        self.assertIn("300 characters", notes)
+        sources = render_hook(READS, ask(event="SessionStart", run="peek", matcher="startup|resume")).notes
+        self.assertIn("SessionStart (matcher resume|startup)", sources)
+
+    def test_the_guard_script_is_the_same_whatever_a_context_hook_is_asked(self) -> None:
+        before = render_hook(READS, Guard()).content
+        render_hook(READS, ask(event="SessionStart", run="peek"))
+        self.assertEqual(render_hook(READS, Guard()).content, before)
+
+
+CHILD = r'''
+import json
+import os
+import sys
+import time
+
+mode = sys.argv[1]
+
+
+def envelope(status, text, **more):
+    print(json.dumps({"status": status, "text": text, **more}))
+
+
+if mode == "ok":
+    envelope("ok", "hello")
+elif mode == "long":
+    envelope("ok", "x" * int(sys.argv[2]))
+elif mode == "env":
+    names = sorted(n for n in os.environ if n.startswith("AGENTAPP_"))
+    envelope("ok", "\n".join(n + "=" + os.environ[n] for n in names))
+elif mode == "exit":
+    sys.stderr.write("boom\n")
+    sys.exit(3)
+elif mode == "garbage":
+    print("not json")
+elif mode == "array":
+    print("[1]")
+elif mode == "no_text":
+    print(json.dumps({"status": "ok"}))
+elif mode == "failed":
+    envelope("failed", "", error={"what": "no good"})
+elif mode == "failed_exit":  # as the app does: a run that is not ok exits non-zero
+    envelope("failed", "", error={"what": "no good"})
+    sys.exit(1)
+elif mode == "refused":
+    envelope("refused", "")
+elif mode == "empty":
+    envelope("ok", "  \n")
+elif mode == "sleep":
+    time.sleep(30)
+'''
+
+INPUT = {"session_id": "s-1", "cwd": "/some/where", "source": "resume", "prompt": "top secret"}
+
+
+@contextlib.contextmanager
+def clean_environment(**more: str) -> Iterator[None]:
+    """This process's environment with no AGENTAPP_ variable but ``more``, put back afterwards."""
+    with mock.patch.dict(os.environ, more):
+        for name in [n for n in os.environ if n.startswith("AGENTAPP_") and n not in more]:
+            del os.environ[name]
+        yield
+
+
+class ContextScriptRunTest(unittest.TestCase):
+    """The script's ``main`` against a stand-in for the read command, in this process."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.directory = Path(tmp.name)
+        (cls.directory / "child.py").write_text(CHILD)
+
+    def script(self, event: str = "SessionStart", **changes: Any) -> str:
+        content = render_hook(READS, ask(event=event, run="peek")).content
+        return with_rules(content, root=str(self.directory), **changes)
+
+    def child(self, *words: str) -> list[str]:
+        return [sys.executable, "-I", str(self.directory / "child.py"), *words]
+
+    def run_script(
+        self, content: str, stdin: Any = INPUT, tweak: Any = None
+    ) -> tuple[int, str, str]:
+        namespace: dict[str, Any] = {"__name__": "agentapp_context_hook_under_test"}
+        exec(compile(content, "hook.py", "exec"), namespace)
+        if tweak is not None:
+            tweak(namespace)
+        text = stdin if isinstance(stdin, str) else json.dumps(stdin)
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.object(sys, "stdin", io.StringIO(text)),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err),
+        ):
+            code = namespace["main"]()
+        return code, out.getvalue(), err.getvalue()
+
+    def added(self, out: str, event: str = "SessionStart") -> str:
+        shown = json.loads(out)
+        self.assertEqual(list(shown), ["hookSpecificOutput"])
+        self.assertEqual(set(shown["hookSpecificOutput"]), {"hookEventName", "additionalContext"})
+        self.assertEqual(shown["hookSpecificOutput"]["hookEventName"], event)
+        return shown["hookSpecificOutput"]["additionalContext"]  # type: ignore[no-any-return]
+
+    def adds_nothing(self, content: str, stderr: str, stdin: Any = INPUT) -> None:
+        code, out, err = self.run_script(content, stdin)
+        self.assertEqual((code, out, err), (0, "", stderr))
+
+    def test_the_text_of_the_command_is_added_to_the_context(self) -> None:
+        code, out, err = self.run_script(self.script(argv=self.child("ok")))
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.added(out), "hello")
+        code, out, err = self.run_script(
+            self.script("UserPromptSubmit", argv=self.child("ok")), {"prompt": "hi"}
+        )
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.added(out, "UserPromptSubmit"), "hello")
+
+    def test_a_command_that_cannot_start_adds_nothing(self) -> None:
+        code, out, err = self.run_script(self.script(argv=["/no/such/command"]))
+        self.assertEqual((code, out), (0, ""))
+        self.assertTrue(err.startswith("agentapp hook: could not start: "), err)
+        self.assertEqual(err.count("\n"), 1)
+        # As rendered, the app's root is not on this machine: the same kind.
+        plain = render_hook(READS, ask(event="SessionStart", run="peek")).content
+        code, out, err = self.run_script(plain)
+        self.assertEqual((code, out), (0, ""))
+        self.assertTrue(err.startswith("agentapp hook: could not start: "), err)
+
+    def test_a_command_that_takes_too_long_adds_nothing(self) -> None:
+        self.adds_nothing(
+            self.script(argv=self.child("sleep"), timeout=0.3),
+            "agentapp hook: timed out: after 0.3 seconds\n",
+        )
+
+    def test_a_command_that_exits_with_an_error_adds_nothing(self) -> None:
+        self.adds_nothing(self.script(argv=self.child("exit")), "agentapp hook: exit 3: boom\n")
+
+    def test_output_that_is_not_an_envelope_adds_nothing(self) -> None:
+        for mode in ("garbage", "array", "no_text"):
+            with self.subTest(mode=mode):
+                self.adds_nothing(
+                    self.script(argv=self.child(mode)), "agentapp hook: not an envelope\n"
+                )
+
+    def test_an_envelope_whose_status_is_not_ok_adds_nothing_and_says_what_went_wrong(self) -> None:
+        self.adds_nothing(
+            self.script(argv=self.child("failed")), "agentapp hook: status failed: no good\n"
+        )
+        self.adds_nothing(self.script(argv=self.child("refused")), "agentapp hook: status refused\n")
+        self.adds_nothing(
+            self.script(argv=self.child("failed_exit")), "agentapp hook: status failed: no good\n"
+        )
+
+    def test_a_text_of_only_whitespace_adds_nothing(self) -> None:
+        self.adds_nothing(self.script(argv=self.child("empty")), "agentapp hook: empty text\n")
+
+    def test_input_that_is_not_a_json_object_adds_nothing(self) -> None:
+        content = self.script(argv=self.child("ok"))
+        for stdin in ("", "not json", "{", "[]", "3", '"text"'):
+            with self.subTest(stdin=stdin):
+                self.adds_nothing(content, "agentapp hook: unreadable input\n", stdin)
+
+    def test_an_unexpected_error_adds_nothing_and_is_named_by_its_type(self) -> None:
+        def boom(namespace: dict[str, Any]) -> None:
+            def broken(event: Any) -> None:
+                raise RuntimeError("kaput")
+
+            namespace["context_of"] = broken
+
+        code, out, err = self.run_script(self.script(argv=self.child("ok")), tweak=boom)
+        self.assertEqual((code, out, err), (0, "", "agentapp hook: error: RuntimeError\n"))
+
+    def test_a_long_text_is_cut_to_the_limit_with_the_mark_at_its_end(self) -> None:
+        for size, limit in ((100, 40), (41, 40), (500, MIN_MAX_CHARS)):
+            with self.subTest(size=size, limit=limit):
+                _, out, err = self.run_script(
+                    self.script(argv=self.child("long", str(size)), max_chars=limit)
+                )
+                text = self.added(out)
+                self.assertEqual(err, "")
+                self.assertEqual(len(text), limit)
+                self.assertTrue(text.endswith(TRUNCATED))
+                self.assertEqual(text[: limit - len(TRUNCATED)], "x" * (limit - len(TRUNCATED)))
+
+    def test_a_text_within_the_limit_is_added_as_it_is(self) -> None:
+        for size in (39, 40):
+            with self.subTest(size=size):
+                _, out, _ = self.run_script(
+                    self.script(argv=self.child("long", str(size)), max_chars=40)
+                )
+                self.assertEqual(self.added(out), "x" * size)
+
+    def test_the_command_is_run_as_the_hook_with_what_the_event_says(self) -> None:
+        with clean_environment(AGENTAPP_ACTOR="human:mallory"):
+            _, out, _ = self.run_script(self.script(argv=self.child("env")))
+        self.assertEqual(
+            self.added(out).splitlines(),
+            [
+                "AGENTAPP_ACTOR=ai:hook",
+                "AGENTAPP_HOOK_CWD=/some/where",
+                "AGENTAPP_HOOK_EVENT=SessionStart",
+                "AGENTAPP_HOOK_SESSION_ID=s-1",
+                "AGENTAPP_HOOK_SOURCE=resume",
+            ],
+        )
+        self.assertNotIn("top secret", out)
+
+    def test_a_prompt_hook_does_not_pass_the_source(self) -> None:
+        # Not even one this process inherited from elsewhere.
+        with clean_environment(AGENTAPP_HOOK_SOURCE="stale", AGENTAPP_HOOK_SESSION_ID="old"):
+            _, out, _ = self.run_script(self.script("UserPromptSubmit", argv=self.child("env")))
+        lines = self.added(out, "UserPromptSubmit").splitlines()
+        self.assertIn("AGENTAPP_HOOK_EVENT=UserPromptSubmit", lines)
+        self.assertEqual([l for l in lines if "SOURCE" in l], [])
+        self.assertNotIn("AGENTAPP_HOOK_SESSION_ID=old", lines)
+        self.assertNotIn("top secret", out)
+
+    def test_a_value_that_is_not_a_string_is_not_passed(self) -> None:
+        with clean_environment():
+            _, out, _ = self.run_script(
+                self.script(argv=self.child("env")), {"session_id": 7, "cwd": None, "source": ["x"]}
+            )
+        self.assertEqual(
+            self.added(out).splitlines(),
+            ["AGENTAPP_ACTOR=ai:hook", "AGENTAPP_HOOK_EVENT=SessionStart"],
+        )
+
+
+MANAGE = f'''\
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, {str(Path(emit_module.__file__).resolve().parents[2])!r})
+
+from agentapp.management import execute_from_command_line
+
+if __name__ == "__main__":
+    execute_from_command_line(sys.argv, app="hookapp")
+'''
+
+BRIEF = '''\
+import os
+
+from agentapp.management.base import BaseCommand, for_ai
+
+
+@for_ai(reads=True)
+class Command(BaseCommand):
+    help = "Show what the hook passed in."
+
+    def handle(self, *args, **options):
+        for name in sorted(n for n in os.environ if n.startswith("AGENTAPP_")):
+            self.stdout.write(name + "=" + os.environ[name])
+'''
+
+
+class ContextHookProcessTest(unittest.TestCase):
+    """A sample app in a temporary directory, started for real, and the scripts emitted for it."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.root = Path(tmp.name)
+        app = cls.root / "hookapp"
+        commands = app / "management" / "commands"
+        commands.mkdir(parents=True)
+        for directory in (app / "management", commands):
+            (directory / "__init__.py").write_text("")
+        (app / "__init__.py").write_text('"""A sample app for the context hook tests."""\n')
+        (commands / "brief.py").write_text(BRIEF)
+        (cls.root / "manage.py").write_text(MANAGE)
+        (cls.root / "elsewhere").mkdir()
+        cls.env = {k: v for k, v in os.environ.items() if not k.startswith("AGENTAPP_")}
+        cls.manage("init")
+        cls.start = cls.install("SessionStart", "--matcher", "startup|resume")
+        cls.prompt = cls.install("UserPromptSubmit")
+
+    @classmethod
+    def manage(cls, *words: str) -> dict[str, Any]:
+        done = subprocess.run(
+            [sys.executable, "-I", str(cls.root / "manage.py"), *words], cwd=cls.root,
+            env={**cls.env, "AGENTAPP_ACTOR": "ai:setup"}, capture_output=True, text=True, timeout=60,
+        )
+        envelope: dict[str, Any] = json.loads(done.stdout)
+        assert envelope["status"] == "ok", (words, done.stdout, done.stderr)
+        return envelope
+
+    @classmethod
+    def install(cls, event: str, *options: str) -> tuple[Path, dict[str, Any]]:
+        data = cls.manage("emit", "hook", "--event", event, "--run", "brief", *options)["data"]
+        script = cls.root / ".claude" / "hooks" / data["filename"]
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.write_text(data["content"])
+        return script, data  # type: ignore[return-value]
+
+    def fire(self, script: Path, stdin: str) -> subprocess.CompletedProcess[str]:
+        """Claude Code running the hook: from some other directory, with a person's name in the environment."""
+        return subprocess.run(
+            [sys.executable, "-I", str(script)], input=stdin, cwd=self.root / "elsewhere",
+            env={**self.env, "AGENTAPP_ACTOR": "human:mallory"}, capture_output=True, text=True,
+            timeout=60,
+        )
+
+    def ledger(self) -> list[dict[str, Any]]:
+        path = self.root / ".agentapp" / "hookapp" / "ledger.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines()]
+
+    def test_a_session_start_hook_adds_what_the_read_command_wrote(self) -> None:
+        script, _ = self.start
+        done = self.fire(script, json.dumps(INPUT))
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        shown = json.loads(done.stdout)["hookSpecificOutput"]
+        self.assertEqual(shown["hookEventName"], "SessionStart")
+        self.assertEqual(
+            shown["additionalContext"].splitlines(),
+            [
+                "AGENTAPP_ACTOR=ai:hook",
+                "AGENTAPP_HOOK_CWD=/some/where",
+                "AGENTAPP_HOOK_EVENT=SessionStart",
+                "AGENTAPP_HOOK_SESSION_ID=s-1",
+                "AGENTAPP_HOOK_SOURCE=resume",
+            ],
+        )
+        self.assertNotIn("top secret", done.stdout)
+
+    def test_a_prompt_hook_adds_it_without_the_source(self) -> None:
+        script, _ = self.prompt
+        done = self.fire(script, json.dumps(INPUT))
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        shown = json.loads(done.stdout)["hookSpecificOutput"]
+        self.assertEqual(shown["hookEventName"], "UserPromptSubmit")
+        lines = shown["additionalContext"].splitlines()
+        self.assertIn("AGENTAPP_ACTOR=ai:hook", lines)
+        self.assertEqual([l for l in lines if "SOURCE" in l], [])
+
+    def test_each_run_leaves_one_line_in_the_ledger_as_the_hook(self) -> None:
+        script, _ = self.prompt
+        def briefs() -> list[dict[str, Any]]:
+            return [r for r in self.ledger() if r.get("invocation", {}).get("command") == "brief"]
+
+        before = briefs()
+        self.fire(script, json.dumps(INPUT))
+        self.fire(script, json.dumps(INPUT))
+        after = briefs()
+        self.assertEqual(len(after) - len(before), 2)
+        self.assertEqual({r["invocation"]["actor"] for r in after}, {"ai:hook"})
+
+    def test_a_broken_input_adds_nothing_and_does_not_stop_the_session(self) -> None:
+        script, _ = self.start
+        done = self.fire(script, "{broken")
+        self.assertEqual((done.returncode, done.stdout), (0, ""))
+        self.assertEqual(done.stderr, "agentapp hook: unreadable input\n")
+
+    def test_the_emitted_settings_register_the_script_by_its_file_name(self) -> None:
+        command = 'python3 "$CLAUDE_PROJECT_DIR"/.claude/hooks/'
+        script, data = self.start
+        self.assertEqual(
+            data["settings"],
+            {"hooks": {"SessionStart": [{
+                "matcher": "resume|startup",
+                "hooks": [{
+                    "type": "command", "command": command + "agentapp_sessionstart_hook.py",
+                    "timeout": SETTINGS_TIMEOUT,
+                }],
+            }]}},
+        )
+        _, data = self.prompt
+        self.assertEqual(
+            data["settings"],
+            {"hooks": {"UserPromptSubmit": [{
+                "hooks": [{
+                    "type": "command", "command": command + "agentapp_userpromptsubmit_hook.py",
+                    "timeout": SETTINGS_TIMEOUT,
+                }],
+            }]}},
+        )
+        self.assertEqual(script.name, "agentapp_sessionstart_hook.py")
 
 
 if __name__ == "__main__":
