@@ -1,0 +1,50 @@
+{
+  "actor": "Yutaka Nishimura",
+  "at": 1796529370557,
+  "expires": null,
+  "frame": [
+    {
+      "address": "e69cd374f1bb84b89aaaa788b3ce22cc8215b837",
+      "hash": "sha256:67a1eabafa6beee5dba61fc2f6f51e9b440f6003c8c187f5ba3f63c57266d232",
+      "key": {
+        "book": "requirement",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "REQ",
+          "tail": {
+            "kind": "number",
+            "value": "2"
+          }
+        }
+      },
+      "link": "serves",
+      "target": "01a23e9e-6d98-71b1-941e-4bb0a915bc56"
+    },
+    {
+      "address": "7f1730a685c81be62c5ef2f2cc9621d8a0f42db4",
+      "hash": "sha256:1229fd14be90ed24f02d6ceeee6d149cadbe39943aec8338e6ddfe3f71ba30b6",
+      "key": {
+        "book": "requirement",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "REQ",
+          "tail": {
+            "kind": "number",
+            "value": "6"
+          }
+        }
+      },
+      "link": "serves",
+      "target": "01a23e9e-6d98-71b1-941e-4bb40690e8eb"
+    }
+  ],
+  "id": "01a2497e-b7d6-7451-89e3-31cf15810459",
+  "kind": "decision",
+  "reason": "read F-3, REQ-3, DEC-11, DEC-12, DEC-14, DEC-15 and V-1 to V-12 against the changed text, tests and named test functions of T-20 to T-23 and T-11; they hold",
+  "revision": "c7d7e286ebc5fe9c63a6fa4beb43f97a95871a3a",
+  "seen": "sha256:d31f0c0445c1e3f11af9888477613596bcea970492e35bef268f5fb3f80c3800",
+  "seen_address": "935423ab942430527c298e46a4d49d4ec9346b43",
+  "subject": "01a23f29-3ef7-71f6-b484-d10b73174c48",
+  "v": 1,
+  "verb": "approve"
+}

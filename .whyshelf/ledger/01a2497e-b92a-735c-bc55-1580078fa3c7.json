@@ -1,0 +1,15 @@
+{
+  "actor": "Yutaka Nishimura",
+  "at": 1796529370557,
+  "expires": null,
+  "frame": [],
+  "id": "01a2497e-b92a-735c-bc55-1580078fa3c7",
+  "kind": "decision",
+  "reason": "read F-3, REQ-3, DEC-11, DEC-12, DEC-14, DEC-15 and V-1 to V-12 against the changed text, tests and named test functions of T-20 to T-23 and T-11; they hold",
+  "revision": "c7d7e286ebc5fe9c63a6fa4beb43f97a95871a3a",
+  "seen": "sha256:fec281e64108b1ef2a401a1f624b87a6abddf342d1a1655e7497b09b9bc7f8c0",
+  "seen_address": "ee0f14990fa5a321b320fff6d2deaf930aca57ea",
+  "subject": "01a24914-e752-76af-834e-9d271e911ddc",
+  "v": 1,
+  "verb": "approve"
+}

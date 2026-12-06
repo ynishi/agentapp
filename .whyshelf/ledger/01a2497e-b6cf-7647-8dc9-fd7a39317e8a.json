@@ -1,0 +1,64 @@
+{
+  "actor": "Yutaka Nishimura",
+  "artifacts": [
+    {
+      "hash": "sha256:e041941e3a277d5aa8918446317126743b94af96f0033fd73acd64df407e84ea",
+      "link": "cases",
+      "name": "pylib/tests/test_django_form.py::DocumentedFormTest::test_hello_is_discovered_and_its_class_loads_unchanged",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:bfa56485271e36a2bee4823aab7cabb681a487f8ef791e36525482cdbc3205c2",
+      "link": "cases",
+      "name": "pylib/tests/test_django_form.py::DocumentedFormTest::test_hello_runs_through_parser_and_handle_with_output_captured",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:661838736107a3042ba0272a693a80c72da77af69e0254c06be5ef9c574441b2",
+      "link": "cases",
+      "name": "pylib/tests/test_django_form.py::NoBorrowedNamesTest::test_no_identifier_in_the_package_contains_the_other_framework_name",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "address": "925d157c362c16765cfbb8d754cf7a2df9fbdb4b",
+      "hash": "sha256:83b924d413bc8e9412884c8d7f623710e701aafdfbbfa88d3be458d74c7224fb",
+      "link": "tests",
+      "name": "pylib/tests/plan/test_end_to_end.py",
+      "space": "file",
+      "state": "present"
+    }
+  ],
+  "at": 1796529370557,
+  "expires": null,
+  "frame": [
+    {
+      "address": "a9f8ca48807c9d519fb5788db22032dafb65c9ee",
+      "hash": "sha256:9fb863849acce8f29a46923f872e541391df874da6ec3ff8024e6464690f8804",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "6"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23e9e-6d98-71b1-941e-4bbae3daec2e"
+    }
+  ],
+  "id": "01a2497e-b6cf-7647-8dc9-fd7a39317e8a",
+  "kind": "decision",
+  "reason": "read F-3, REQ-3, DEC-11, DEC-12, DEC-14, DEC-15 and V-1 to V-12 against the changed text, tests and named test functions of T-20 to T-23 and T-11; they hold",
+  "revision": "c7d7e286ebc5fe9c63a6fa4beb43f97a95871a3a",
+  "seen": "sha256:0d98cc65ac042333aec090c72d45fcda28dcccd5b6df39a489cbea3e8803aaca",
+  "seen_address": "0749bc24eeaf37d66256157a3d51effd2d3c8525",
+  "subject": "01a23e9e-6d98-71b1-941e-4bc2a627f581",
+  "v": 1,
+  "verb": "approve"
+}

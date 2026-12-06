@@ -1,0 +1,211 @@
+{
+  "actor": "Yutaka Nishimura",
+  "artifacts": [
+    {
+      "hash": "sha256:fb458297353b2bc7418e939d585ed7e97f555bac53c16e89779ec10e88b5dab4",
+      "link": "cases",
+      "name": "pylib/tests/management/test_contract.py::CommandLineInvariantTest::test_a_subject_needs_exactly_one_subject_word_of_its_value",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:0306db7e7d473d1d782f854852ba92bebf98e0a1e34b68f1e413302e1653ab7c",
+      "link": "cases",
+      "name": "pylib/tests/management/test_contract.py::CommandLineInvariantTest::test_no_subject_means_no_subject_word",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:61997e614017539ca76d255ba36eaeed47ca3ee0c08f3e08efb8943dcffc3eda",
+      "link": "cases",
+      "name": "pylib/tests/management/test_contract.py::CommandLineTest::test_a_command_without_a_subject_argument_drops_the_subject",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:475e6f276fdd573b7520f1c8edcd60651a15a39cbd8188e279559dbe710c3f2e",
+      "link": "cases",
+      "name": "pylib/tests/management/test_contract.py::CommandLineTest::test_a_positional_subject_is_a_subject_word",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:d64b989dd016e485d2fcf17684aa3e080584e803b14a73486c29719ed9d43acd",
+      "link": "cases",
+      "name": "pylib/tests/management/test_contract.py::CommandLineTest::test_a_required_option_that_takes_no_value_is_its_flag_alone",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:e35f832f641c5ce0dc0b2f16ff958aca6739b089dee2f2783b18e6d04750d74b",
+      "link": "cases",
+      "name": "pylib/tests/management/test_contract.py::CommandLineTest::test_a_subject_argument_that_is_an_option",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:2edd04e755a03de014c9aafdfc13cdaecf2a9b91e1fa20ef7c51a9b82d35a298",
+      "link": "cases",
+      "name": "pylib/tests/management/test_contract.py::CommandLineTest::test_a_subject_that_looks_like_a_flag_or_a_choice_is_still_the_one_subject_word",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:9c2a7fd82513ccc20d696223297f72043dabf87adcb3fa9ec536fa90d126279d",
+      "link": "cases",
+      "name": "pylib/tests/management/test_contract.py::CommandLineTest::test_an_optional_subject_argument_is_given_when_the_subject_is_known",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:bbc6e535718e83c8521849c8d4b9703388f3a7e86026c31f4fabe153b960aa61",
+      "link": "cases",
+      "name": "pylib/tests/management/test_contract.py::CommandLineTest::test_params_describe_every_argument_in_declaration_order",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:fe0feee6abbbfcc5e6d10f3d2ad0665e4e498441aa4e9f9c70a563e219c0d148",
+      "link": "cases",
+      "name": "pylib/tests/management/test_contract.py::CommandLineTest::test_positionals_come_before_options_whatever_the_declaration_order",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:8b005831bbbea623dffa8fbe848d762c29120b35c7364be24e9765503197d90c",
+      "link": "cases",
+      "name": "pylib/tests/management/test_contract.py::CommandLineTest::test_with_no_subject_the_subject_argument_is_a_slot",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:2b5c694a44612fa4fa0ab880db3058115ba81218ae8ec5a27da99ef1b14757d4",
+      "link": "cases",
+      "name": "pylib/tests/management/test_contract.py::HandOffTest::test_a_slot_is_quoted_so_a_value_with_spaces_stays_one_argument",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:19880e4f59804ea79f1ad6dfe64b034a0713cb1ecee2309ad365503d6f1a3d1c",
+      "link": "cases",
+      "name": "pylib/tests/management/test_contract.py::HandOffTest::test_a_subject_that_would_end_the_command_is_quoted",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:abe1cc2040a678f067d1f95b2e65b9a88ea780abd779de511c94baf6a4583d88",
+      "link": "cases",
+      "name": "pylib/tests/management/test_contract.py::HandOffTest::test_a_value_with_a_space_or_a_brace_is_quoted",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:03a08407421282ade4997c5fd24dce1acc7b4ce0fb807d0219636315a1bc58da",
+      "link": "cases",
+      "name": "pylib/tests/management/test_contract.py::HandOffTest::test_one_line_that_runs_from_the_root_as_a_human_to_be_named",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:046bc00746c11b9dc73b98093dc87ef4c86151e95c8a67c52bbea2c7fc5d117b",
+      "link": "cases",
+      "name": "pylib/tests/management/test_contract.py::HandOffTest::test_the_environment_variable_is_set_for_the_command_only",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:8f94bafef0c2cf1d505f2cfeaef01349467551d7c0d6e6fe737beed39938d07a",
+      "link": "cases",
+      "name": "pylib/tests/management/test_contract.py::HandOffTest::test_the_root_and_the_entry_are_quoted",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:a98aa7b1eb5bcd7e60ad0798a36f546a62b769a21ed84245a9971c8d85752521",
+      "link": "cases",
+      "name": "pylib/tests/management/test_envelope.py::LaunchedRunTest::test_a_refused_run_hands_over_the_line_for_a_human",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:944e8c00b3e25109db0d2a3d83f5f4733e6c787723e16a974222169dcd4795eb",
+      "link": "cases",
+      "name": "pylib/tests/management/test_envelope.py::LaunchedRunTest::test_an_argv0_that_is_not_a_file_gives_no_hand_off",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:e7f7509f81fb912f8685207b948333b8c797311cabd003071f2c634913bf2d67",
+      "link": "cases",
+      "name": "pylib/tests/management/test_envelope.py::LaunchedRunTest::test_an_injected_runtime_gives_no_hand_off",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:93916325b7da27ac9674fe1b62a196fc62694f57b4a68424b85857c94955fad6",
+      "link": "cases",
+      "name": "pylib/tests/management/test_envelope.py::StepWireTest::test_a_human_step_no_command_takes_gets_no_hand_off_line",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:20991811f99c02edf78ed88b1ded98f6d08b39f1b695d10339d1fa10fed64fd6",
+      "link": "cases",
+      "name": "pylib/tests/management/test_envelope.py::StepWireTest::test_argv_is_the_name_and_the_words_with_a_slot_as_an_object",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:5b66fd0530d9907a25f95030adf68dd53ade6a6ecb42e9a1f384b8f065d73adb",
+      "link": "cases",
+      "name": "pylib/tests/management/test_envelope.py::StepWireTest::test_needs_and_hand_off_are_there_only_for_a_step_that_needs_a_human",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:53fb32804dcd79931cbb3da57e164ac008a97b19adb8890a8d5d843638e35b25",
+      "link": "cases",
+      "name": "pylib/tests/management/test_envelope.py::StepWireTest::test_without_a_launch_there_is_no_hand_off_but_still_needs",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "address": "40d0207557331551812357a113af92326c48c33f",
+      "hash": "sha256:48e1e1d94e472fdad6acb408245eee3445d09e295cade3d1e115b8f0462e76c4",
+      "link": "tests",
+      "name": "pylib/tests/viewpoint/test_end_to_end.py",
+      "space": "file",
+      "state": "present"
+    }
+  ],
+  "at": 1796529370557,
+  "expires": null,
+  "frame": [
+    {
+      "address": "38c0a166fca6e2c4216650daa203a450a56830ac",
+      "hash": "sha256:0d8dd6a59bc099acb72b76557b6b6291fc346ff76dfcfb0382834d4e36e41e38",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "10"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23efd-64b2-76ef-ad89-fa66e9623be2"
+    }
+  ],
+  "id": "01a2497e-b72f-74a2-8d76-490a24879a2d",
+  "kind": "decision",
+  "reason": "read F-3, REQ-3, DEC-11, DEC-12, DEC-14, DEC-15 and V-1 to V-12 against the changed text, tests and named test functions of T-20 to T-23 and T-11; they hold",
+  "revision": "c7d7e286ebc5fe9c63a6fa4beb43f97a95871a3a",
+  "seen": "sha256:21e77de3b1f98eeaab10990b80aa94c101d74a879ca807b1579d210863681951",
+  "seen_address": "b06c3c1493ba2551995b8546507f94f871e20d2e",
+  "subject": "01a23efd-64b2-76ef-ad89-fa675279f672",
+  "v": 1,
+  "verb": "approve"
+}

@@ -1,0 +1,245 @@
+{
+  "actor": "Yutaka Nishimura",
+  "artifacts": [
+    {
+      "hash": "sha256:3e654f86c82dc85bbcf11b8c4bfedb9cf3e9b1479a89790fb5ec18e18ecc1070",
+      "link": "cases",
+      "name": "pylib/tests/builtin/test_builtin.py::EmitTest::test_each_target_is_ok_with_its_file_name_content_and_notes",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:b0fb0c92ce39bc829ad5b8bbf2121604b839232f38b406bf0ead04a9d82bc4a1",
+      "link": "cases",
+      "name": "pylib/tests/builtin/test_builtin.py::EmitTest::test_the_contract_of_the_app_is_in_what_it_emits",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:8f209d6cd444079a67e25ed8afbbc8a8545f07174d297fddb29ac884cf8a08b7",
+      "link": "cases",
+      "name": "pylib/tests/builtin/test_builtin.py::EnvelopeSchemaTest::test_every_built_in_envelope_validates_against_the_schema_output",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:b94697a81f2f9f54c154ca291268b85b4a3a8d9811d65d2c9ccd2c8d8dc06359",
+      "link": "cases",
+      "name": "pylib/tests/builtin/test_builtin.py::StatusGuideTest::test_guide_lists_states_and_transitions_in_work_order_with_commands_and_actors",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:1f845004692dfb2cfe43afb2865c7cb5f100a9f0f5d302c53bc5e8f1020d6169",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_actor.py::ActorTest::test_human_only_is_exactly_the_human_kind",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:cc211d216d02e77ca300595d8a753478d397108b3d6cae00fc2f011fad5f08f1",
+      "link": "cases",
+      "name": "pylib/tests/management/test_app_contract.py::ViewpointContractTest::test_human_only_transitions_hand_a_line_over_when_launched",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:a0bb900a8ddc4574f07324d5693cca205ef8ae28d83a9b4c785d3ceec803bd01",
+      "link": "cases",
+      "name": "pylib/tests/management/test_app_contract.py::ViewpointContractTest::test_states_and_transitions_are_in_work_order",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:5bebcc0cc685ff661711f6417d6ff1a5c3c118e40d2ac413cabbe47d60420ec2",
+      "link": "cases",
+      "name": "pylib/tests/management/test_app_contract.py::ViewpointContractTest::test_the_read_commands_are_the_other_commands_in_name_order",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:6a163956a01d1adcd381af212bc376ca1602436a4c1f320dff23ba2ac1e9f64a",
+      "link": "cases",
+      "name": "pylib/tests/management/test_app_contract.py::ViewpointContractTest::test_transitions_an_ai_may_take_are_open_to_the_actors_of_the_machine",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:7fdbe8100ab08b47503d2d91737ecaa4e8d75b8fec8da02026a9cdaa4ada6fd3",
+      "link": "cases",
+      "name": "pylib/tests/management/test_app_contract.py::ViewpointContractTest::test_without_a_launch_a_human_only_transition_has_no_line",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:c8f7bf2d6843abf53a1da868bf294633992761e133532736bada7b4589a26a7c",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::AgentsTest::test_every_hand_off_line_is_in_the_section",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:d44a47ad3c203e77c9e4608ff92ad6dad5184af2c9a7698e6de138e304a0d258",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::HookMainTest::test_a_decide_that_raises_is_denied",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:a54ab3cf8a0d8cf4e5fb5bca892ac99066042ce37562a2c0fddd54cbb877086f",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::HookMainTest::test_input_that_is_not_json_is_denied",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:40305418541c0c5f95e806aff537a4b9ccce20ca8efb44cfdb86c602b82ba486",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::HookScriptTest::test_a_command_that_cannot_be_lexed_is_denied_only_when_it_names_the_variable_or_the_entry",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:4592b4160916c5a865ca92ba65af45d3c13bd4c26a06f392a795d7e24848042e",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::HookScriptTest::test_a_human_only_command_through_the_entry_is_denied_with_its_line",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:34007b2a012ef1b132f95a59270d96b9e1f2a4491d92b8201ba57cacaa3f2360",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::HookScriptTest::test_a_value_that_cannot_be_read_here_is_denied",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:7ba9a9070a2e85a17eb336ece71d7d9f23d95cdcc39fbb9af637a109f9fb7c60",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::HookScriptTest::test_an_ai_actor_and_other_variables_are_allowed",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:4972bba0354c5c36314176930dffc8c0da03c2d71e6e8ef07b68c70f21909561",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::HookScriptTest::test_an_input_that_is_not_what_claude_code_sends_is_denied",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:aaf6de5ed5a26c2c68550a6fae421f9e11205dd5f484f8f0236a1226449e9a01",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::HookScriptTest::test_claiming_a_person_is_denied_in_every_form",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:1a738caddea5f872ccc6312332bbd578cc10f337c08348b3b8dada58b9de7cb0",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::HookScriptTest::test_commands_an_ai_may_run_are_allowed",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:67a5bd42dd7e3198f58efb911e1955b333d443e5767fd79f75544f11fee50edd",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::HookScriptTest::test_text_that_only_mentions_a_claim_is_allowed",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:a2ca75e5e4752b0bd073ca85e8a672416e2f78457151c3474ecfd3e42c08850d",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::SkillTest::test_a_long_summary_is_cut_so_the_description_stays_within_1024",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:b73d2060c1317b6414506a4a3d378b57d8b5ae6472c791ea266537ee657863f4",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::SkillTest::test_the_body_has_the_actor_line_and_every_hand_off_line_verbatim",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:4f7bc8c26df21c87657b4ee9c4e96ba6dc982b2b121f31d22c26e3c1dafa0aed",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::SkillTest::test_the_frontmatter_has_a_name_and_a_description_and_nothing_else",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:e6c15f6217e77448af4805905b010a3a1eddd6ba237f95b9571b9ff5ea43ab14",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::SkillTest::test_the_name_is_lowercase_letters_digits_and_hyphens_up_to_64",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:6c7d5a1310c3e18fd8d9aca2f1f42c0ec898f4963eef90f73d781df851ef1b15",
+      "link": "cases",
+      "name": "pylib/tests/management/test_emit.py::SkillTest::test_the_output_paragraph_names_every_field_of_the_envelope",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:aa723b99c73a10559c8c0bdd0f186812e60e7e10acdd05bc25727efcf3606446",
+      "link": "cases",
+      "name": "pylib/tests/management/test_envelope.py::StepWireTest::test_a_human_actors_own_step_is_one_it_may_take_and_has_no_hand_off",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:45f88d3c80af65b43a889b62a5ea1a7f26dc8e492f7560c3be7835e79af853f6",
+      "link": "cases",
+      "name": "pylib/tests/management/test_envelope.py::StepWireTest::test_a_step_for_another_actor_carries_no_message_and_no_line",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:79a7c2f21f0c06683a993b5aa28f44a1c47ac7ffb4f3b073d6f6c66ee50c5754",
+      "link": "cases",
+      "name": "pylib/tests/management/test_envelope.py::StepWireTest::test_a_step_keeps_the_keys_it_always_had_and_adds_argv_and_params",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:54c27a4667bde7a750d4565792cf57e7a02fd449b6830470a13c50e1182d32ba",
+      "link": "cases",
+      "name": "pylib/tests/management/test_envelope.py::StepWireTest::test_an_ai_actors_human_only_step_has_the_line",
+      "space": "py-test",
+      "state": "present"
+    }
+  ],
+  "at": 1796529370557,
+  "expires": null,
+  "frame": [
+    {
+      "address": "fc3f60d7c1967f3a8769d1cc17aa9e0a3849b955",
+      "hash": "sha256:7226f6d5de96f139e47e264534b680d919885c7313a2924da5c1111e0e7a9ce9",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "14"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23f49-645d-7151-98fe-4daa237cb990"
+    }
+  ],
+  "id": "01a2497e-b892-7213-a6bf-f267c0637c1b",
+  "kind": "decision",
+  "reason": "read F-3, REQ-3, DEC-11, DEC-12, DEC-14, DEC-15 and V-1 to V-12 against the changed text, tests and named test functions of T-20 to T-23 and T-11; they hold",
+  "revision": "c7d7e286ebc5fe9c63a6fa4beb43f97a95871a3a",
+  "seen": "sha256:e2ba361e0d9b3ab80346b0090d1a3ac21c4685d678b1806a94131b4b4ad76f50",
+  "seen_address": "481b1eda48f5273ed1feac696b206cd59a2f0a7f",
+  "subject": "01a23f49-645d-7151-98fe-4dab40459b81",
+  "v": 1,
+  "verb": "approve"
+}

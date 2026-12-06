@@ -1,0 +1,101 @@
+{
+  "actor": "Yutaka Nishimura",
+  "artifacts": [
+    {
+      "hash": "sha256:1354d3ddddc692eacbb5f556ea03a08dfd2af7b1088b071d783cd13dcc5f9a3d",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_actor.py::ActorTest::test_r13_default_actor_is_ai",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:c6d0d540a0e508036b656860bc8173eb152b69b5f0fe14350e96fcdd9fe17e80",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_machine.py::NextStepsTest::test_r1_an_ai_only_step_refused_to_a_human_does_not_say_it_needs_a_human",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:c668dd2a38acdf609731e62122dd3ae257d44b4296fc86eed90475eb590d7285",
+      "link": "cases",
+      "name": "pylib/tests/test_transitions.py::RefusalTest::test_a_human_actor_passes_and_the_state_moves",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:ed768e736810e452163a545c763cf9badd8f9431bb728ce9b930f1eb551461fb",
+      "link": "cases",
+      "name": "pylib/tests/test_transitions.py::RefusalTest::test_a_step_out_of_order_is_refused_for_the_state_not_the_actor",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:f144ee494b99bc075cdbd69f3a6431a96f5abbf21d1ca078fcf96b438e0a9499",
+      "link": "cases",
+      "name": "pylib/tests/test_transitions.py::RefusalTest::test_an_ai_actor_is_refused_a_human_only_transition",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:c550d6771bb301fcc2c2194a602d8928c41291bb604928c89a4913817893064e",
+      "link": "cases",
+      "name": "pylib/tests/test_transitions.py::RefusalTest::test_the_output_names_who_may_take_each_next_step",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:ed1fe95f4c5311dac1caad8ea71334b1d07d76075da44141428e06094a5728f8",
+      "link": "cases",
+      "name": "pylib/tests/test_transitions.py::RefusalTest::test_the_refused_run_is_in_the_ledger_with_no_transition",
+      "space": "py-test",
+      "state": "present"
+    }
+  ],
+  "at": 1796529370557,
+  "expires": null,
+  "frame": [
+    {
+      "address": "6a5499c69833661415e2261c4908cd65dfd1f435",
+      "hash": "sha256:73e740a6fbf6d626a2a1d4b344c4b8f75822c978942995fd2a8b49836186d7d3",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "4"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23e9e-6d98-71b1-941e-4bb869919093"
+    },
+    {
+      "address": "163f7adb1aed635021ab62c128c732ff5b174b7d",
+      "hash": "sha256:d5f7acce9f6724fbcdb96bf31ea5fa6ad3a8f953076dad1f00f728639967014c",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "9"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23e9e-6d98-71b1-941e-4bbd5707eced"
+    }
+  ],
+  "id": "01a2497e-b674-77b7-971c-23fb15151558",
+  "kind": "decision",
+  "reason": "read F-3, REQ-3, DEC-11, DEC-12, DEC-14, DEC-15 and V-1 to V-12 against the changed text, tests and named test functions of T-20 to T-23 and T-11; they hold",
+  "revision": "c7d7e286ebc5fe9c63a6fa4beb43f97a95871a3a",
+  "seen": "sha256:05a404b6374d5e9e494b1fa4602d9b6c8b92d38193c98f0d7a44411713a7dfce",
+  "seen_address": "e412e526e320a548c4193c6823071a1e83633b27",
+  "subject": "01a23e9e-6d98-71b1-941e-4bc0771c6781",
+  "v": 1,
+  "verb": "approve"
+}

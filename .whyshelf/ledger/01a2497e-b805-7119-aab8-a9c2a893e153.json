@@ -1,0 +1,133 @@
+{
+  "actor": "Yutaka Nishimura",
+  "artifacts": [
+    {
+      "hash": "sha256:b8f3ebadd305dc65a9197cc78f6c5f4c6560f345f56fca6dbe96e90163e6fca1",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_machine.py::StepsTest::test_a_subject_stacks_only_its_applied_transitions_in_order",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:0a9a17b8a535dc54fd79c7641f34dcc84bc02ffcea440cbe6d806ef164fda62c",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_machine.py::StepsTest::test_last_kept_is_the_last_value_each_field_was_kept_with",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:1d09988a170c0f537edae96294f8b09a01e2a87b7653d0cd98b3a7b382a1e87e",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_subject_id.py::NextIdTest::test_a_gap_is_not_filled",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:a9d208164e72323421cf4106b7544690b0e98c1ac918b14fc9fce30288b706b3",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_subject_id.py::NextIdTest::test_ids_of_another_shape_are_ignored",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:5a97f36e159766b32205cdfbfab5623a5c9a12659627bf8658a0e1e3f7f9ce8a",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_subject_id.py::NextIdTest::test_one_past_the_highest",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:be214954ec282e46e1fd5f06a23633176d09397edc5edea7e6038820a469271d",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_subject_id.py::NextIdTest::test_the_first_id_when_there_is_none",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:5f3d48978975f7667bd1e09ed99449e69af0bee2565376a0e278720d8033c6c0",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_subject_id.py::NextIdTest::test_the_order_does_not_matter",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:ec28cde1b8731994a61ac008f2a2caae3b86b24a9e31e6594f6f9d178a698ca9",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_subject_id.py::NumberOfTest::test_an_id_of_another_shape_has_no_number",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:9e2dd74063d5ac30b1db7fdf130e327d69c4311d47f4eace4bbcbcde1b3a19f4",
+      "link": "cases",
+      "name": "pylib/tests/management/test_registry.py::DiscoverTest::test_an_optional_value_is_one_value_not_a_list",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:51af0c768324d94d51f3c43f85aa75fbc25a1deaeeb97f3cb391274bfc1d250f",
+      "link": "cases",
+      "name": "pylib/tests/management/test_registry.py::DiscoverTest::test_subject_must_take_one_value_not_a_list",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:23cff1f5529259bd1b280610b409cf9e559d67db07e1d46f7b02271c2c4466d0",
+      "link": "cases",
+      "name": "pylib/tests/test_transitions.py::CallBodyTest::test_a_list_given_from_code_for_the_subject_is_not_taken_as_an_id",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:7f43cde1306493bcffc215849e9ec07f42376b5531fbba3f0053cf7d7a63e804",
+      "link": "cases",
+      "name": "pylib/tests/test_transitions.py::CallBodyTest::test_an_empty_or_missing_id_for_an_existing_subject_asks_for_the_id",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:80ade86221d638fc392618e1480b6dc7c7347c9c5f2e83a2e5c82cfda5029c5d",
+      "link": "cases",
+      "name": "pylib/tests/viewpoint/test_read_commands.py::ProposeIdsTest::test_a_refused_propose_does_not_use_an_id",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:d7cc1c21419a1047bec7145256b367a60d7f6181d21c6104cb09f80c6e19710b",
+      "link": "cases",
+      "name": "pylib/tests/viewpoint/test_read_commands.py::ProposeIdsTest::test_propose_ids_count_up",
+      "space": "py-test",
+      "state": "present"
+    }
+  ],
+  "at": 1796529370557,
+  "expires": null,
+  "frame": [
+    {
+      "address": "935423ab942430527c298e46a4d49d4ec9346b43",
+      "hash": "sha256:d31f0c0445c1e3f11af9888477613596bcea970492e35bef268f5fb3f80c3800",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "12"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23f29-3ef7-71f6-b484-d10b73174c48"
+    }
+  ],
+  "id": "01a2497e-b805-7119-aab8-a9c2a893e153",
+  "kind": "decision",
+  "reason": "read F-3, REQ-3, DEC-11, DEC-12, DEC-14, DEC-15 and V-1 to V-12 against the changed text, tests and named test functions of T-20 to T-23 and T-11; they hold",
+  "revision": "c7d7e286ebc5fe9c63a6fa4beb43f97a95871a3a",
+  "seen": "sha256:65c784942022d9c741be8a7fd42ab598a6b223af450d639b05e991f0ba7f2124",
+  "seen_address": "b635de7fefe87721e3c490357fc321dcc4d0bef3",
+  "subject": "01a23f29-3ef7-71f6-b484-d10ded0a59ee",
+  "v": 1,
+  "verb": "approve"
+}
