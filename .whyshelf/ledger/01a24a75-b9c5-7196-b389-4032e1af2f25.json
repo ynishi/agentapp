@@ -1,0 +1,189 @@
+{
+  "actor": "Yutaka Nishimura",
+  "artifacts": [
+    {
+      "hash": "sha256:54830ebff272bf6525a260f3095a763f83a457e2294f6d83873601bc44262166",
+      "link": "cases",
+      "name": "pylib/tests/builtin/test_builtin.py::AuditTest::test_verify_names_the_line_of_a_pair_no_record_has_even_with_a_fresh_hash",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:e696f81f5eaea07ed2dd06c2e3d09c5385c84169194f49edb638d6e95d7847f0",
+      "link": "cases",
+      "name": "pylib/tests/builtin/test_builtin.py::AuditTest::test_verify_on_a_file_ledger_with_a_cut_short_last_line_names_the_line",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:2958e202f132823699ea9ae3f78ae0081e7126a4f6b3ae6cc7149bbc8da3097e",
+      "link": "cases",
+      "name": "pylib/tests/builtin/test_builtin.py::AuditTest::test_verify_on_a_tampered_record_fails_with_its_number_and_appends_nothing",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:975782b54aa0e5082733b8aec7a370374aa18162e8f8caebeb9c6e6baa3bb1bf",
+      "link": "cases",
+      "name": "pylib/tests/builtin/test_builtin.py::EnvelopeSchemaTest::test_a_run_that_creates_a_subject_validates_with_a_null_from",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:4b39bddbb94aceadcba040667d186a11b3b6cf8930d8f8ca782c7aaaa5d2e9f7",
+      "link": "cases",
+      "name": "pylib/tests/builtin/test_builtin.py::EnvelopeSchemaTest::test_every_built_in_envelope_validates_against_the_schema_output",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:5d7cd05a062ef04ed7e058f9da528c5cc01ef1267a7c1c7d63f80a0a731948d5",
+      "link": "cases",
+      "name": "pylib/tests/builtin/test_builtin.py::EnvelopeSchemaTest::test_the_refused_and_failed_shapes_validate_too",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:427afd7f45f60f9fcb0a1ca99030ad809d22fbbf0d5ca8c3f54ee139f276f19f",
+      "link": "cases",
+      "name": "pylib/tests/builtin/test_builtin.py::EnvelopeSchemaTest::test_the_samples_have_every_kind_of_result_and_every_field_away_from_its_default",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:2730482d6ecd6534e0554526c6dc4155e9474b2ba49c0e70a806f551767509d8",
+      "link": "cases",
+      "name": "pylib/tests/builtin/test_builtin.py::HelpTest::test_help_lists_app_commands_in_machine_order_then_built_ins_with_their_help",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:7450f96b7898da32c0382eec5cd0044be92da395e76263676c2bd8b4b234e26d",
+      "link": "cases",
+      "name": "pylib/tests/builtin/test_builtin.py::InitTest::test_init_creates_the_state_and_a_second_init_changes_nothing_but_records",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:a8fac43856df81eff16d3a42a81ee46eecbb69627a9284c18dd992c1f746ef83",
+      "link": "cases",
+      "name": "pylib/tests/builtin/test_builtin.py::InitTest::test_init_makes_the_state_directory_of_a_file_ledger_and_is_repeatable",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:4e9d30baab9a0072c1527a2f23f5ca2efa2be62d81d041de85ddf70a1decb13a",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_outcome.py::ExitCodeTest::test_r8_exit_codes_follow_the_kind_of_result",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:c894dcb76be696f67607c455b172311012ad3c485b96feecc83d206bfe52558a",
+      "link": "cases",
+      "name": "pylib/tests/domain/test_outcome.py::ExitCodeTest::test_r8_failed_uses_given_returncode",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:a482d5140b5c9e2f3e65439a08ad8a18098c3db0028ea3cddaeefb9baa49306b",
+      "link": "cases",
+      "name": "pylib/tests/test_envelope.py::StatusTest::test_a_command_error_without_a_returncode_exits_1",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:90263227372434dc1639bf1f3e14b78dc2ad097b9e093fcb77e7449db276ca6a",
+      "link": "cases",
+      "name": "pylib/tests/test_envelope.py::StatusTest::test_stdout_is_exactly_one_json_object_for_every_status",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:ba1b5b04461e63f643805a87fac2f54d685efc70496ee500cbee01e7881ce082",
+      "link": "cases",
+      "name": "pylib/tests/test_envelope.py::StatusTest::test_the_exit_code_follows_the_status",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:c16c844cba6783ad2bbcba3e73baf9fb5b32f577b3b8244de17e7d956824aac3",
+      "link": "cases",
+      "name": "pylib/tests/test_envelope.py::StatusTest::test_what_a_command_prints_does_not_reach_stdout_outside_the_envelope",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:06b7ea759779e398054e177b2c5b0cc5413ad2aafc34cfcb6c61595518b8cd80",
+      "link": "cases",
+      "name": "pylib/tests/test_envelope.py::StatusTest::test_what_a_command_wrote_before_it_failed_is_kept_in_text",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:b0638cdd95f456ed8f2b5d5d63d3268e2b44e8ff6fe39211e7d42b1f9f0a614f",
+      "link": "cases",
+      "name": "pylib/tests/test_envelope.py::TextAndDataTest::test_a_dict_goes_to_data_only_for_a_marked_command",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:25ff41784ff63917e11d64875fdb7fc65be1f4ae7571461c11f7f87e4f0bb602",
+      "link": "cases",
+      "name": "pylib/tests/test_envelope.py::TextAndDataTest::test_an_unmarked_dict_is_unusable_with_the_fix_add_for_ai",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:3c737e7d814660949cb12df05dea092983b57ebc3c4617c5252c4094e933aaae",
+      "link": "cases",
+      "name": "pylib/tests/test_envelope.py::TextAndDataTest::test_an_unmarked_non_str_value_is_unusable",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:6d3ba5e7a8682023a0cf6f724782d896b25b9b42fb9b6868f37e1feb216638d1",
+      "link": "cases",
+      "name": "pylib/tests/test_envelope.py::TextAndDataTest::test_text_comes_from_a_returned_str",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:d9c1ad0a8d5069cd3ea90ecafc5f7863b9cefdc052a0f8391fe7d3aac408c624",
+      "link": "cases",
+      "name": "pylib/tests/test_envelope.py::TextAndDataTest::test_text_comes_from_stdout_write",
+      "space": "py-test",
+      "state": "present"
+    }
+  ],
+  "at": 1796545558898,
+  "expires": null,
+  "frame": [
+    {
+      "address": "4ecbb14cacff1ff95e2dd765fc544cab6521d8be",
+      "hash": "sha256:69e0a7ec2c71a6166644aeac4500f1ccd3fd8c6bbf9897a56d3d395cc59dd44e",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "7"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23e9e-6d98-71b1-941e-4bbb0a6bbfad"
+    }
+  ],
+  "id": "01a24a75-b9c5-7196-b389-4032e1af2f25",
+  "kind": "decision",
+  "reason": "read DEC-14 and V-11 as changed for read commands declared with for_ai(reads=True) and context hooks on SessionStart and UserPromptSubmit, and V-4 and V-12 against their changed test files; they hold",
+  "revision": "f23a1a8d0055a1667046d93c4d8310bf40bbfed4",
+  "seen": "sha256:4bbcb2cf9512afe73b135df957cb8bdce5289736a978866b82afca5bb1d4ac50",
+  "seen_address": "913f9d2ce8379206d273bb8978121dbda6740630",
+  "subject": "01a23e9e-6d98-71b1-941e-4bc1be8801ea",
+  "v": 1,
+  "verb": "approve"
+}

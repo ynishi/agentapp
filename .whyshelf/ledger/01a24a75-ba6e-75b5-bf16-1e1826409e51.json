@@ -1,0 +1,65 @@
+{
+  "actor": "Yutaka Nishimura",
+  "artifacts": [
+    {
+      "hash": "sha256:796df396d1edc34e08c9d6be70cfeccad360c67350d9c046adf52419cbe44511",
+      "link": "cases",
+      "name": "pylib/tests/test_transitions.py::RefusalTest::test_a_command_tied_to_a_transition_the_machine_lacks_is_unusable",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:97960ab324e5e0b7ca3f6ad9b16bb20b4b8f2adebe6ccb051c809b1563c37e49",
+      "link": "cases",
+      "name": "pylib/tests/test_transitions.py::RefusalTest::test_a_command_tied_to_a_transition_the_machine_lacks_offers_no_next_steps",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "address": "5c119574074b98b2d40b6985eeba83933495f442",
+      "hash": "sha256:fa692a372a44b780d151b850268ff6b79a5eb20bf65f01db24495f2402b68819",
+      "link": "tests",
+      "name": "pylib/tests/infra/test_ledger_golden.py",
+      "space": "file",
+      "state": "present"
+    },
+    {
+      "address": "a3d0cf5e40006d9b63dcbff7a3569616482c9da5",
+      "hash": "sha256:6a1bb05c78f9279b8f062ba32c92ac7461288d354905fc7978590873f746ea21",
+      "link": "tests",
+      "name": "pylib/tests/management/test_wire_golden.py",
+      "space": "file",
+      "state": "present"
+    }
+  ],
+  "at": 1796545558898,
+  "expires": null,
+  "frame": [
+    {
+      "address": "79b048eaeb10344afdfc28b0b55aa843c1b8c85c",
+      "hash": "sha256:9ac57579377954f230a81d00f21bd0f2d26033be4c93f905377065ae8576dc66",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "15"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a2457b-f6da-7389-80a5-1cb4de45925e"
+    }
+  ],
+  "id": "01a24a75-ba6e-75b5-bf16-1e1826409e51",
+  "kind": "decision",
+  "reason": "read DEC-14 and V-11 as changed for read commands declared with for_ai(reads=True) and context hooks on SessionStart and UserPromptSubmit, and V-4 and V-12 against their changed test files; they hold",
+  "revision": "f23a1a8d0055a1667046d93c4d8310bf40bbfed4",
+  "seen": "sha256:9dfce758cd2d88c5ff4a0477c30ee133c127553efc8ca996fb21909e9fd72706",
+  "seen_address": "4ec682a89ab867ef577a02964cf3e809e5c9a6f9",
+  "subject": "01a2457b-f6da-7389-80a5-1cb581b2144a",
+  "v": 1,
+  "verb": "approve"
+}
