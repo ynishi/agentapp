@@ -22,7 +22,7 @@ fn steps_of(
     subject: Option<&str>,
 ) -> Value {
     let actor = Actor::parse(actor).unwrap();
-    let steps: Vec<Value> = next_steps(machine, state, &actor, subject)
+    let steps: Vec<Value> = next_steps(machine, state, &actor, subject, &[])
         .iter()
         .map(|step| step_json(&step_view(step, specs, launch)))
         .collect();

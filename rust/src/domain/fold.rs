@@ -1,5 +1,7 @@
 //! Fold: records folded into the subjects that exist, and the next subject id.
 
+use crate::domain::actor::Actor;
+use crate::domain::machine::Taken;
 use crate::domain::record::{Effect, Entry, Fields, Invocation, Record, TransitionRef};
 
 /// A `TransitionRef` without the subject, stacked inside a subject.
@@ -86,6 +88,23 @@ pub fn applied(records: &[Record]) -> Vec<AppliedStep<'_>> {
                 reference,
             }),
             Entry::Call { .. } | Entry::AppChanged { .. } => None,
+        })
+        .collect()
+}
+
+/// Who took which transition on `subject`, oldest first: the one place it is
+/// built. A record whose actor does not read as an actor is kept as unreadable,
+/// never dropped.
+pub fn taken(records: &[Record], subject: &str) -> Vec<Taken> {
+    applied(records)
+        .into_iter()
+        .filter(|step| step.reference.subject() == subject)
+        .map(|step| {
+            let transition = step.reference.transition();
+            match Actor::parse(step.invocation.actor()) {
+                Ok(actor) => Taken::new(transition, actor),
+                Err(_) => Taken::unreadable(transition),
+            }
         })
         .collect()
 }
@@ -223,6 +242,21 @@ mod tests {
         assert_eq!(fold(&records, "V-1"), Some("draft"));
         assert_eq!(fold(&records, "P-9"), None);
         assert_eq!(applied(&records).len(), 4);
+    }
+
+    #[test]
+    fn taken_lists_the_actors_of_one_subject_in_order() {
+        let records = sample();
+        let steps = taken(&records, "P-1");
+        let names: Vec<&str> = steps.iter().map(Taken::transition).collect();
+        assert_eq!(names, ["new", "propose", "revise"]);
+        assert!(
+            steps
+                .iter()
+                .all(|step| step.actor().map(ToString::to_string).as_deref() == Some("ai:bot"))
+        );
+        assert_eq!(taken(&records, "V-1").len(), 1);
+        assert!(taken(&records, "P-9").is_empty());
     }
 
     #[test]
