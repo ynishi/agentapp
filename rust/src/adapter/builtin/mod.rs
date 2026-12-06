@@ -1,5 +1,5 @@
 //! The built-in commands every app has: `init`, `status`, `guide`, `schema`,
-//! `audit`, and the name `emit` that is kept for the emitter.
+//! `audit` and `emit`.
 //!
 //! A built-in is declared like an app command (a name, a help sentence and
 //! clap arguments), so its arguments are read by the same parser and described
@@ -20,7 +20,7 @@ mod status;
 
 use clap::{ArgMatches, Command as ClapCommand};
 
-use crate::adapter::contract::{CommandSpec, Launch, Role, declare};
+use crate::adapter::contract::{AppContract, CommandSpec, Launch, Role, app_contract, declare};
 use crate::app::run::{Executor, LedgerUse, RawExecutor};
 use crate::domain::machine::Machine;
 use crate::domain::outcome::ErrorInfo;
@@ -39,6 +39,20 @@ pub struct BuiltinContext {
     pub package: String,
     /// What the app is, in one line.
     pub summary: String,
+}
+
+impl BuiltinContext {
+    /// The app's contract, assembled from what this context holds.
+    pub fn contract(&self) -> AppContract {
+        app_contract(
+            &self.package,
+            &self.summary,
+            self.machine,
+            &self.specs,
+            &self.builtin_specs,
+            &self.launch,
+        )
+    }
 }
 
 /// What a built-in decided to do: the executor, and how the run uses the ledger.
