@@ -125,10 +125,10 @@ class SkillTest(unittest.TestCase):
         content = render_skill(contract()).content
         self.assertIn("| transition | from | to | who | command |", content)
         self.assertIn("| propose | (new) | proposed | ai or human |", content)
-        self.assertIn("| adopt | proposed, revising | active | human only | `adopt <viewpoint_id> --reason <reason>` |", content)
+        self.assertIn("| adopt | proposed, revising | active | human only | `adopt \"<viewpoint_id>\" --reason \"<reason>\"` |", content)
         for name in READ_COMMANDS:
             self.assertIn(f"`{name}", content)
-        self.assertIn("`list [--state <state>]`", content)
+        self.assertIn('`list [--state "<state>"]`', content)
         self.assertIn("Do not read the ledger file yourself", content)
         self.assertIn("one JSON object", content)
         self.assertIn("python3 -I /work/vp/manage.py <command>", content)
@@ -136,7 +136,7 @@ class SkillTest(unittest.TestCase):
     def test_without_a_launch_the_body_says_no_line_can_be_given(self) -> None:
         content = render_skill(contract(None)).content
         self.assertIn("no line is available", content)
-        self.assertIn("adopt <viewpoint_id> --reason <reason>", content)
+        self.assertIn('adopt "<viewpoint_id>" --reason "<reason>"', content)
         self.assertNotIn("cd /work/vp", content)
 
     def test_an_app_with_no_human_step_or_other_command_says_so(self) -> None:
@@ -404,6 +404,13 @@ class HookScriptTest(unittest.TestCase):
         reason = self.denied("AGENTAPP_ACTOR=human:x python3 -I manage.py adopt V-1 --reason r")
         self.assertIn("do not claim to be a person", reason)
         self.assertIn(self.lines["adopt"], reason)
+
+    def test_the_exact_hand_off_line_is_denied_as_a_claim_and_carries_the_line(self) -> None:
+        line = self.lines["adopt"]
+        self.assertIn('AGENTAPP_ACTOR=human:"<name>"', line)
+        reason = self.denied(line)
+        self.assertIn("do not claim to be a person", reason)
+        self.assertIn(line, reason)
 
     def test_a_second_command_of_the_same_human_only_transition_is_denied_alike(self) -> None:
         c = small_app("sign", "approve_it")

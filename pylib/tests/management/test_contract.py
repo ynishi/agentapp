@@ -1,5 +1,6 @@
 """The form of a command: ``command_line`` from a spec, and ``hand_off`` for a person."""
 
+import shlex
 import unittest
 from pathlib import Path
 
@@ -186,13 +187,19 @@ class HandOffTest(unittest.TestCase):
         line = command_line("adopt", "V-1", specs(ADOPT))
         self.assertEqual(
             hand_off(line, self.launch),
-            f"cd /work/app && {ENV_VAR}=human:<name> python3 -I /work/app/manage.py "
-            "adopt V-1 --reason <reason>",
+            f'cd /work/app && {ENV_VAR}=human:"<name>" python3 -I /work/app/manage.py '
+            'adopt V-1 --reason "<reason>"',
         )
 
-    def test_a_slot_is_not_quoted(self) -> None:
-        line = CommandLine("go", None, (Slot("a b"), Slot("{x}")), ())
-        self.assertTrue(hand_off(line, self.launch).endswith(" go <a b> <{x}>"))
+    def test_a_slot_is_quoted_so_a_value_with_spaces_stays_one_argument(self) -> None:
+        line = command_line("adopt", "V-1", specs(ADOPT))
+        text = hand_off(line, self.launch)
+        self.assertTrue(text.endswith(' adopt V-1 --reason "<reason>"'), text)
+        filled = text.replace("<reason>", "two words")
+        _, _, after = filled.partition(" && ")
+        argv = shlex.split(after)
+        self.assertEqual(argv[-2:], ["--reason", "two words"])
+        self.assertEqual(argv[0], f"{ENV_VAR}=human:<name>")
 
     def test_a_value_with_a_space_or_a_brace_is_quoted(self) -> None:
         line = CommandLine(
@@ -216,7 +223,7 @@ class HandOffTest(unittest.TestCase):
     def test_the_environment_variable_is_set_for_the_command_only(self) -> None:
         text = hand_off(CommandLine("go", None, (), ()), self.launch)
         _, _, after = text.partition(" && ")
-        self.assertTrue(after.startswith(f"{ENV_VAR}=human:<name> python3"), text)
+        self.assertTrue(after.startswith(f'{ENV_VAR}=human:"<name>" python3'), text)
 
 
 if __name__ == "__main__":

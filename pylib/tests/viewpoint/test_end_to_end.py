@@ -55,8 +55,8 @@ class EndToEndTest(unittest.TestCase):
         self.assertEqual(step["argv"], ["adopt", "V-1", "--reason", {"slot": "reason"}])
         self.assertEqual(
             step["hand_off"],
-            f"cd {shlex.quote(os.path.realpath(self.root))} && AGENTAPP_ACTOR=human:<name> "
-            f"python3 -I {shlex.quote(str(MANAGE))} adopt V-1 --reason <reason>",
+            f"cd {shlex.quote(os.path.realpath(self.root))} && AGENTAPP_ACTOR=human:\"<name>\" "
+            f"python3 -I {shlex.quote(str(MANAGE))} adopt V-1 --reason \"<reason>\"",
         )
 
         adopted = self.manage(HUMAN, "adopt", "V-1", "--reason", "fine")

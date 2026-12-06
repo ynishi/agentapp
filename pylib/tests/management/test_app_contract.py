@@ -138,8 +138,8 @@ class ViewpointContractTest(unittest.TestCase):
                 )
         self.assertEqual(
             by_name["adopt"].who.hand_off.text,  # type: ignore[union-attr]
-            f"cd /work/vp && {ENV_VAR}=human:<name> python3 -I /work/vp/manage.py "
-            "adopt <viewpoint_id> --reason <reason>",
+            f'cd /work/vp && {ENV_VAR}=human:"<name>" python3 -I /work/vp/manage.py '
+            'adopt "<viewpoint_id>" --reason "<reason>"',
         )
 
     def test_without_a_launch_a_human_only_transition_has_no_line(self) -> None:
@@ -222,7 +222,7 @@ class ContractDataTest(unittest.TestCase):
         self.assertEqual([p["name"] for p in adopt["params"]], ["viewpoint_id", "reason"])
         self.assertEqual(adopt["who"]["kind"], "human_only")
         self.assertEqual(adopt["who"]["hand_off"]["kind"], "person_line")
-        self.assertIn("adopt <viewpoint_id>", adopt["who"]["hand_off"]["text"])
+        self.assertIn('adopt "<viewpoint_id>"', adopt["who"]["hand_off"]["text"])
         self.assertEqual(rows["propose"]["who"], {"kind": "open", "actors": ["ai", "human"]})
 
     def test_who_says_no_launch_and_no_command(self) -> None:

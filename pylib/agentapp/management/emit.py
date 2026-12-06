@@ -38,11 +38,10 @@ from agentapp.management.contract import (
     OptionParam,
     PersonLine,
     Positional,
-    Slot,
-    SubjectWord,
     TransitionEntry,
     Who,
-    Word,
+    slot_text,
+    word_text,
 )
 
 SKILL_NAME_MAX = 64
@@ -66,16 +65,9 @@ class Rendered:
 
 # The body shared by the skill and the AGENTS.md section.
 
-def _word_text(word: Word) -> str:
-    """A word as it is typed; a slot is left as ``<param>`` for the reader to fill."""
-    if isinstance(word, Slot):
-        return f"<{word.param}>"
-    return word.value if isinstance(word, SubjectWord) else word.text
-
-
 def _line_text(line: CommandLine) -> str:
-    """The command and the words that must be given."""
-    return " ".join([line.name, *(_word_text(w) for w in line.words)])
+    """The command and the words that must be given, typed as the hand-off line types them."""
+    return " ".join([line.name, *(word_text(w) for w in line.words)])
 
 
 def _usage(line: CommandLine) -> str:
@@ -86,9 +78,11 @@ def _usage(line: CommandLine) -> str:
         if param.required:
             continue
         if isinstance(param, Positional):
-            optional.append(f"[<{param.name}>]")
+            optional.append(f"[{slot_text(param.name)}]")
         elif isinstance(param, OptionParam) and param.flag not in given:
-            optional.append(f"[{param.flag} <{param.name}>]" if param.takes_value else f"[{param.flag}]")
+            optional.append(
+                f"[{param.flag} {slot_text(param.name)}]" if param.takes_value else f"[{param.flag}]"
+            )
     return " ".join([_line_text(line), *optional])
 
 
@@ -142,7 +136,10 @@ def _body(contract: AppContract) -> str:
     if human:
         lines.append(
             "Do not run these. Hand the person the line as it is, and wait for them; "
-            "they fill in `<name>` and the other places in angle brackets."
+            "they replace `<name>` and the other places in angle brackets, keeping the "
+            "quotes around each, so a value with spaces stays one argument. Tell them that "
+            "inside those double quotes `$`, a backtick, `\\` and `\"` still mean something "
+            "to the shell, so each needs a `\\` before it in a value."
         )
         lines.append("")
         for t in human:

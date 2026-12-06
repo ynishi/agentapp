@@ -172,10 +172,22 @@ def _line_of(spec: CommandSpec, subject: str | None) -> CommandLine:
     return CommandLine(spec.name, subject, tuple(words), tuple(_param(a) for a in spec.arguments))
 
 
-def _text(word: Word) -> str:
-    """One word as it is typed. A slot is left as ``<param>``, for the reader to replace."""
+def slot_text(param: str) -> str:
+    """A slot as it is typed: ``"<param>"``, for the reader to replace inside the quotes.
+
+    The quotes stay when the reader puts a value with spaces in place of
+    ``<param>``, so the value stays one argument. They are double quotes, so
+    ``$``, a backtick, a backslash and ``"`` in the value still need a
+    backslash before each. This is the one place a slot of a command line becomes text (the
+    actor forms, such as ``human:<name>``, are written elsewhere).
+    """
+    return f'"<{param}>"'
+
+
+def word_text(word: Word) -> str:
+    """One word as it is typed: a slot by ``slot_text``, anything else quoted for the shell."""
     if isinstance(word, Slot):
-        return f"<{word.param}>"
+        return slot_text(word.param)
     text = word.value if isinstance(word, SubjectWord) else word.text
     return shlex.quote(text)
 
@@ -186,14 +198,14 @@ def hand_off(line: CommandLine, launch: Launch) -> str:
     The person's name is a slot because the caller does not choose who the
     human is; it is their decision, and only they may put it there.
     """
-    actor = _text(Literal(f"{ENV_VAR}={actor_text(ActorKind.HUMAN, '')}")) + _text(Slot(HUMAN_NAME))
+    actor = word_text(Literal(f"{ENV_VAR}={actor_text(ActorKind.HUMAN, '')}")) + word_text(Slot(HUMAN_NAME))
     run = [
         *(Literal(p) for p in HAND_OFF_PREFIX),
         Literal(str(launch.entry)),
         Literal(line.name),
         *line.words,
     ]
-    return f"cd {_text(Literal(str(launch.root)))} && {actor} " + " ".join(_text(w) for w in run)
+    return f"cd {word_text(Literal(str(launch.root)))} && {actor} " + " ".join(word_text(w) for w in run)
 
 
 # Who may take a transition, and whether a person can be handed a line for it.

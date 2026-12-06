@@ -271,7 +271,7 @@ class StatusGuideTest(BuiltinCase):
         rows = {r["transition"]: r for r in envelope["data"]["transitions"]}
         line = rows["approve"]["who"]["hand_off"]
         self.assertEqual(line["kind"], "person_line")
-        self.assertTrue(line["text"].endswith("approve <plan_id>"), line["text"])
+        self.assertTrue(line["text"].endswith('approve "<plan_id>"'), line["text"])
         self.assertEqual(envelope["data"]["launch"]["entry"], str(self.script.resolve()))
         lines = envelope["text"].splitlines()
         at = next(i for i, text in enumerate(lines) if text.startswith("approve:"))
@@ -305,7 +305,7 @@ class EmitTest(BuiltinCase):
 
     def test_the_contract_of_the_app_is_in_what_it_emits(self) -> None:
         skill = self.cli("emit", "skill").envelope["data"]["content"]
-        self.assertIn("| approve | proposed | approved | human only | `approve <plan_id>` |", skill)
+        self.assertIn("| approve | proposed | approved | human only | `approve \"<plan_id>\"` |", skill)
         self.assertIn("no line is available", skill)  # an injected runtime has no launch
         agents = self.cli("emit", "agents").envelope["data"]["content"]
         self.assertTrue(agents.startswith(f"## {self.package}\n"))
@@ -315,7 +315,7 @@ class EmitTest(BuiltinCase):
     def test_a_launched_app_emits_its_hand_off_lines_and_the_entry_for_the_hook(self) -> None:
         self.assertEqual(self.launched("init").code, 0)
         skill = self.launched("emit", "skill").envelope["data"]["content"]
-        self.assertIn(f"python3 -I {self.script.resolve()} approve <plan_id>", skill)
+        self.assertIn(f"python3 -I {self.script.resolve()} approve \"<plan_id>\"", skill)
         hook = self.launched("emit", "hook").envelope["data"]["content"]
         self.assertIn('"entry": "manage.py"', hook)
         self.assertIn('"command": "approve"', hook)

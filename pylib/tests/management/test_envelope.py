@@ -120,8 +120,8 @@ class StepWireTest(unittest.TestCase):
         self.assertEqual((wire["needs"], wire["allowed"]), ("human", False))
         self.assertEqual(
             wire["hand_off"],
-            f"cd /work/app && {ENV_VAR}=human:<name> python3 -I /work/app/manage.py "
-            "approve P-1 --reason <reason>",
+            f'cd /work/app && {ENV_VAR}=human:"<name>" python3 -I /work/app/manage.py '
+            'approve P-1 --reason "<reason>"',
         )
 
     def test_without_a_launch_there_is_no_hand_off_but_still_needs(self) -> None:
@@ -161,8 +161,8 @@ class StepWireTest(unittest.TestCase):
     def test_an_ai_actors_human_only_step_has_the_line(self) -> None:
         view = step_view(step(NEEDS_HUMAN), SPECS, LAUNCH)
         line = (
-            f"cd /work/app && {ENV_VAR}=human:<name> python3 -I /work/app/manage.py "
-            "approve P-1 --reason <reason>"
+            f'cd /work/app && {ENV_VAR}=human:"<name>" python3 -I /work/app/manage.py '
+            'approve P-1 --reason "<reason>"'
         )
         self.assertEqual(view.access, HumanStep(PersonLine(line)))
         self.assertEqual(step_wire(view)["hand_off"], line)
@@ -246,7 +246,7 @@ class LaunchedRunTest(RunAppCase):
 
     def hand_off(self) -> str:
         return (
-            f"cd {shlex.quote(str(self.project.resolve()))} && {ENV_VAR}=human:<name> "
+            f"cd {shlex.quote(str(self.project.resolve()))} && {ENV_VAR}=human:\"<name>\" "
             f"python3 -I {shlex.quote(str(self.script.resolve()))} approve P-1"
         )
 
