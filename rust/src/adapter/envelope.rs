@@ -1,25 +1,86 @@
 //! The envelope: the one object a run prints, and the one place its form is decided.
 //!
 //! The domain hands over an `Outcome` made of domain values. Here it becomes
-//! what leaves the process: each next step gets the command that takes it,
-//! read off the app's command declarations (clap's `Command`), and the whole
-//! is written as one JSON line with its keys sorted.
+//! what leaves the process: each next step gets the command that takes it
+//! (from `contract`) and, for a step that needs a human, the line to hand to
+//! them. A step is a plain value first (`StepView`), so a caller that needs the
+//! steps (`status`) and the printer (`dumps`) read the same thing. The whole is
+//! written as one JSON line with its keys sorted.
 //!
 //! The JSON form is the wire DTOs below. A key that is present only sometimes
-//! (`needs`, `flag`, `takes_value`) is a variant of its own, not an omitted
-//! key. The domain's names are never the wire's keys: `ErrorInfo` and
+//! (`needs`, `hand_off`, `flag`, `takes_value`) is a variant of its own, not an
+//! omitted key. The domain's names are never the wire's keys: `ErrorInfo` and
 //! `StateChange` are each mapped to a DTO of their own.
 
-use clap::Arg;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::adapter::cli::{AppSpec, declared};
+use crate::adapter::contract::{
+    AppContract, CommandSpec, HandOff, Launch, OtherCommand, Param, Who, Word, command_line,
+    hand_off_line,
+};
 use crate::domain::outcome::{
     Data, DataValue, ErrorInfo, NextStep, Outcome, RunResult, StateChange,
 };
 use crate::domain::record::Scalar;
 use crate::domain::verdict::Verdict;
+
+/// How a step looks to the running actor.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StepAccess {
+    /// The running actor may take the step.
+    MayTake,
+    /// Only a person may take it, and the running actor is not one.
+    /// `HandOff` says whether a line can be handed to a person.
+    HumanStep(HandOff),
+    /// The step is for another kind of actor than the running one.
+    OtherActorStep,
+}
+
+/// A next step as it leaves the process: what to run (`argv` is the command
+/// name and the words it needs), every argument it accepts (`params`), and how
+/// it looks to the running actor. The hand-off line goes on the wire only for
+/// a `HumanStep` (`step_wire`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StepView {
+    pub command: String,
+    pub transition: String,
+    pub actor: String,
+    pub effect: String,
+    pub argv: Vec<Word>,
+    pub params: Vec<Param>,
+    pub access: StepAccess,
+}
+
+fn actor_of(step: &NextStep) -> String {
+    match step.actors() {
+        [only] => only.as_str().to_string(),
+        _ => "any".to_string(),
+    }
+}
+
+/// The step with its command: what to run, what to fill in, and for a human,
+/// the line.
+pub fn step_view(step: &NextStep, specs: &[CommandSpec], launch: &Launch) -> StepView {
+    let route = command_line(step.transition(), step.subject(), specs);
+    let access = match step.verdict() {
+        Verdict::Allowed => StepAccess::MayTake,
+        Verdict::NeedsHuman(_) => StepAccess::HumanStep(hand_off_line(&route, launch)),
+        // A step is listed only when the state fits, so `StateDiffers` is never
+        // one; it is read like a step for another kind of actor.
+        Verdict::NotForActor(_) | Verdict::StateDiffers(_) => StepAccess::OtherActorStep,
+    };
+    let line = route.into_line();
+    StepView {
+        command: line.command(),
+        transition: step.transition().to_string(),
+        actor: actor_of(step),
+        effect: step.effect().to_string(),
+        argv: line.argv(),
+        params: line.params,
+        access,
+    }
+}
 
 /// A word the caller types as it is is a string; one it must supply is a slot.
 #[derive(Debug, Serialize)]
@@ -27,6 +88,13 @@ use crate::domain::verdict::Verdict;
 pub enum WordWire {
     Text(String),
     Slot { slot: String },
+}
+
+fn word_wire(word: &Word) -> WordWire {
+    match word {
+        Word::Literal(text) | Word::SubjectWord(text) => WordWire::Text(text.clone()),
+        Word::Slot(param) => WordWire::Slot { slot: param.clone() },
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -50,8 +118,51 @@ pub enum ParamWire {
     },
 }
 
+fn param_wire(param: &Param) -> ParamWire {
+    match param {
+        Param::Positional {
+            name,
+            required,
+            help,
+            choices,
+        } => ParamWire::Positional {
+            choices: choices.clone(),
+            help: help.clone(),
+            kind: "positional",
+            name: name.clone(),
+            required: *required,
+        },
+        Param::Flagged {
+            name,
+            flag,
+            required,
+            takes_value,
+            help,
+            choices,
+        } => ParamWire::Flagged {
+            choices: choices.clone(),
+            flag: flag.clone(),
+            help: help.clone(),
+            kind: "option",
+            name: name.clone(),
+            required: *required,
+            takes_value: *takes_value,
+        },
+    }
+}
+
+fn argv_wire(words: &[Word]) -> Vec<WordWire> {
+    words.iter().map(word_wire).collect()
+}
+
+fn params_wire(params: &[Param]) -> Vec<ParamWire> {
+    params.iter().map(param_wire).collect()
+}
+
 /// A next step: one the running actor may take (`allowed`), one for another
-/// kind of actor, or (`Human`) one only a person may take.
+/// kind of actor, or one only a person may take, with the line to hand them
+/// (`HandOff`) or with none (`Human`). Which variant a step is decided in
+/// `step_wire` only.
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub enum StepWire {
@@ -74,7 +185,253 @@ pub enum StepWire {
         params: Vec<ParamWire>,
         transition: String,
     },
+    HandOff {
+        actor: String,
+        allowed: bool,
+        argv: Vec<WordWire>,
+        command: String,
+        effect: String,
+        hand_off: String,
+        needs: &'static str,
+        params: Vec<ParamWire>,
+        transition: String,
+    },
 }
+
+/// A step as it goes on the wire.
+pub fn step_wire(view: &StepView) -> StepWire {
+    let StepView {
+        command,
+        transition,
+        actor,
+        effect,
+        argv,
+        params,
+        access,
+    } = view;
+    let (command, transition, actor, effect) =
+        (command.clone(), transition.clone(), actor.clone(), effect.clone());
+    let (argv, params) = (argv_wire(argv), params_wire(params));
+    match access {
+        StepAccess::MayTake => StepWire::Plain {
+            actor,
+            allowed: true,
+            argv,
+            command,
+            effect,
+            params,
+            transition,
+        },
+        StepAccess::OtherActorStep => StepWire::Plain {
+            actor,
+            allowed: false,
+            argv,
+            command,
+            effect,
+            params,
+            transition,
+        },
+        StepAccess::HumanStep(HandOff::PersonLine(line)) => StepWire::HandOff {
+            actor,
+            allowed: false,
+            argv,
+            command,
+            effect,
+            hand_off: line.clone(),
+            needs: "human",
+            params,
+            transition,
+        },
+        StepAccess::HumanStep(HandOff::NoLaunch | HandOff::NoCommand) => StepWire::Human {
+            actor,
+            allowed: false,
+            argv,
+            command,
+            effect,
+            needs: "human",
+            params,
+            transition,
+        },
+    }
+}
+
+/// A step as JSON: the keys a caller has always read, and `argv` and `params`.
+pub fn step_json(view: &StepView) -> Value {
+    serde_json::to_value(step_wire(view)).expect("a step is always JSON")
+}
+
+// What `status` prints as its data.
+
+#[derive(Debug, Serialize)]
+struct SubjectStatusWire {
+    subject: String,
+    state: Option<String>,
+    next: Vec<StepWire>,
+}
+
+#[derive(Debug, Serialize)]
+struct StatusWire {
+    subjects: Vec<SubjectStatusWire>,
+    new: Vec<StepWire>,
+}
+
+/// What `status` prints as its data: each subject with its state and steps,
+/// and the steps that make a new subject.
+pub fn status_data(subjects: &[(String, Option<String>, Vec<StepView>)], new: &[StepView]) -> Data {
+    let wire = StatusWire {
+        subjects: subjects
+            .iter()
+            .map(|(subject, state, views)| SubjectStatusWire {
+                subject: subject.clone(),
+                state: state.clone(),
+                next: views.iter().map(step_wire).collect(),
+            })
+            .collect(),
+        new: new.iter().map(step_wire).collect(),
+    };
+    data_of(&serde_json::to_value(wire).expect("a status is always JSON"))
+}
+
+// What `guide` prints as its data: an app's contract.
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum HandOffWire {
+    PersonLine { text: String },
+    NoLaunch,
+    NoCommand,
+}
+
+fn hand_off_wire(handed: &HandOff) -> HandOffWire {
+    match handed {
+        HandOff::PersonLine(text) => HandOffWire::PersonLine { text: text.clone() },
+        HandOff::NoLaunch => HandOffWire::NoLaunch,
+        HandOff::NoCommand => HandOffWire::NoCommand,
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum WhoWire {
+    Open { actors: Vec<String> },
+    HumanOnly { hand_off: HandOffWire },
+}
+
+fn who_wire(who: &Who) -> WhoWire {
+    match who {
+        Who::Open { actors } => WhoWire::Open {
+            actors: actors.iter().map(|kind| kind.as_str().to_string()).collect(),
+        },
+        Who::HumanOnly { hand_off } => WhoWire::HumanOnly {
+            hand_off: hand_off_wire(hand_off),
+        },
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct TransitionWire {
+    #[serde(rename = "transition")]
+    name: String,
+    #[serde(rename = "from")]
+    from_states: Vec<String>,
+    #[serde(rename = "to")]
+    to_state: String,
+    argv: Vec<WordWire>,
+    params: Vec<ParamWire>,
+    taken_by: Vec<String>,
+    who: WhoWire,
+}
+
+/// A command of the app that takes no transition. `reads` is true when the
+/// command says it only reads.
+#[derive(Debug, Serialize)]
+struct OtherWire {
+    name: String,
+    help: String,
+    argv: Vec<WordWire>,
+    params: Vec<ParamWire>,
+    reads: bool,
+}
+
+fn other_wire(other: &OtherCommand) -> OtherWire {
+    OtherWire {
+        name: other.name.clone(),
+        help: other.help.clone(),
+        argv: argv_wire(&other.line.argv()),
+        params: params_wire(&other.line.params),
+        reads: other.reads,
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct ActorRuleWire {
+    env_var: &'static str,
+    ai_form: String,
+    human_form: String,
+}
+
+#[derive(Debug, Serialize)]
+struct LaunchWire {
+    entry: String,
+    root: String,
+}
+
+/// The one place an unknown launch becomes null on the wire.
+fn launch_wire(launch: &Launch) -> Option<LaunchWire> {
+    match launch {
+        Launch::Launched { root, .. } => Some(LaunchWire {
+            entry: launch.entry().unwrap_or_default().to_string(),
+            root: root.display().to_string(),
+        }),
+        Launch::NoLaunch => None,
+    }
+}
+
+/// An app's contract as `guide` prints it. It differs from `AppContract` in
+/// one way: the built-in commands that only read are not here, because the
+/// guide describes the app, not the framework.
+#[derive(Debug, Serialize)]
+struct ContractWire {
+    package: String,
+    summary: String,
+    states: Vec<String>,
+    transitions: Vec<TransitionWire>,
+    others: Vec<OtherWire>,
+    actor: ActorRuleWire,
+    launch: Option<LaunchWire>,
+}
+
+/// An app's contract as data: what `guide` prints.
+pub fn contract_data(contract: &AppContract) -> Data {
+    let wire = ContractWire {
+        package: contract.package.clone(),
+        summary: contract.summary.clone(),
+        states: contract.states.clone(),
+        transitions: contract
+            .transitions
+            .iter()
+            .map(|entry| TransitionWire {
+                name: entry.name.clone(),
+                from_states: entry.from_states.clone(),
+                to_state: entry.to_state.clone(),
+                argv: argv_wire(&entry.line.argv()),
+                params: params_wire(&entry.line.params),
+                taken_by: entry.taken_by.clone(),
+                who: who_wire(&entry.who),
+            })
+            .collect(),
+        others: contract.others.iter().map(other_wire).collect(),
+        actor: ActorRuleWire {
+            env_var: contract.actor.env_var,
+            ai_form: contract.actor.ai_form.clone(),
+            human_form: contract.actor.human_form.clone(),
+        },
+        launch: launch_wire(&contract.launch),
+    };
+    data_of(&serde_json::to_value(wire).expect("a contract is always JSON"))
+}
+
+// The envelope itself.
 
 #[derive(Debug, Serialize)]
 pub struct StateWire {
@@ -118,7 +475,8 @@ fn scalar_json(scalar: &Scalar) -> Value {
     }
 }
 
-fn data_json(data: &Data) -> Value {
+/// Command data as a JSON object; its keys are sorted.
+pub fn data_json(data: &Data) -> Value {
     let map: Map<String, Value> = data
         .pairs()
         .iter()
@@ -129,9 +487,42 @@ fn data_json(data: &Data) -> Value {
 
 fn value_json(value: &DataValue) -> Value {
     match value {
+        DataValue::Null => Value::Null,
         DataValue::Scalar(scalar) => scalar_json(scalar),
         DataValue::List(items) => Value::Array(items.iter().map(value_json).collect()),
         DataValue::Map(data) => data_json(data),
+    }
+}
+
+/// The value of command data that a JSON value holds.
+pub fn data_value(value: &Value) -> DataValue {
+    match value {
+        Value::Null => DataValue::Null,
+        Value::Bool(flag) => DataValue::Scalar(Scalar::Bool(*flag)),
+        Value::Number(number) => match number.as_i64() {
+            Some(int) => DataValue::Scalar(Scalar::Int(int)),
+            None => DataValue::Scalar(Scalar::Float(number.as_f64().unwrap_or(f64::NAN))),
+        },
+        Value::String(text) => DataValue::Scalar(Scalar::Str(text.clone())),
+        Value::Array(items) => DataValue::List(items.iter().map(data_value).collect()),
+        Value::Object(map) => DataValue::Map(data_from(map)),
+    }
+}
+
+fn data_from(map: &Map<String, Value>) -> Data {
+    Data::of(
+        map.iter()
+            .map(|(name, item)| (name.clone(), data_value(item))),
+    )
+}
+
+/// The command data a JSON object holds: the way a command whose data was made
+/// as JSON (a wire, a stored record) hands it to a run. Anything but an object
+/// holds no data.
+pub fn data_of(value: &Value) -> Data {
+    match value {
+        Value::Object(map) => data_from(map),
+        _ => Data::default(),
     }
 }
 
@@ -152,158 +543,10 @@ fn error_wire(error: &ErrorInfo) -> ErrorWire {
     }
 }
 
-/// The command that takes a step: its name, the subject it is for, the words
-/// to type and every argument it accepts.
-struct Line {
-    name: String,
-    subject: Option<String>,
-    words: Vec<WordWire>,
-    params: Vec<ParamWire>,
-}
-
-impl Line {
-    /// The short form people read: the name and, when there is one, the subject.
-    fn command(&self) -> String {
-        match &self.subject {
-            None => self.name.clone(),
-            Some(subject) => format!("{} {subject}", self.name),
-        }
-    }
-}
-
-fn param_wire(arg: &Arg) -> ParamWire {
-    let choices: Vec<String> = arg
-        .get_possible_values()
-        .iter()
-        .map(|value| value.get_name().to_string())
-        .collect();
-    let choices = if choices.is_empty() { None } else { Some(choices) };
-    let help = arg.get_help().map(|help| help.to_string()).unwrap_or_default();
-    let name = arg.get_id().as_str().to_string();
-    match arg.get_long() {
-        None => ParamWire::Positional {
-            choices,
-            help,
-            kind: "positional",
-            name,
-            required: arg.is_required_set(),
-        },
-        Some(long) => ParamWire::Flagged {
-            choices,
-            flag: format!("--{long}"),
-            help,
-            kind: "option",
-            name,
-            required: arg.is_required_set(),
-            takes_value: arg.get_action().takes_values(),
-        },
-    }
-}
-
-/// The command line that takes `step`: the first command tied to its
-/// transition. Its words are the positional arguments in the order they were
-/// declared, then the required options; a value that is the subject is the
-/// subject, any other is a slot for the caller to fill. A transition no
-/// command takes is named as it is, with no words.
-fn line_of(step: &NextStep, app: &AppSpec) -> Line {
-    let Some(command) = app.command_for(step.transition()) else {
-        return Line {
-            name: step.transition().to_string(),
-            subject: None,
-            words: Vec::new(),
-            params: Vec::new(),
-        };
-    };
-    let built = declared(command);
-    // A command with no subject argument has nowhere to put a subject id.
-    let dest = command.role().subject_arg();
-    let subject = if dest.is_some() { step.subject() } else { None };
-    let value = |arg: &Arg| match subject {
-        Some(subject) if dest == Some(arg.get_id().as_str()) => {
-            WordWire::Text(subject.to_string())
-        }
-        _ => WordWire::Slot {
-            slot: arg.get_id().as_str().to_string(),
-        },
-    };
-    let given: Vec<&Arg> = built
-        .get_arguments()
-        .filter(|arg| {
-            arg.is_required_set() || (dest == Some(arg.get_id().as_str()) && subject.is_some())
-        })
-        .collect();
-    let mut words: Vec<WordWire> = Vec::new();
-    for arg in given.iter().copied().filter(|arg| arg.get_long().is_none()) {
-        words.push(value(arg));
-    }
-    for arg in given.iter().copied() {
-        if let Some(long) = arg.get_long() {
-            words.push(WordWire::Text(format!("--{long}")));
-            if arg.get_action().takes_values() {
-                words.push(value(arg));
-            }
-        }
-    }
-    Line {
-        name: command.name().to_string(),
-        subject: subject.map(str::to_string),
-        words,
-        params: built.get_arguments().map(param_wire).collect(),
-    }
-}
-
-fn step_wire(step: &NextStep, app: &AppSpec) -> StepWire {
-    let line = line_of(step, app);
-    let command = line.command();
-    let Line {
-        name, words, params, ..
-    } = line;
-    let mut argv = vec![WordWire::Text(name)];
-    argv.extend(words);
-    let actor = match step.actors() {
-        [only] => only.as_str().to_string(),
-        _ => "any".to_string(),
-    };
-    let transition = step.transition().to_string();
-    let effect = step.effect().to_string();
-    match step.verdict() {
-        Verdict::Allowed => StepWire::Plain {
-            actor,
-            allowed: true,
-            argv,
-            command,
-            effect,
-            params,
-            transition,
-        },
-        // A step is listed only when the state fits, so `StateDiffers` is never
-        // one; it is written like a step for another kind of actor.
-        Verdict::NotForActor(_) | Verdict::StateDiffers(_) => StepWire::Plain {
-            actor,
-            allowed: false,
-            argv,
-            command,
-            effect,
-            params,
-            transition,
-        },
-        Verdict::NeedsHuman(_) => StepWire::Human {
-            actor,
-            allowed: false,
-            argv,
-            command,
-            effect,
-            needs: "human",
-            params,
-            transition,
-        },
-    }
-}
-
 /// The envelope of an outcome. A kind of result that has no text, data, state
 /// change or error writes its empty value (`""`, `{}`, `null`), so the
 /// envelope keeps one form whatever the result.
-pub fn to_wire(outcome: &Outcome, app: &AppSpec) -> EnvelopeWire {
+pub fn to_wire(outcome: &Outcome, specs: &[CommandSpec], launch: &Launch) -> EnvelopeWire {
     let empty = || Value::Object(Map::new());
     let (text, data, state, error) = match outcome.result() {
         RunResult::Ok(done) => (done.text().to_string(), data_json(done.data()), None, None),
@@ -332,7 +575,11 @@ pub fn to_wire(outcome: &Outcome, app: &AppSpec) -> EnvelopeWire {
         command: outcome.command().to_string(),
         data,
         error,
-        next: outcome.next().iter().map(|step| step_wire(step, app)).collect(),
+        next: outcome
+            .next()
+            .iter()
+            .map(|step| step_wire(&step_view(step, specs, launch)))
+            .collect(),
         record: outcome.record(),
         state,
         status: outcome.result().status().as_str(),
@@ -340,10 +587,65 @@ pub fn to_wire(outcome: &Outcome, app: &AppSpec) -> EnvelopeWire {
     }
 }
 
+/// The envelope as a JSON value; its objects keep their keys sorted.
+pub fn to_json(wire: &EnvelopeWire) -> Value {
+    serde_json::to_value(wire).expect("an envelope is always JSON")
+}
+
 /// R9: the envelope as one deterministic JSON object on one line: keys sorted,
 /// no spaces, non-ASCII text as it is.
 pub fn dumps(wire: &EnvelopeWire) -> String {
     // A `Value` keeps its keys in order, which sorts every object in it.
-    let value = serde_json::to_value(wire).expect("an envelope is always JSON");
-    value.to_string()
+    to_json(wire).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::apps::plan;
+    use crate::domain::actor::Actor;
+    use crate::domain::machine::next_steps;
+
+    fn views(state: Option<&str>, actor: &str, launch: &Launch) -> Vec<StepView> {
+        let app = plan::app().unwrap();
+        let actor = Actor::parse(actor).unwrap();
+        next_steps(app.machine(), state, &actor, Some("P-1"))
+            .iter()
+            .map(|step| step_view(step, &app.specs(), launch))
+            .collect()
+    }
+
+    #[test]
+    fn a_human_step_carries_its_hand_off_line_only_when_there_is_one() {
+        let launch = Launch::Launched {
+            program: vec!["/bin/plan".to_string()],
+            root: "/root".into(),
+        };
+        let with_line = step_json(&views(Some("proposed"), "ai:bot", &launch)[0]);
+        assert_eq!(with_line["needs"], "human");
+        assert_eq!(
+            with_line["hand_off"],
+            "cd /root && AGENTAPP_ACTOR=human:\"<name>\" /bin/plan approve P-1 --reason \"<reason>\""
+        );
+        let without = step_json(&views(Some("proposed"), "ai:bot", &Launch::NoLaunch)[0]);
+        assert_eq!(without["needs"], "human");
+        assert!(without.get("hand_off").is_none());
+    }
+
+    #[test]
+    fn a_step_the_actor_may_take_has_neither_needs_nor_hand_off() {
+        let step = step_json(&views(Some("proposed"), "human:alice", &Launch::NoLaunch)[0]);
+        assert_eq!(step["allowed"], true);
+        assert!(step.get("needs").is_none());
+        assert!(step.get("hand_off").is_none());
+    }
+
+    #[test]
+    fn json_data_reads_back_as_the_same_json() {
+        let value = json!({"a": null, "b": [1, 2.5, "x", {"c": true}], "d": {}});
+        assert_eq!(value_json(&DataValue::Map(data_of(&value))), value);
+        assert_eq!(data_of(&json!([1])), Data::default());
+    }
 }

@@ -1,12 +1,15 @@
 //! The commands of the viewpoint app. `propose`, `adopt`, `reject`, `revise`,
 //! `decline` and `retire` each take a transition of the viewpoint machine;
-//! `show`, `list`, `search`, `checklist` and `stats` only read, through
-//! `views::view_of` and `views::in_force`.
+//! `show`, `list`, `search`, `checklist` and `stats` take none and only read,
+//! through `views::view_of` and `views::in_force`. They do not say so in their
+//! role (`Role::Reads` is a promise by an app's author that the guide lists),
+//! as the Python viewpoint app does not.
 
 use clap::builder::PossibleValuesParser;
 use clap::{Arg, ArgMatches, Command as ClapCommand};
 
-use crate::adapter::cli::{Command, Role};
+use crate::adapter::cli::Command;
+use crate::adapter::contract::Role;
 use crate::app::run::Exec;
 use crate::apps::viewpoint::machine::{CHECK, State, TITLE, Transition};
 use crate::apps::viewpoint::views::{Broken, InForce, Summary, Viewpoint, in_force, view_of};
@@ -64,6 +67,10 @@ impl Command for Propose {
         "propose"
     }
 
+    fn help(&self) -> &'static str {
+        "Propose a review viewpoint (it is not in force until a human adopts it)."
+    }
+
     fn role(&self) -> Role {
         Role::Creates(Transition::Propose.rule())
     }
@@ -95,17 +102,26 @@ impl Command for Propose {
 pub struct Decide {
     name: &'static str,
     transition: Transition,
+    help: &'static str,
 }
 
 impl Decide {
-    pub fn new(name: &'static str, transition: Transition) -> Decide {
-        Decide { name, transition }
+    pub fn new(name: &'static str, transition: Transition, help: &'static str) -> Decide {
+        Decide {
+            name,
+            transition,
+            help,
+        }
     }
 }
 
 impl Command for Decide {
     fn name(&self) -> &'static str {
         self.name
+    }
+
+    fn help(&self) -> &'static str {
+        self.help
     }
 
     fn role(&self) -> Role {
@@ -138,6 +154,10 @@ pub struct Revise;
 impl Command for Revise {
     fn name(&self) -> &'static str {
         "revise"
+    }
+
+    fn help(&self) -> &'static str {
+        "Propose a new check for an active viewpoint; the current check stays in force until a human adopts it."
     }
 
     fn role(&self) -> Role {
@@ -176,8 +196,12 @@ impl Command for Show {
         "show"
     }
 
+    fn help(&self) -> &'static str {
+        "Show one viewpoint: its title, state, the check in force and any check proposed."
+    }
+
     fn role(&self) -> Role {
-        Role::Reads
+        Role::Plain
     }
 
     fn args(&self, command: ClapCommand) -> ClapCommand {
@@ -218,8 +242,12 @@ impl Command for List {
         "list"
     }
 
+    fn help(&self) -> &'static str {
+        "List the viewpoints with their id, title and state."
+    }
+
     fn role(&self) -> Role {
-        Role::Reads
+        Role::Plain
     }
 
     fn args(&self, command: ClapCommand) -> ClapCommand {
@@ -228,7 +256,8 @@ impl Command for List {
                 .long("state")
                 .value_parser(PossibleValuesParser::new(
                     State::ALL.iter().map(|state| state.as_str()),
-                )),
+                ))
+                .help("Only viewpoints in this state."),
         )
     }
 
@@ -282,8 +311,12 @@ impl Command for Search {
         "search"
     }
 
+    fn help(&self) -> &'static str {
+        "Find the viewpoints whose title or check contains the text (any case). Viewpoints that cannot be read are not searched and their ids listed."
+    }
+
     fn role(&self) -> Role {
-        Role::Reads
+        Role::Plain
     }
 
     fn args(&self, command: ClapCommand) -> ClapCommand {
@@ -339,8 +372,12 @@ impl Command for Checklist {
         "checklist"
     }
 
+    fn help(&self) -> &'static str {
+        "Print a Markdown checklist of the viewpoints in force, to paste into a review. Viewpoints that cannot be read are left out and their ids listed."
+    }
+
     fn role(&self) -> Role {
-        Role::Reads
+        Role::Plain
     }
 
     fn args(&self, command: ClapCommand) -> ClapCommand {
@@ -389,8 +426,12 @@ impl Command for Stats {
         "stats"
     }
 
+    fn help(&self) -> &'static str {
+        "Show how many viewpoints are in each state, the total and how many cannot be read."
+    }
+
     fn role(&self) -> Role {
-        Role::Reads
+        Role::Plain
     }
 
     fn args(&self, command: ClapCommand) -> ClapCommand {

@@ -205,6 +205,40 @@ pub fn allowed<'a>(
     result
 }
 
+/// The states and the transitions in the order work meets them: the
+/// transitions that create a subject first, then each state's outgoing
+/// transitions in turn, then whatever cannot be reached. Ties keep the order of
+/// the declaration.
+pub fn work_order(machine: &Machine) -> (Vec<&'static str>, Vec<&'static Rule>) {
+    let mut states: Vec<&'static str> = Vec::new();
+    let mut ordered: Vec<&'static Rule> = machine.rules.iter().filter(|rule| rule.creates()).collect();
+    let mut queue: std::collections::VecDeque<&'static str> =
+        ordered.iter().map(|rule| rule.to).collect();
+    while let Some(state) = queue.pop_front() {
+        if states.contains(&state) {
+            continue;
+        }
+        states.push(state);
+        for rule in machine.rules {
+            if rule.from.contains(&state) && !ordered.iter().any(|taken| taken.name == rule.name) {
+                ordered.push(rule);
+                queue.push_back(rule.to);
+            }
+        }
+    }
+    for rule in machine.rules {
+        if !ordered.iter().any(|taken| taken.name == rule.name) {
+            ordered.push(rule);
+        }
+    }
+    for state in machine.states {
+        if !states.contains(state) {
+            states.push(state);
+        }
+    }
+    (states, ordered)
+}
+
 /// The subject a run acts on, and its state.
 ///
 /// `state` is the subject's state folded from the ledger before the command
@@ -304,6 +338,7 @@ macro_rules! machine {
         }
 
         impl State {
+            #[allow(dead_code)]
             pub const ALL: &'static [State] = &[ $( State::$state ),+ ];
 
             pub const fn as_str(self) -> &'static str {
@@ -326,6 +361,7 @@ macro_rules! machine {
         }
 
         impl Transition {
+            #[allow(dead_code)]
             pub const ALL: &'static [Transition] = &[ $( Transition::$tr ),+ ];
 
             pub const fn as_str(self) -> &'static str {
@@ -509,6 +545,27 @@ mod tests {
         assert_eq!(steps[0].subject(), None);
         assert_eq!(steps[0].actors(), [ActorKind::Ai, ActorKind::Human]);
         assert_eq!(steps[0].effect(), "none -> draft");
+    }
+
+    #[test]
+    fn work_order_follows_the_work_and_ends_with_what_cannot_be_reached() {
+        let (states, rules) = work_order(plan::machine());
+        assert_eq!(states, ["draft", "proposed", "approved", "doing", "done"]);
+        let names: Vec<&str> = rules.iter().map(|rule| rule.name()).collect();
+        assert_eq!(names, ["new", "propose", "approve", "reject", "start", "done"]);
+
+        const STATES: &[&str] = &["a", "b", "c", "orphan"];
+        const RULES: &[Rule] = &[
+            Rule::new("late", &["b"], "c", &[ActorKind::Ai], &[]),
+            Rule::new("make", &[], "a", &[ActorKind::Ai], &[]),
+            Rule::new("step", &["a"], "b", &[ActorKind::Ai], &[]),
+            Rule::new("stray", &["orphan"], "a", &[ActorKind::Ai], &[]),
+        ];
+        let machine = Machine::new(STATES, RULES, Ids::GivenIds).unwrap();
+        let (states, rules) = work_order(&machine);
+        assert_eq!(states, ["a", "b", "c", "orphan"]);
+        let names: Vec<&str> = rules.iter().map(|rule| rule.name()).collect();
+        assert_eq!(names, ["make", "step", "late", "stray"]);
     }
 
     #[test]

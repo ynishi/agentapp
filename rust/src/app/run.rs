@@ -3,8 +3,9 @@
 //! `run` owns R5 (one exclusive transaction from reading to appending), R6
 //! (one call record per run, whatever the status), R7 (an app-changed record
 //! when the app's version differs from the last record's), R14 (a missing,
-//! broken or unreadable ledger makes the run unusable and nothing executes) and
-//! R10 (next steps from the state after the run).
+//! broken or unreadable ledger makes the run unusable and nothing executes,
+//! except for a run that reads the ledger raw, `Body::Raw`) and R10 (next
+//! steps from the state after the run).
 //!
 //! The caller resolves the command and its arguments into a `Call`: an error
 //! found before the lock was taken, a command with no transition, or a command
@@ -25,9 +26,10 @@ use crate::domain::actor::Actor;
 use crate::domain::fold::{fold, next_id, project};
 use crate::domain::machine::{AtSubject, Machine, Rule, judge, next_steps};
 use crate::domain::outcome::{
-    AppliedRun, Done, ErrorInfo, FailedRun, NextStep, Outcome, RefusedRun, RunResult, StateChange,
+    AppliedRun, Data, DataValue, Done, ErrorInfo, FailedRun, NextStep, Outcome, RefusedRun,
+    RunResult, StateChange,
 };
-use crate::domain::record::{Effect, Entry, Fields, Invocation, Record, TransitionRef};
+use crate::domain::record::{Effect, Entry, Fields, Invocation, Record, Scalar, TransitionRef};
 use crate::domain::verdict::Verdict;
 
 /// What an executor says its command did. A refusal and a state change are
@@ -62,6 +64,19 @@ pub enum LedgerUse {
     /// The ledger's directory is created before the lock is taken, so the
     /// command (`init`) can run where the ledger does not exist yet.
     Create,
+}
+
+/// What a raw executor gets: the actor, the ledger so far, and whether its
+/// chain holds. `run` is the one place that judges the chain (`chain::verify`);
+/// the executor reads the answer and judges nothing.
+pub type RawExecutor<'a> = Box<dyn Fn(&Actor, &[Record], &Verification) -> Exec + 'a>;
+
+/// Box a closure as a `RawExecutor`.
+pub fn raw_executor<'a, F>(work: F) -> RawExecutor<'a>
+where
+    F: Fn(&Actor, &[Record], &Verification) -> Exec + 'a,
+{
+    Box::new(work)
 }
 
 /// The kind of change a command with a transition makes. Each holds the
@@ -109,6 +124,14 @@ pub enum Body<'a> {
         execute: Executor<'a>,
         change: Change,
     },
+    /// A command with no transition that reads the ledger raw (`audit verify`).
+    /// R14 does not stop the run: the executor is given the records even when
+    /// their chain does not hold, and the verification of the chain. A ledger
+    /// that cannot be parsed never reaches the executor: the run is failed, with
+    /// the line number. Either way nothing is appended to a broken ledger,
+    /// because a record would be glued onto a bad line or extend a bad chain, so
+    /// such a run has no record number. A sound ledger is recorded as usual.
+    Raw { execute: RawExecutor<'a> },
 }
 
 /// One resolved run: the command, its arguments as recorded, and what to do.
@@ -244,15 +267,35 @@ fn locked(
     actor: &Actor,
     handle: &mut dyn LedgerHandle,
 ) -> Result<Outcome, LedgerError> {
-    let records = handle.records()?;
-    if let Verification::BrokenAt { seq } = chain::verify(&records, ports.codec) {
+    let reads_raw = matches!(call.body, Body::Raw { .. });
+    let records = match handle.records() {
+        Ok(records) => records,
+        Err(LedgerError::Broken { line, reason }) if reads_raw => {
+            return Ok(unreadable(&call.command, &actor.to_string(), line, &reason));
+        }
+        Err(error) => return Err(error),
+    };
+    // The one place the chain is judged; a raw executor is handed the answer.
+    let verification = chain::verify(&records, ports.codec);
+    if let (Verification::BrokenAt { seq }, false) = (verification, reads_raw) {
         return Ok(unusable(
             &call.command,
             &actor.to_string(),
             broken_info(format!("record {seq} does not match its hash chain")),
         ));
     }
-    let decision = decide(call, actor, &records);
+    let decision = decide(call, actor, &records, &verification);
+    if verification != Verification::Sound {
+        // A broken ledger is read, never appended to: no record, no next steps.
+        let (Decision::Applied { result, .. } | Decision::Stayed { result, .. }) = decision;
+        return Ok(Outcome::new(
+            call.command.as_str(),
+            actor.to_string(),
+            result,
+            Vec::new(),
+            None,
+        ));
+    }
     let seq = append(handle, &records, call, actor, ports, &decision)?;
     let next = next_of(&decision, machine, actor);
     let (Decision::Applied { result, .. } | Decision::Stayed { result, .. }) = decision;
@@ -263,6 +306,26 @@ fn locked(
         next,
         Some(seq),
     ))
+}
+
+/// A raw run on a ledger with a line that is not a record: failed, with the
+/// number of the line, and nothing appended.
+fn unreadable(command: &str, actor: &str, line: usize, reason: &str) -> Outcome {
+    let error = ErrorInfo::new(
+        format!("the ledger cannot be read: line {line} is not a record"),
+        reason,
+        "repair the ledger before anything else",
+    )
+    .with_dont(&["do not delete or edit the ledger to get past this"]);
+    let data = Data::of([
+        (
+            "broken_line",
+            DataValue::Scalar(Scalar::Int(i64::try_from(line).unwrap_or(i64::MAX))),
+        ),
+        ("ok", DataValue::Scalar(Scalar::Bool(false))),
+    ]);
+    let failed = RunResult::Failed(FailedRun::new(error, 1, data, ""));
+    Outcome::new(command, actor, failed, Vec::new(), None)
 }
 
 /// R10: the steps after the run, for the subject it applied a transition to or named.
@@ -285,14 +348,20 @@ fn stayed(result: RunResult, at: Option<AtSubject>) -> Decision {
     Decision::Stayed { result, at }
 }
 
-fn decide(call: &Call, actor: &Actor, records: &[Record]) -> Decision {
+/// What a command with no transition did, as the run's decision.
+fn without_transition(executed: Exec) -> Decision {
+    match executed {
+        Exec::Done(done) => stayed(RunResult::Ok(done), None),
+        Exec::Failed(failed) => stayed(RunResult::Failed(failed), None),
+        Exec::Unusable(error) => stayed(RunResult::Unusable(error), None),
+    }
+}
+
+fn decide(call: &Call, actor: &Actor, records: &[Record], verification: &Verification) -> Decision {
     match &call.body {
         Body::Unresolved(problem) => stayed(RunResult::Unusable(problem.clone()), None),
-        Body::Plain { execute, .. } => match execute(actor, None, records) {
-            Exec::Done(done) => stayed(RunResult::Ok(done), None),
-            Exec::Failed(failed) => stayed(RunResult::Failed(failed), None),
-            Exec::Unusable(error) => stayed(RunResult::Unusable(error), None),
-        },
+        Body::Plain { execute, .. } => without_transition(execute(actor, None, records)),
+        Body::Raw { execute } => without_transition(execute(actor, records, verification)),
         Body::Changing { execute, change } => {
             decide_change(&call.command, execute, change, actor, records)
         }
@@ -465,14 +534,32 @@ mod tests {
 
     struct MemLedger {
         records: RefCell<Vec<Record>>,
+        /// The line that cannot be parsed, if the ledger has one.
+        unreadable: Option<usize>,
+    }
+
+    impl MemLedger {
+        fn of(records: Vec<Record>) -> MemLedger {
+            MemLedger {
+                records: RefCell::new(records),
+                unreadable: None,
+            }
+        }
     }
 
     struct MemHandle<'a> {
         records: &'a RefCell<Vec<Record>>,
+        unreadable: Option<usize>,
     }
 
     impl LedgerHandle for MemHandle<'_> {
         fn records(&mut self) -> Result<Vec<Record>, LedgerError> {
+            if let Some(line) = self.unreadable {
+                return Err(LedgerError::Broken {
+                    line,
+                    reason: "not JSON".to_string(),
+                });
+            }
             Ok(self.records.borrow().clone())
         }
 
@@ -497,6 +584,7 @@ mod tests {
         ) -> Result<Outcome, LedgerError> {
             work(&mut MemHandle {
                 records: &self.records,
+                unreadable: self.unreadable,
             })
         }
     }
@@ -529,9 +617,7 @@ mod tests {
 
     #[test]
     fn a_run_started_inside_a_run_is_answered_unusable_at_once() {
-        let ledger = MemLedger {
-            records: RefCell::new(Vec::new()),
-        };
+        let ledger = MemLedger::of(Vec::new());
         let ports = Ports {
             ledger: &ledger,
             clock: &Fixed,
@@ -570,5 +656,125 @@ mod tests {
         // The mark is gone once the outer run ends: another run goes through.
         let again = run(&outer, machine(), &ports);
         assert_eq!(again.record(), Some(2));
+    }
+
+    fn call_entry() -> Entry {
+        Entry::Call {
+            invocation: Invocation::new("ai:bot", "hello", Vec::new(), "t", "v"),
+            effect: Effect::Unapplied(crate::domain::record::Status::Ok),
+        }
+    }
+
+    /// Two records of which the second carries a hash that is not its own.
+    fn broken_chain() -> Vec<Record> {
+        let first = chain::append(&[], call_entry(), &Fixed);
+        let second = Record::seal(2, first.hash().to_string(), call_entry(), "forged".to_string());
+        vec![first, second]
+    }
+
+    /// A command that reads the ledger on a sound one only, and notes how many records it saw.
+    fn reading(seen: &Cell<usize>) -> Call<'_> {
+        Call {
+            command: "read".to_string(),
+            args: Vec::new(),
+            body: Body::Plain {
+                execute: executor(move |_actor, _at, records| {
+                    seen.set(records.len());
+                    Exec::Done(Done::default())
+                }),
+                ledger: LedgerUse::Sound,
+            },
+        }
+    }
+
+    /// A command that reads the ledger raw, and notes how many records it saw
+    /// and what it was told of the chain.
+    fn reading_raw<'a>(
+        seen: &'a Cell<usize>,
+        told: &'a Cell<Option<Verification>>,
+    ) -> Call<'a> {
+        Call {
+            command: "read".to_string(),
+            args: Vec::new(),
+            body: Body::Raw {
+                execute: raw_executor(move |_actor, records, verification| {
+                    seen.set(records.len());
+                    told.set(Some(*verification));
+                    Exec::Done(Done::default())
+                }),
+            },
+        }
+    }
+
+    fn ports_of(ledger: &MemLedger) -> Ports<'_> {
+        Ports {
+            ledger,
+            clock: &Fixed,
+            version: &Fixed,
+            actors: &Fixed,
+            codec: &Fixed,
+        }
+    }
+
+    #[test]
+    fn a_raw_run_reads_a_broken_chain_and_appends_nothing() {
+        let ledger = MemLedger::of(broken_chain());
+        let (seen, told) = (Cell::new(0), Cell::new(None));
+        let outcome = run(&reading_raw(&seen, &told), machine(), &ports_of(&ledger));
+        assert!(matches!(outcome.result(), RunResult::Ok(_)));
+        assert_eq!(seen.get(), 2);
+        // The executor is told where the chain breaks, and judges nothing.
+        assert_eq!(told.get(), Some(Verification::BrokenAt { seq: 2 }));
+        assert_eq!(outcome.record(), None);
+        assert!(outcome.next().is_empty());
+        assert_eq!(ledger.records.borrow().len(), 2);
+    }
+
+    #[test]
+    fn a_sound_run_on_the_same_broken_chain_is_unusable_and_runs_nothing() {
+        let ledger = MemLedger::of(broken_chain());
+        let seen = Cell::new(0);
+        let outcome = run(&reading(&seen), machine(), &ports_of(&ledger));
+        assert!(matches!(outcome.result(), RunResult::Unusable(_)));
+        assert_eq!(seen.get(), 0);
+        assert_eq!(ledger.records.borrow().len(), 2);
+    }
+
+    #[test]
+    fn a_raw_run_on_a_sound_ledger_is_recorded_as_usual() {
+        let first = chain::append(&[], call_entry(), &Fixed);
+        let ledger = MemLedger::of(vec![first]);
+        let (seen, told) = (Cell::new(0), Cell::new(None));
+        let outcome = run(&reading_raw(&seen, &told), machine(), &ports_of(&ledger));
+        assert!(matches!(outcome.result(), RunResult::Ok(_)));
+        assert_eq!(told.get(), Some(Verification::Sound));
+        assert_eq!(outcome.record(), Some(2));
+        assert_eq!(ledger.records.borrow().len(), 2);
+    }
+
+    #[test]
+    fn a_raw_run_on_an_unparsable_ledger_fails_with_the_line_and_appends_nothing() {
+        let mut ledger = MemLedger::of(Vec::new());
+        ledger.unreadable = Some(3);
+        let (seen, told) = (Cell::new(0), Cell::new(None));
+        let outcome = run(&reading_raw(&seen, &told), machine(), &ports_of(&ledger));
+        match outcome.result() {
+            RunResult::Failed(failed) => {
+                assert_eq!(failed.error().what(), "the ledger cannot be read: line 3 is not a record");
+                assert_eq!(failed.returncode(), 1);
+                assert_eq!(
+                    failed.data().pairs().get("broken_line"),
+                    Some(&DataValue::Scalar(Scalar::Int(3)))
+                );
+            }
+            other => panic!("expected failed, got {other:?}"),
+        }
+        assert_eq!(seen.get(), 0);
+        assert_eq!(told.get(), None);
+        assert_eq!(outcome.record(), None);
+        assert!(ledger.records.borrow().is_empty());
+        // Any other kind of run is unusable on it.
+        let sound = run(&reading(&seen), machine(), &ports_of(&ledger));
+        assert!(matches!(sound.result(), RunResult::Unusable(_)));
     }
 }
