@@ -279,6 +279,14 @@ impl Record {
     pub fn hash(&self) -> &str {
         &self.hash
     }
+
+    /// The app version this record was written under.
+    pub fn app_version(&self) -> &str {
+        match &self.entry {
+            Entry::Call { invocation, .. } => invocation.app_version(),
+            Entry::AppChanged { app_version, .. } => app_version,
+        }
+    }
 }
 
 #[cfg(test)]
