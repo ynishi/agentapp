@@ -125,6 +125,7 @@ python/plan/         the sample app
 python/viewpoint/    the second sample app
 python/tests/        tests, run with unittest
 python/test.py       the test runner
+rust/                a Rust implementation, in progress: so far the domain and the ledger's stored form
 conformance/golden/  the output the framework must give, byte for byte (read by the tests)
 site/                the project site (Hugo), published to GitHub Pages
 books/               requirements, decisions and verifications (whyshelf books)
@@ -136,7 +137,7 @@ It needs Python 3.11 or newer and the standard library only. It is not a pip pac
 ## Running the tests
 
 ```sh
-just test     # python3 -I python/test.py
+just test     # python3 -I python/test.py, then cargo test --manifest-path rust/Cargo.toml
 just check    # the tests, and the checks of the books (needs whyshelf)
 ```
 
