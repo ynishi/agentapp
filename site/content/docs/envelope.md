@@ -56,7 +56,7 @@ Six commands come with the framework. An app cannot replace them, and none of th
 
 ### Write the contract with emit
 
-`emit <skill|agents|hook>` writes no file. The content is in the envelope's `data`, under `filename`, `content`, `notes` and `settings`, and `text` says where to put it. `settings` is the entry of `settings.json` that runs a hook. It is `null` for the skill and the section. `emit` does not write `settings.json`, so you merge the entry in yourself. Take the content with `jq`:
+`emit <skill|agents|hook>` writes no file. The content is in the envelope's `data`, under `filename`, `content`, `notes` and `settings`, and `text` says where to put it. `settings` is the entry of `settings.json` that runs a hook. The value is `null` for the skill and the section. `emit` does not write `settings.json`, so you merge the entry in yourself. Take the content with `jq`:
 
 ```sh
 $plan emit skill | jq -r .data.content

@@ -15,7 +15,7 @@ layout: hextra-home
 
 <div class="hx:mb-12">
 {{< hextra/hero-subtitle >}}
-  agentapp is a prototype of a command-line framework for AI agents. You write each command in the shape of a Django management command. The framework adds one JSON answer per run, a state machine in which some steps need a person, and a ledger that records every run.
+  agentapp is a prototype of a command-line framework for AI agents. It has two implementations, one in Python and a prototype in Rust. The framework adds one JSON answer per run, a state machine in which some steps need a person, and a ledger that records every run. In Python, you write each command in the shape of a Django management command.
 {{< /hextra/hero-subtitle >}}
 </div>
 
@@ -29,8 +29,12 @@ An agent runs the commands of an app. When a step needs a person, such as approv
 
 {{< hextra/feature-grid >}}
   {{< hextra/feature-card
-    title="Django-shaped commands"
-    subtitle="A command is a file in `management/commands/` with a `Command` class and a `handle()` method. An agent can write one from what it already knows about Django."
+    title="Django-shaped commands (Python)"
+    subtitle="In the Python implementation, a command is a file in `management/commands/` with a `Command` class and a `handle()` method. An agent can write one from what it already knows about Django."
+  >}}
+  {{< hextra/feature-card
+    title="A Rust implementation with a scaffold"
+    subtitle="The Rust prototype gives the same envelope and ledger. A command is a type that implements the `Command` trait, and `agentapp new` and `agentapp add` write an app and its commands."
   >}}
   {{< hextra/feature-card
     title="One envelope per run"
@@ -56,7 +60,7 @@ An agent runs the commands of an app. When a step needs a person, such as approv
 
 ## Why commands have a familiar shape
 
-A coding agent already knows Django's management commands: `class Command(BaseCommand)`, `add_arguments`, `handle`. An app written in that shape needs no new vocabulary. A command with no framework-specific names runs unchanged, and what it writes with `self.stdout` ends up in the `text` of the envelope. The framework adds two names, the `for_ai` decorator and the `self.ai` attribute.
+This section is about the Python implementation. A coding agent already knows Django's management commands: `class Command(BaseCommand)`, `add_arguments`, `handle`. An app written in that shape needs no new vocabulary. A command with no framework-specific names runs unchanged, and what it writes with `self.stdout` ends up in the `text` of the envelope. The framework adds two names, the `for_ai` decorator and the `self.ai` attribute.
 
 ## Why a human signs off
 
@@ -66,7 +70,9 @@ The actor is a claim the caller makes with the `AGENTAPP_ACTOR` environment vari
 
 ## Status
 
-agentapp is a prototype. The framework and two sample apps run end to end, but nothing here is stable. It needs Python 3.11 or newer and the standard library only. It has no install step.
+agentapp is a prototype. The framework and two sample apps run end to end, but nothing here is stable. It has two implementations of the same framework. The Python one needs Python 3.11 or newer and the standard library only, and it has no install step. The Rust one is a prototype that you vendor, and it needs a Rust toolchain. See [the Rust implementation](docs/rust).
+
+The [roadmap](docs/roadmap) lists what the project may do next, with no dates.
 
 ## Try it
 
