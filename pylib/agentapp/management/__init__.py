@@ -41,14 +41,14 @@ from agentapp.app.run import (
     Changing,
     Creates,
     CreatesNamed,
-    Executor,
     Moves,
     Plain,
+    TiedExecutor,
     Unresolved,
     run,
 )
 from agentapp.domain.actor import Actor
-from agentapp.domain.machine import Machine
+from agentapp.domain.machine import AtSubject, Machine, NoSubject
 from agentapp.domain.outcome import (
     AppliedRun,
     Done,
@@ -86,12 +86,18 @@ from agentapp.management.envelope import dumps, envelope
 from agentapp.management.registry import (
     BUILTIN_NAMES,
     CommandSpec,
+    CreatesBy,
     Discovery,
+    FromArgument,
+    FromArgumentOrMachine,
+    FromMachine,
+    MovesBy,
     TiedTo,
     TiedToMissing,
     discover,
     load_command_class,
     quiet,
+    subject_dest,
 )
 
 __all__ = [
@@ -294,10 +300,14 @@ def _prepare_resolved(
         return read
     parsed = read.options
 
-    def execute(
-        actor: Actor, state: str | None, records: tuple[Record, ...]
+    def execute(actor: Actor, records: tuple[Record, ...]) -> Done | FailedRun | UnusableRun:
+        context = AiContext(actor, NoSubject(), records)
+        return adapt.execute(spec, command, parsed, context, box, echo_errors)
+
+    def execute_tied(
+        actor: Actor, target: AtSubject, records: tuple[Record, ...]
     ) -> Done | FailedRun | UnusableRun:
-        context = AiContext(actor, state, records)
+        context = AiContext(actor, target, records)
         return adapt.execute(spec, command, parsed, context, box, echo_errors)
 
     body: Unresolved | Plain | Changing
@@ -305,22 +315,30 @@ def _prepare_resolved(
         case Unmarked() | Marked():
             body = Plain(execute)
         case TiedTo() | TiedToMissing() as tied:
-            flag = next(
-                (a.flags[0] for a in spec.arguments
-                 if isinstance(tied.subject, SubjectArg) and a.dest == tied.subject.dest and a.flags),
-                None,
-            )
-            body = _tied_body(name, tied, read, execute, flag)
+            dest = subject_dest(spec)
+            flag = next((a.flags[0] for a in spec.arguments if a.dest == dest and a.flags), None)
+            body = _tied_body(name, tied, read, execute_tied, flag)
         case unknown:
             assert_never(unknown)
     return _Prepared(Call(name, record_args, body), box)
+
+
+def _given_id(name: str, read: Parsed, dest: str) -> str | Unresolved:
+    """The id the caller gave in the argument ``dest``: ``''`` when it gave none or an empty one."""
+    value = read.options.get(dest)
+    if isinstance(value, (list, tuple, set, frozenset, dict)):
+        # Discovery refuses a subject argument parsed into a list, but a
+        # keyword from code (or a ``type=``) can still give one: one id
+        # names one subject, and the text of a list names none.
+        return Unresolved(adapt.subject_not_one_error(name, dest))
+    return "" if value is None else str(value)
 
 
 def _tied_body(
     name: str,
     tied: TiedTo | TiedToMissing,
     read: Parsed,
-    execute: Executor,
+    execute: TiedExecutor,
     subject_flag: str | None = None,
 ) -> Unresolved | Changing:
     """The one place that decides what a tied command changes, in this order.
@@ -328,15 +346,19 @@ def _tied_body(
     The transition first: discovery has already looked it up by name, so a
     ``TiedToMissing`` is the machine lacking it, and that is reported before
     anything else. Then the kept values (the transition's ``keeps``;
-    ``Fields.of`` judges them), then the subject value, then which kind of
-    change it is. ``subject_flag`` is the option string of the subject argument
-    (``None`` for a positional one), for the error that asks the caller for the
-    id.
+    ``Fields.of`` judges them), then the id the caller gave, fitted to how
+    discovery decided the command gets its subject (``way``). ``subject_flag``
+    is the option string of the subject argument (``None`` for a positional
+    one), for the error that asks the caller for the id.
+
+    An empty id names no subject: it is as if it were not given. A subject ''
+    would never be found again (``fold`` is skipped for it), so it could be
+    created twice.
     """
     match tied:
         case TiedToMissing(name=missing):
             return Unresolved(adapt.missing_transition_error(name, missing))
-        case TiedTo(transition=transition):
+        case TiedTo(transition=transition, way=way):
             pass
         case unknown:
             assert_never(unknown)
@@ -344,36 +366,38 @@ def _tied_body(
         fields = Fields.of({kept: read.values.get(kept) for kept in transition.keeps})
     except FieldError as exc:  # whether a value may be kept is Fields.of's call, not ours
         return Unresolved(adapt.fields_error(name, exc))
-    match tied.subject:
-        case SubjectArg(dest=dest):
-            value = read.options.get(dest)
-            if isinstance(value, (list, tuple, set, frozenset, dict)):
-                # Discovery refuses a subject argument parsed into a list, but a
-                # keyword from code (or a ``type=``) can still give one: one id
-                # names one subject, and the text of a list names none.
-                return Unresolved(adapt.subject_not_one_error(name, dest))
-        case NoSubjectArg():
-            value = None
+    change: Change
+    match way:
+        case MovesBy(subject=NoSubjectArg()):
+            return Unresolved(adapt.no_subject_error(name, transition.name))
+        case MovesBy(subject=SubjectArg(dest=dest)):
+            given = _given_id(name, read, dest)
+            if isinstance(given, Unresolved):
+                return given
+            if not given:
+                return Unresolved(adapt.subject_not_given_error(name, dest, subject_flag))
+            change = Moves(transition, given, fields)
+        case CreatesBy(new_id=FromArgument(dest=dest)):
+            given = _given_id(name, read, dest)
+            if isinstance(given, Unresolved):
+                return given
+            if not given:
+                # Nothing gives this command's new id but the caller: the
+                # caller's to fix, not the app's.
+                return Unresolved(adapt.new_id_not_given_error(name, dest, subject_flag))
+            change = CreatesNamed(transition, given, fields)
+        case CreatesBy(new_id=FromMachine(ids=ids)):
+            change = Creates(transition, ids, fields)
+        case CreatesBy(new_id=FromArgumentOrMachine(dest=dest, ids=ids)):
+            given = _given_id(name, read, dest)
+            if isinstance(given, Unresolved):
+                return given
+            change = (
+                CreatesNamed(transition, given, fields) if given
+                else Creates(transition, ids, fields)
+            )
         case unknown:
             assert_never(unknown)
-    subject = None if value is None else str(value)
-    change: Change
-    if transition.creates:
-        # An empty id names no subject: the command names the new one in its
-        # data, as when the argument is not given. A subject '' would never be
-        # found again (``fold`` is skipped for it), so it could be created twice.
-        change = (
-            CreatesNamed(transition, subject, fields) if subject
-            else Creates(transition, fields)
-        )
-    elif subject:
-        change = Moves(transition, subject, fields)
-    elif isinstance(tied.subject, SubjectArg):
-        # The command has the argument, and the caller left it out or gave an
-        # empty id: the caller's to fix, not the app's.
-        return Unresolved(adapt.subject_not_given_error(name, tied.subject.dest, subject_flag))
-    else:
-        return Unresolved(adapt.no_subject_error(name, transition.name))
     return Changing(execute, change)
 
 

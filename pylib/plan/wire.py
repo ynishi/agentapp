@@ -21,6 +21,5 @@ class Decision:
 
 @dataclass(frozen=True)
 class Created:
-    # The framework reads the new subject's id from this key.
     subject: str
     title: str

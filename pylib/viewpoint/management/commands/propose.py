@@ -15,5 +15,5 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         return asdict(
-            NewViewpoint(self.ai.next_id("V"), options[machine.TITLE], options[machine.CHECK])
+            NewViewpoint(self.ai.subject, options[machine.TITLE], options[machine.CHECK])
         )

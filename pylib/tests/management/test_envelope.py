@@ -43,7 +43,7 @@ from agentapp.management.envelope import (
     step_wire,
     to_wire,
 )
-from agentapp.management.registry import ArgumentSpec, CommandSpec, TiedTo
+from agentapp.management.registry import ArgumentSpec, CommandSpec, MovesBy, TiedTo
 from tests.runapps import HUMAN, RunAppCase
 
 LAUNCH = Launch(Path("/work/app/manage.py"), Path("/work/app"))
@@ -56,7 +56,7 @@ APPROVE = CommandSpec(
         ArgumentSpec("force", ("--force",), False, "skip checks", False, None),
     ), TiedTo(
         Transition("approve", ("proposed",), "approved", frozenset({ActorKind.HUMAN})),
-        SubjectArg("plan_id"),
+        MovesBy(SubjectArg("plan_id")),
     ),
 )
 SPECS = {"approve": APPROVE}

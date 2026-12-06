@@ -4,6 +4,7 @@ import io
 import unittest
 
 from agentapp.domain.actor import DEFAULT_ACTOR
+from agentapp.domain.machine import AtSubject, NoSubject
 from agentapp.domain.outcome import Status
 from agentapp.domain.record import Fields, TransitionRef, make_record
 from agentapp.management.base import (
@@ -258,19 +259,29 @@ class MarkerTest(unittest.TestCase):
     def test_ai_subjects_fold_the_records_by_id(self) -> None:
         ref = TransitionRef("V-1", "propose", None, "proposed", Fields.of({"title": "T"}))
         record = make_record([], call(invocation("propose"), Status.OK, ref))
-        context = AiContext(DEFAULT_ACTOR, None, (record,))
+        context = AiContext(DEFAULT_ACTOR, NoSubject(), (record,))
         self.assertEqual(list(context.subjects), ["V-1"])
         self.assertEqual(context.subjects["V-1"].state, "proposed")
         self.assertEqual(context.subjects["V-1"].last_kept.get("title"), "T")
         with self.assertRaises(TypeError):
             context.subjects["V-2"] = context.subjects["V-1"]  # type: ignore[index]
-        self.assertEqual(AiContext(DEFAULT_ACTOR, None, ()).subjects, {})
+        self.assertEqual(AiContext(DEFAULT_ACTOR, NoSubject(), ()).subjects, {})
+
+    def test_ai_subject_and_state_come_from_the_subject_the_run_acts_on(self) -> None:
+        at = AiContext(DEFAULT_ACTOR, AtSubject("P-1", "draft"), ())
+        self.assertEqual((at.subject, at.state), ("P-1", "draft"))
+        new = AiContext(DEFAULT_ACTOR, AtSubject("P-2", None), ())
+        self.assertEqual((new.subject, new.state), ("P-2", None))
+        none = AiContext(DEFAULT_ACTOR, NoSubject(), ())
+        self.assertIsNone(none.state)
+        with self.assertRaises(RuntimeError):
+            none.subject
 
     def test_ai_is_read_only_and_set_by_the_run(self) -> None:
         command = Greeter()
         with self.assertRaises(RuntimeError):
             command.ai
-        context = AiContext(DEFAULT_ACTOR, "draft", ())
+        context = AiContext(DEFAULT_ACTOR, AtSubject("P-1", "draft"), ())
         command.attach_ai(context)
         self.assertEqual(command.ai.state, "draft")
         with self.assertRaises(AttributeError):

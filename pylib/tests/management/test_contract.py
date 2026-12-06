@@ -19,7 +19,7 @@ from agentapp.management.contract import (
     command_line,
     hand_off,
 )
-from agentapp.management.registry import ArgumentSpec, CommandSpec, TiedTo
+from agentapp.management.registry import ArgumentSpec, CommandSpec, MovesBy, TiedTo
 
 
 def positional(dest: str, required: bool = True, choices: tuple[str, ...] | None = None) -> ArgumentSpec:
@@ -41,7 +41,7 @@ def command(
 ) -> CommandSpec:
     subject = NoSubjectArg() if subject_arg is None else SubjectArg(subject_arg)
     taken = Transition(transition, ("a",), "b", frozenset({ActorKind.AI}))
-    return CommandSpec(name, "", arguments, TiedTo(taken, subject))
+    return CommandSpec(name, "", arguments, TiedTo(taken, MovesBy(subject)))
 
 
 def specs(*found: CommandSpec) -> dict[str, CommandSpec]:

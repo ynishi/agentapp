@@ -17,9 +17,10 @@ from agentapp.app.run import (
     Plain,
     Unresolved,
 )
+from agentapp.domain.machine import Numbered
 from agentapp.domain.outcome import Status
 from agentapp.domain.record import CallEntry, Unapplied, applied, stored
-from tests.runapps import RunAppCase
+from tests.runapps import MACHINE_PY, RunAppCase
 
 
 class RefusalTest(RunAppCase):
@@ -179,12 +180,13 @@ class CallBodyTest(RunAppCase):
         self.assertIsInstance(change, CreatesNamed)
         self.assertEqual((change.transition.name, change.subject), ("new", "P-1"))  # type: ignore[union-attr]
 
-    def test_a_creating_transition_without_one_leaves_the_subject_to_the_command(self) -> None:
+    def test_a_creating_transition_without_one_leaves_the_subject_to_the_framework(self) -> None:
         change = self.change("spawn")
         self.assertIsInstance(change, Creates)
         self.assertEqual(change.transition.name, "new")
+        self.assertEqual(change.ids, Numbered("S"))  # type: ignore[union-attr]
 
-    def test_an_empty_subject_id_leaves_a_new_subject_to_the_command(self) -> None:
+    def test_an_empty_subject_id_leaves_a_new_subject_to_the_framework(self) -> None:
         """An empty id names no subject, so a subject '' is never created (or re-created)."""
         self.add_command("mint", (
             "from agentapp.management.base import BaseCommand, for_ai\n"
@@ -193,14 +195,69 @@ class CallBodyTest(RunAppCase):
             "    def add_arguments(self, parser):\n"
             "        parser.add_argument('--plan-id', dest='plan_id')\n"
             "    def handle(self, *args, **options):\n"
-            "        return {'subject': options['plan_id'] or 'M-1'}\n"
+            "        return {'subject': self.ai.subject}\n"
         ))
-        self.assertIsInstance(self.change("mint", "--plan-id", ""), Creates)
+        change = self.change("mint", "--plan-id", "")
+        self.assertIsInstance(change, Creates)
+        self.assertEqual(change.ids, Numbered("S"))  # type: ignore[union-attr]
         self.assertEqual(self.cli("mint", "--plan-id", "").envelope["status"], "ok")
-        self.assertEqual(self.cli("mint", "--plan-id", "").envelope["status"], "unusable")
-        self.assertEqual(self.cli("new", "").envelope["status"], "unusable")
+        self.assertEqual(self.cli("mint", "--plan-id", "").envelope["status"], "ok")
+        self.assertEqual(self.cli("new", "").envelope["status"], "ok")
         subjects = [s.ref.subject for s in applied(self.ledger.stored)]
-        self.assertEqual(subjects, ["M-1"])
+        self.assertEqual(subjects, ["S-1", "S-2", "S-3"])
+
+    def given_ids_machine(self) -> None:
+        """Make the app's machine one that never numbers a new subject (``GivenIds``)."""
+        given = MACHINE_PY.replace('    ids=Numbered("S"),\n', "")
+        self.assertNotEqual(given, MACHINE_PY)
+        (self.root / self.package / "machine.py").write_text(given)
+
+    def test_a_creating_command_with_an_empty_id_asks_the_caller_when_the_machine_gives_no_ids(
+        self,
+    ) -> None:
+        """With ``GivenIds`` an empty id has nothing to fall back on: the caller is told to give one."""
+        self.given_ids_machine()
+        envelope = self.cli("new", "").envelope
+        self.assertEqual(envelope["status"], "unusable")
+        self.assertIn("needs the id of the subject", envelope["error"]["what"])
+        self.assertIn("an id that no subject has yet", envelope["error"]["fix"])
+        self.assertEqual(envelope["next"], [])
+        self.assertEqual(self.cli("new", "P-1").envelope["status"], "ok")
+        self.assertEqual([s.ref.subject for s in applied(self.ledger.stored)], ["P-1"])
+
+    def test_the_line_shown_for_a_creating_command_asks_for_its_id_when_the_machine_gives_no_ids(
+        self,
+    ) -> None:
+        """``mint`` takes its id from an optional flag; with ``GivenIds`` the line shown must carry it."""
+        self.given_ids_machine()
+        self.add_command("mint", (
+            "from agentapp.management.base import BaseCommand, for_ai\n"
+            "@for_ai(transition='new', subject='plan_id')\n"
+            "class Command(BaseCommand):\n"
+            "    def add_arguments(self, parser):\n"
+            "        parser.add_argument('--plan-id', dest='plan_id')\n"
+            "    def handle(self, *args, **options):\n"
+            "        return {}\n"
+        ))
+        new = self.cli("status").envelope["data"]["new"]
+        mint = next(step for step in new if step["argv"][0] == "mint")
+        self.assertEqual(mint["argv"], ["mint", "--plan-id", {"slot": "plan_id"}])
+
+    def test_a_creating_command_with_no_id_argument_is_unusable_when_the_machine_gives_no_ids(
+        self,
+    ) -> None:
+        """Nothing could ever give ``spawn`` an id, so discovery refuses it: it never runs."""
+        self.given_ids_machine()
+        handled = len(self.calls)
+        envelope = self.cli("spawn").envelope
+        self.assertEqual(envelope["status"], "unusable")
+        self.assertEqual(
+            envelope["error"]["what"], "command 'spawn' creates a subject but nothing gives its id"
+        )
+        self.assertIn("ids=Numbered(<prefix>)", envelope["error"]["fix"])
+        self.assertEqual((envelope["next"], len(self.calls)), ([], handled))
+        self.assertEqual(applied(self.ledger.stored), ())
+        self.assertIn("(unusable: command 'spawn' creates", self.cli("--help").out)
 
     def test_an_empty_or_missing_id_for_an_existing_subject_asks_for_the_id(self) -> None:
         """A moving command given no id names no subject: the caller is told to give one."""
@@ -243,6 +300,43 @@ class CallBodyTest(RunAppCase):
         self.assertIn("one id", outcome.result.error.what)  # type: ignore[union-attr]
         moved = [s.ref.subject for s in applied(self.ledger.stored)]
         self.assertEqual(moved, ["P-1"])
+
+    def test_a_failed_creating_run_with_an_id_of_the_frameworks_offers_no_next_steps(self) -> None:
+        """The id was not named by the caller and nothing was created, so no steps are for it."""
+        self.add_command("spawnfail", (
+            "from agentapp.management.base import BaseCommand, CommandError, for_ai\n"
+            "@for_ai(transition='new')\n"
+            "class Command(BaseCommand):\n"
+            "    def handle(self, *args, **options):\n"
+            "        raise CommandError('nope')\n"
+        ))
+        envelope = self.cli("spawnfail").envelope
+        self.assertEqual((envelope["status"], envelope["next"]), ("failed", []))
+        self.assertEqual(applied(self.ledger.stored), ())
+
+    def test_self_ai_subject_is_the_given_id_of_a_move_and_an_error_for_a_plain_command(self) -> None:
+        self.add_command("whom", (
+            "from agentapp.management.base import BaseCommand, for_ai\n"
+            "@for_ai(transition='propose', subject='plan_id')\n"
+            "class Command(BaseCommand):\n"
+            "    def add_arguments(self, parser):\n"
+            "        parser.add_argument('plan_id')\n"
+            "    def handle(self, *args, **options):\n"
+            "        return {'subject': self.ai.subject, 'state': self.ai.state}\n"
+        ))
+        self.add_command("alone", (
+            "from agentapp.management.base import BaseCommand, for_ai\n"
+            "@for_ai\n"
+            "class Command(BaseCommand):\n"
+            "    def handle(self, *args, **options):\n"
+            "        return {'subject': self.ai.subject}\n"
+        ))
+        self.cli("new", "P-1")
+        moved = self.cli("whom", "P-1").envelope
+        self.assertEqual(moved["data"], {"subject": "P-1", "state": "draft"})
+        alone = self.cli("alone").envelope
+        self.assertEqual(alone["status"], "unusable")
+        self.assertIn("RuntimeError", alone["error"]["why"])
 
     def test_a_transition_of_an_existing_subject_moves_it(self) -> None:
         change = self.change("propose", "P-1")

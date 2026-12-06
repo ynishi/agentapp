@@ -10,7 +10,10 @@ from pathlib import Path
 from typing import Iterator
 
 from agentapp.app.ports import LedgerHandle
-from agentapp.domain.outcome import OkRun, Status
+from agentapp.app.run import Call, Changing, Creates, Plain, run
+from agentapp.domain.actor import Actor, ActorKind
+from agentapp.domain.machine import AtSubject, Machine, Numbered, Transition
+from agentapp.domain.outcome import Done, OkRun, Status
 from agentapp.domain.record import (
     AppChangedEntry,
     CallEntry,
@@ -25,7 +28,7 @@ from agentapp.domain.record import (
 )
 from agentapp.infra.actor_env import EnvActor
 from agentapp.infra.ledger_file import FileLedger
-from agentapp.infra.runtime import default_runtime, ledger_path
+from agentapp.infra.runtime import Runtime, default_runtime, ledger_path
 from agentapp.management import call_command, run_command, use_app
 from agentapp.management.base import CommandError, Refused
 from agentapp.testing import MemoryLedger, make_test_runtime
@@ -264,22 +267,63 @@ class FoldedStateTest(RunAppCase):
             result.envelope["state"], {"subject": "P-1", "from": "proposed", "to": "approved"}
         )
 
-    def test_a_creating_command_without_a_subject_argument_names_the_subject_in_its_data(self) -> None:
-        result = self.cli("spawn")
-        self.assertEqual(result.envelope["state"]["subject"], "S-1")
+    def test_a_creating_run_given_no_id_gets_the_next_id_of_its_prefix(self) -> None:
+        first = self.cli("spawn").envelope
+        self.assertEqual(first["state"]["subject"], "S-1")
         (step,) = applied(self.ledger.stored)
         self.assertEqual((step.ref.subject, step.ref.to_state), ("S-1", "draft"))
+        self.assertEqual(first["data"], {"subject": "S-1"})  # what the command read as self.ai.subject
+        second = self.cli("spawn").envelope  # S-1 is taken, so the next one
+        self.assertEqual((second["state"]["subject"], second["data"]), ("S-2", {"subject": "S-2"}))
 
-    def test_a_creating_command_that_names_an_existing_subject_does_not_reset_it(self) -> None:
-        self.cli("spawn")
-        self.cli("propose", "S-1")
-        result = self.cli("spawn")  # names S-1 again
-        self.assertEqual((result.code, result.envelope["status"]), (2, "unusable"))
-        self.assertIn("already exists", result.envelope["error"]["what"])
+    def test_a_creating_command_given_the_id_of_an_existing_subject_is_refused(self) -> None:
+        self.cli("new", "P-1")
+        self.cli("propose", "P-1")
+        handled = len(self.calls)
+        result = self.cli("new", "P-1")  # the caller names P-1 again
+        self.assertEqual((result.code, result.envelope["status"]), (1, "refused"))
+        self.assertIn("proposed", result.envelope["error"]["why"])
+        self.assertEqual(len(self.calls), handled)  # handle() did not run
         self.assertEqual(len(self.ledger.stored), 3)
         self.assertEqual(applied(self.ledger.stored[2:]), ())
-        status = self.cli("status", "S-1").envelope["data"]["subjects"][0]
+        status = self.cli("status", "P-1").envelope["data"]["subjects"][0]
         self.assertEqual(status["state"], "proposed")
+
+
+class ExecutorTest(unittest.TestCase):
+    """What ``run`` hands an executor: a plain one the actor and the records, a tied one the target too."""
+
+    def runtime(self) -> Runtime:
+        return make_test_runtime(actor=AI, ledger=MemoryLedger())
+
+    def test_a_plain_executor_gets_the_actor_and_the_records_and_no_state(self) -> None:
+        seen: list[tuple[Actor, tuple[Record, ...]]] = []
+
+        def execute(actor: Actor, records: tuple[Record, ...]) -> Done:
+            seen.append((actor, records))
+            return Done("ok", {})
+
+        outcome = run(Call("c", (), Plain(execute)), Machine((), ()), self.runtime())
+        self.assertIsInstance(outcome.result, OkRun)
+        self.assertEqual(seen, [(AI, ())])
+
+    def test_a_tied_executor_of_a_creating_run_gets_the_next_id_decided_in_the_lock(self) -> None:
+        make = Transition("make", (), "a", frozenset({ActorKind.AI}))
+        machine = Machine(("a",), (make,), ids=Numbered("S"))
+        runtime = self.runtime()
+        targets: list[AtSubject] = []
+
+        def execute(actor: Actor, target: AtSubject, records: tuple[Record, ...]) -> Done:
+            targets.append(target)
+            return Done("ok", {})  # no id comes back: ``run`` already has it
+
+        call = Call("make", (), Changing(execute, Creates(make, Numbered("S"))))
+        first, second = run(call, machine, runtime), run(call, machine, runtime)
+        self.assertEqual(targets, [AtSubject("S-1", None), AtSubject("S-2", None)])
+        self.assertEqual(
+            [o.result.state.subject for o in (first, second)],  # type: ignore[union-attr]
+            ["S-1", "S-2"],
+        )
 
 
 class RobustnessTest(RunAppCase):

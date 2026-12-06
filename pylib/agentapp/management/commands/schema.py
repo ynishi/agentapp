@@ -47,7 +47,7 @@ from agentapp.management.builtin import BuiltinContext, Plan
 from agentapp.management.commands import builtin_specs
 from agentapp.management.contract import Launch
 from agentapp.management.envelope import envelope, to_wire
-from agentapp.management.registry import ArgumentSpec, CommandSpec, TiedTo, subject_dest
+from agentapp.management.registry import ArgumentSpec, CommandSpec, MovesBy, TiedTo, subject_dest
 
 JSON_SCHEMA = "https://json-schema.org/draft/2020-12/schema"
 
@@ -90,7 +90,8 @@ def sample_specs() -> Mapping[str, CommandSpec]:
         ArgumentSpec("force", ("--force",), False, "skip checks", False, None),
     )
     transition = Transition("t", ("a",), "b", frozenset({ActorKind.AI}))
-    return {"c": CommandSpec("c", "a sample", arguments, TiedTo(transition, SubjectArg("plan_id")))}
+    role = TiedTo(transition, MovesBy(SubjectArg("plan_id")))
+    return {"c": CommandSpec("c", "a sample", arguments, role)}
 
 
 def sample_launch() -> Launch:
@@ -190,7 +191,7 @@ class Command(BaseCommand):
     help = "Show the JSON Schema of the envelope and the arguments of each command."
 
     def plan(self, ctx: BuiltinContext, parsed: dict[str, Any]) -> Plan:
-        def execute(actor: Actor, state: str | None, records: tuple[Record, ...]) -> Done:
+        def execute(actor: Actor, records: tuple[Record, ...]) -> Done:
             commands = dict(sorted(ctx.specs.items()))
             builtins = builtin_specs()
             wire = _schema_wire(envelope_schema(), commands, builtins)

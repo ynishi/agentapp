@@ -30,7 +30,7 @@ HUMAN = Actor(ActorKind.HUMAN, "alice")
 
 MACHINE_PY = '''\
 from agentapp.domain.actor import ActorKind
-from agentapp.domain.machine import Machine, Transition
+from agentapp.domain.machine import Machine, Numbered, Transition
 
 BOTH = frozenset({ActorKind.AI, ActorKind.HUMAN})
 HUMAN_ONLY = frozenset({ActorKind.HUMAN})
@@ -44,6 +44,7 @@ MACHINE = Machine(
         Transition("tag", ("proposed", "active"), "proposed", BOTH, keeps=("labels",)),
         Transition("rate", ("proposed", "active"), "proposed", BOTH, keeps=("score", "weight")),
     ),
+    ids=Numbered("V"),
 )
 '''
 
@@ -57,7 +58,7 @@ COMMANDS = {
         "        parser.add_argument('title')\n"
         "        parser.add_argument('--check', required=True)\n"
         "    def handle(self, *args, **options):\n"
-        "        return {'subject': 'V-1', 'title': 'from handle', 'check': 'from handle'}\n"
+        "        return {'subject': self.ai.subject, 'title': 'from handle', 'check': 'from handle'}\n"
     ),
     "adopt": HEADER + (
         "@for_ai(transition='adopt', subject='viewpoint_id')\n"

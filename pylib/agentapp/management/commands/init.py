@@ -29,7 +29,7 @@ class Command(BaseCommand):
     help = "Create the state directory of this app in the project root (safe to repeat)."
 
     def plan(self, ctx: BuiltinContext, parsed: dict[str, Any]) -> Plan:
-        def execute(actor: Actor, state: str | None, records: tuple[Record, ...]) -> Done:
+        def execute(actor: Actor, records: tuple[Record, ...]) -> Done:
             created = not records
             text = (
                 f"initialized the state of {ctx.package}" if created

@@ -13,4 +13,4 @@ class Command(BaseCommand):
         parser.add_argument(machine.TITLE)
 
     def handle(self, *args, **options):
-        return asdict(Created(self.ai.next_id("P"), options[machine.TITLE]))
+        return asdict(Created(self.ai.subject, options[machine.TITLE]))

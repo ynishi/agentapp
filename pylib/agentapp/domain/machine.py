@@ -48,11 +48,35 @@ class Transition:
 
 
 @dataclass(frozen=True)
-class Machine:
-    states: tuple[str, ...]
-    transitions: tuple[Transition, ...]
+class Numbered:
+    """A new subject that is given no id gets ``<prefix>-<n>``, decided by ``subject_id.next_id``."""
+
+    prefix: str
 
     def __post_init__(self) -> None:
+        # An empty prefix would number subjects '-1', '-2', ...
+        if not isinstance(self.prefix, str) or not self.prefix:
+            raise ValueError(f"Numbered needs a non-empty prefix, such as Numbered('P'), got {self.prefix!r}")
+
+
+@dataclass(frozen=True)
+class GivenIds:
+    """The framework never gives a new subject an id: the caller always gives it."""
+
+
+@dataclass(frozen=True)
+class Machine:
+    """``ids`` says how a creating run that is given no id gets one."""
+
+    states: tuple[str, ...]
+    transitions: tuple[Transition, ...]
+    ids: Numbered | GivenIds = GivenIds()
+
+    def __post_init__(self) -> None:
+        # Anything else (a bare prefix string, say) would reach discovery's match
+        # on ids and fail there as a command that cannot build its arguments.
+        if not isinstance(self.ids, (Numbered, GivenIds)):
+            raise TypeError(f"a machine's ids must be Numbered(<prefix>) or GivenIds(), got {self.ids!r}")
         # find returns the first of a name, so a second one (with other keeps,
         # say) would be read by nothing.
         names = [t.name for t in self.transitions]
@@ -97,6 +121,26 @@ class Step:
     from_state: str | None
     to_state: str
     fields: Fields
+
+
+@dataclass(frozen=True)
+class AtSubject:
+    """The subject a run acts on, and its state.
+
+    ``subject`` is the subject the run acts on, and ``state`` its state folded
+    from the ledger before the command ran (``None`` while it has none). A run
+    that does not apply a transition leaves it as it was, so for such a run it
+    is also the state after.
+    """
+
+    subject: str
+    state: str | None
+
+
+@dataclass(frozen=True)
+class NoSubject:
+    """The run acts on no subject: a command with no transition, a run that was
+    not resolved, or a creating run that was refused or failed."""
 
 
 @dataclass(frozen=True)

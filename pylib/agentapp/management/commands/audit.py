@@ -157,9 +157,7 @@ class Command(BaseCommand):
         if parsed["tail"] is not None and parsed["tail"] < 0:
             raise CommandError("Error: --tail must not be negative")
 
-        def execute(
-            actor: Actor, state: str | None, records: tuple[Record, ...]
-        ) -> Done | FailedRun:
+        def execute(actor: Actor, records: tuple[Record, ...]) -> Done | FailedRun:
             if action == "log":
                 return _log(records, parsed)
             if action == "why":

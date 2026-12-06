@@ -32,7 +32,17 @@ from typing import Iterable, Mapping, assert_never
 from agentapp.domain.actor import ActorKind, actor_text, human_only
 from agentapp.domain.machine import Machine, work_order
 from agentapp.infra.actor_env import ENV_VAR
-from agentapp.management.registry import ArgumentSpec, CommandSpec, commands_for, subject_dest
+from agentapp.management.base import Marked, Unmarked
+from agentapp.management.registry import (
+    ArgumentSpec,
+    CommandSpec,
+    CreatesBy,
+    FromArgument,
+    TiedTo,
+    TiedToMissing,
+    commands_for,
+    subject_dest,
+)
 
 # How a person starts the app: the interpreter and its flags, then the entry script.
 HAND_OFF_PREFIX: tuple[str, ...] = ("python3", "-I")
@@ -136,9 +146,21 @@ def _value(arg: ArgumentSpec, dest: str | None, subject: str | None) -> Word:
     return Slot(arg.dest)
 
 
-def _given(arg: ArgumentSpec, dest: str | None, subject: str | None) -> bool:
-    """The argument goes in the words: it is required, or it holds the subject we know."""
-    return arg.required or (subject is not None and arg.dest == dest)
+def _given(arg: ArgumentSpec, dest: str | None, subject: str | None, asks_id: bool) -> bool:
+    """The argument goes in the words: it is required, or it holds the subject we know,
+    or it holds a new id that only the caller can give (``asks_id``)."""
+    return arg.required or (arg.dest == dest and (subject is not None or asks_id))
+
+
+def _asks_for_id(spec: CommandSpec) -> bool:
+    """A creating command whose new id comes only from its argument: a call without it is unusable."""
+    match spec.role:
+        case TiedTo(way=CreatesBy(new_id=FromArgument())):
+            return True
+        case TiedTo() | TiedToMissing() | Marked() | Unmarked():
+            return False
+        case unknown:
+            assert_never(unknown)
 
 
 def command_line(
@@ -162,7 +184,8 @@ def _line_of(spec: CommandSpec, subject: str | None) -> CommandLine:
     # A command with no subject argument has nowhere to put a subject id.
     dest = subject_dest(spec)
     subject = subject if dest is not None else None
-    given = [a for a in spec.arguments if _given(a, dest, subject)]
+    asks_id = _asks_for_id(spec)
+    given = [a for a in spec.arguments if _given(a, dest, subject, asks_id)]
     words: list[Word] = [_value(a, dest, subject) for a in given if not a.flags]
     for arg in given:
         if arg.flags:

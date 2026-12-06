@@ -17,7 +17,7 @@ no longer take a viewpoint out of force on its own.
 """
 
 from agentapp.domain.actor import ActorKind
-from agentapp.domain.machine import Machine, Transition
+from agentapp.domain.machine import Machine, Numbered, Transition
 
 BOTH = frozenset({ActorKind.AI, ActorKind.HUMAN})
 HUMAN_ONLY = frozenset({ActorKind.HUMAN})
@@ -55,4 +55,5 @@ MACHINE = Machine(
         Transition(DECLINE, (REVISING,), ACTIVE, HUMAN_ONLY),
         Transition(RETIRE, (ACTIVE, REVISING), RETIRED, HUMAN_ONLY),
     ),
+    ids=Numbered("V"),
 )

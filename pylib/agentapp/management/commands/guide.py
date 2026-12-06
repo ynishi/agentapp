@@ -42,7 +42,7 @@ class Command(BaseCommand):
     help = "Show the states and transitions, their commands and who may take them."
 
     def plan(self, ctx: BuiltinContext, parsed: dict[str, Any]) -> Plan:
-        def execute(actor: Actor, state: str | None, records: tuple[Record, ...]) -> Done:
+        def execute(actor: Actor, records: tuple[Record, ...]) -> Done:
             contract = app_contract(ctx.package, ctx.summary, ctx.machine, ctx.specs, ctx.launch)
             lines = [
                 line for entry in contract.transitions for line in _text_lines(entry)

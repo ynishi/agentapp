@@ -6,7 +6,7 @@
 """
 
 from agentapp.domain.actor import ActorKind
-from agentapp.domain.machine import Machine, Transition
+from agentapp.domain.machine import Machine, Numbered, Transition
 
 BOTH = frozenset({ActorKind.AI, ActorKind.HUMAN})
 HUMAN_ONLY = frozenset({ActorKind.HUMAN})
@@ -40,4 +40,5 @@ MACHINE = Machine(
         Transition(START, (APPROVED,), DOING, BOTH),
         Transition(DONE, (DOING,), FINISHED, BOTH),
     ),
+    ids=Numbered("P"),
 )

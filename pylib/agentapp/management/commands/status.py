@@ -64,9 +64,7 @@ class Command(BaseCommand):
     def plan(self, ctx: BuiltinContext, parsed: dict[str, Any]) -> Plan:
         wanted: str | None = parsed.get("subject")
 
-        def execute(
-            actor: Actor, state: str | None, records: tuple[Record, ...]
-        ) -> Done | FailedRun:
+        def execute(actor: Actor, records: tuple[Record, ...]) -> Done | FailedRun:
             states = {s.id: s.state for s in project(records)}  # one fold for every subject
             known = tuple(states)
             if wanted is not None and wanted not in known:

@@ -7,7 +7,7 @@ import zipfile
 from pathlib import Path
 
 from agentapp.domain.actor import ActorKind
-from agentapp.domain.machine import Machine, Transition
+from agentapp.domain.machine import GivenIds, Machine, Numbered, Transition
 from agentapp.management.base import (
     BaseCommand,
     Marked,
@@ -19,7 +19,13 @@ from agentapp.management.base import (
 from agentapp.management.registry import (
     BUILTIN_DIR,
     BUILTIN_NAMES,
+    CommandProblem,
     CommandSpec,
+    CreatesBy,
+    FromArgument,
+    FromArgumentOrMachine,
+    FromMachine,
+    MovesBy,
     Role,
     TiedTo,
     TiedToMissing,
@@ -221,7 +227,9 @@ class DiscoverTest(AppTestCase):
         )
         found = discover(self.package, self.commands_dir, machine)
         self.assertEqual(found.problems, ())
-        self.assertEqual(found.specs["go"].role, TiedTo(machine.transitions[0], SubjectArg("sid")))
+        self.assertEqual(
+            found.specs["go"].role, TiedTo(machine.transitions[0], MovesBy(SubjectArg("sid")))
+        )
 
     def test_keeps_must_name_an_argument_the_command_has(self) -> None:
         self.tied("go", "pass")
@@ -322,7 +330,7 @@ class SpecTest(unittest.TestCase):
             (spec.name, spec.help, spec.role, spec.transition),
             (
                 "approve", "Approve.",
-                TiedTo(machine.transitions[0], SubjectArg("plan_id")), "approve",
+                TiedTo(machine.transitions[0], MovesBy(SubjectArg("plan_id"))), "approve",
             ),
         )
         self.assertEqual(subject_dest(spec), "plan_id")
@@ -374,7 +382,7 @@ class SpecTest(unittest.TestCase):
 
         machine = keeping_machine(("title",), "propose")
         spec = spec_from_class("propose", Command, machine)
-        self.assertEqual(spec.role, TiedTo(machine.transitions[0], NoSubjectArg()))
+        self.assertEqual(spec.role, TiedTo(machine.transitions[0], MovesBy(NoSubjectArg())))
         self.assertEqual(spec.role.transition.keeps, ("title",))  # type: ignore[union-attr]
         self.assertIsNone(subject_dest(spec))
 
@@ -389,11 +397,96 @@ class SpecTest(unittest.TestCase):
         self.assertEqual((spec.transition, subject_dest(spec)), ("ghost", "sid"))
 
 
+@for_ai(transition="new", subject="sid")
+class _CreateWithId(BaseCommand):
+    def add_arguments(self, parser) -> None:
+        parser.add_argument("sid")
+
+
+@for_ai(transition="new")
+class _CreateWithoutId(BaseCommand):
+    pass
+
+
+class CreationTest(AppTestCase):
+    """Where a creating command's new id comes from is decided once, at discovery.
+
+    It follows from whether the command has an argument for the id and from the
+    machine's ``ids``, and from nothing a call gives.
+    """
+
+    NEW = Transition("new", (), "a", BOTH)
+
+    def machine(self, ids: Numbered | GivenIds) -> Machine:
+        return Machine(("a",), (self.NEW,), ids=ids)
+
+    def test_a_creating_command_gets_its_id_from_the_argument_the_machine_or_both(self) -> None:
+        for command, ids, new_id in (
+            (_CreateWithId, GivenIds(), FromArgument("sid")),
+            (_CreateWithId, Numbered("P"), FromArgumentOrMachine("sid", Numbered("P"))),
+            (_CreateWithoutId, Numbered("P"), FromMachine(Numbered("P"))),
+        ):
+            with self.subTest(command=command.__name__, ids=ids):
+                spec = spec_from_class("new", command, self.machine(ids))
+                self.assertEqual(spec.role, TiedTo(self.NEW, CreatesBy(new_id)))  # type: ignore[union-attr]
+
+    def test_the_subject_argument_is_the_one_that_gives_the_id_when_there_is_one(self) -> None:
+        for command, ids, dest in (
+            (_CreateWithId, GivenIds(), "sid"),
+            (_CreateWithId, Numbered("P"), "sid"),
+            (_CreateWithoutId, Numbered("P"), None),
+        ):
+            with self.subTest(command=command.__name__, ids=ids):
+                spec = spec_from_class("new", command, self.machine(ids))
+                self.assertEqual(subject_dest(spec), dest)  # type: ignore[arg-type]
+
+    def test_a_creating_command_with_no_id_argument_in_a_machine_that_gives_no_ids_is_a_problem(
+        self,
+    ) -> None:
+        problem = spec_from_class("new", _CreateWithoutId, self.machine(GivenIds()))
+        self.assertEqual(
+            problem,
+            CommandProblem(
+                "new",
+                "command 'new' creates a subject but nothing gives its id",
+                "the machine gives new subjects no ids (GivenIds), and the command takes no id argument",
+                "declare ids=Numbered(<prefix>) on the app's Machine, or give the command an "
+                "argument for the id and name it in for_ai(subject=...)",
+            ),
+        )
+
+    def test_discovery_leaves_that_command_out_of_the_specs_and_reports_it(self) -> None:
+        self.add_command(
+            "new",
+            "from agentapp.management.base import BaseCommand, for_ai\n"
+            "@for_ai(transition='new')\n"
+            "class Command(BaseCommand):\n"
+            "    def handle(self, *a, **o):\n        return {}\n",
+        )
+        self.add_command("hello", HELLO)
+        found = discover(self.package, self.commands_dir, self.machine(GivenIds()))
+        self.assertEqual(list(found.specs), ["hello"])
+        (problem,) = found.problems
+        self.assertEqual((problem.name, problem.fatal), ("new", False))
+        self.assertIn("nothing gives its id", problem.what)
+        # With ids declared, the same command is a command.
+        found = discover(self.package, self.commands_dir, self.machine(Numbered("P")))
+        self.assertEqual((sorted(found.specs), found.problems), (["hello", "new"], ()))
+
+    def test_a_command_that_moves_a_subject_needs_no_ids_from_the_machine(self) -> None:
+        @for_ai(transition="go")
+        class Command(BaseCommand):
+            pass
+
+        spec = spec_from_class("go", Command, GO_MACHINE)
+        self.assertEqual(spec.role, TiedTo(GO_MACHINE.transitions[0], MovesBy(NoSubjectArg())))  # type: ignore[union-attr]
+
+
 class CommandsForTest(unittest.TestCase):
     def spec(self, name: str, transition: str | None) -> CommandSpec:
         role: Role = (
             Marked() if transition is None
-            else TiedTo(Transition(transition, ("a",), "a", BOTH), NoSubjectArg())
+            else TiedTo(Transition(transition, ("a",), "a", BOTH), MovesBy(NoSubjectArg()))
         )
         return CommandSpec(name, "", (), role)
 
@@ -413,7 +506,7 @@ class CommandsForTest(unittest.TestCase):
 class ReturnValueTest(unittest.TestCase):
     """R11: a dict may be returned only by a marked command (``Marked``, ``TiedTo`` or ``TiedToMissing``)."""
 
-    TIED = TiedTo(Transition("t", ("a",), "a", BOTH), SubjectArg("s"))
+    TIED = TiedTo(Transition("t", ("a",), "a", BOTH), MovesBy(SubjectArg("s")))
     ROLES = (Unmarked(), Marked(), TIED, TiedToMissing("t", SubjectArg("s")))
 
     def spec(self, role: Role) -> CommandSpec:

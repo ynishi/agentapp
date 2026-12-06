@@ -15,7 +15,6 @@ class ViewpointRef:
 
 @dataclass(frozen=True)
 class NewViewpoint:
-    # The framework reads the new subject's id from this key.
     subject: str
     title: str
     check: str

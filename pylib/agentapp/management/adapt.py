@@ -196,6 +196,16 @@ def subject_not_given_error(name: str, dest: str, flag: str | None = None) -> Er
     )
 
 
+def new_id_not_given_error(name: str, dest: str, flag: str | None = None) -> ErrorInfo:
+    """The command creates a subject whose id only the caller gives, and it gave none (or an empty one)."""
+    where = dest if flag is None else f"{flag} ({dest} from code)"
+    return ErrorInfo(
+        f"'{name}' needs the id of the subject it creates",
+        f"{dest} was not given, or was empty, and the app's machine gives new subjects no ids",
+        f"give {where} an id that no subject has yet; status lists the ones taken",
+    )
+
+
 def subject_not_one_error(name: str, dest: str) -> ErrorInfo:
     """The subject argument holds a collection, where one id names one subject."""
     return ErrorInfo(

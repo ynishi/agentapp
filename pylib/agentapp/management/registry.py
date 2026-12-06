@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, assert_never
 
-from agentapp.domain.machine import Machine, Transition
+from agentapp.domain.machine import GivenIds, Machine, Numbered, Transition
 from agentapp.management.base import (
     DEFAULT_OPTION_DESTS,
     BaseCommand,
@@ -54,12 +54,55 @@ def _takes_list(action: argparse.Action) -> bool:
     return action.nargs not in (None, argparse.OPTIONAL, 0)
 
 
+# Where a creating command's new subject gets its id. Discovery decides it once
+# per command (``_creation``), from the command's subject argument and the
+# machine's ``ids``.
+
+@dataclass(frozen=True)
+class FromArgument:
+    """The caller gives the id, as the argument ``dest``."""
+
+    dest: str
+
+
+@dataclass(frozen=True)
+class FromMachine:
+    """The framework gives the id: the next one of ``ids``."""
+
+    ids: Numbered
+
+
+@dataclass(frozen=True)
+class FromArgumentOrMachine:
+    """The argument ``dest`` if the caller gave an id, else the framework's next one of ``ids``."""
+
+    dest: str
+    ids: Numbered
+
+
+NewId = FromArgument | FromMachine | FromArgumentOrMachine
+
+
+@dataclass(frozen=True)
+class MovesBy:
+    """A transition of a subject that exists; ``subject`` is the argument that holds its id."""
+
+    subject: SubjectArg | NoSubjectArg
+
+
+@dataclass(frozen=True)
+class CreatesBy:
+    """A transition that creates a subject, whose id comes from ``new_id``."""
+
+    new_id: NewId
+
+
 @dataclass(frozen=True)
 class TiedTo:
-    """A command tied to a transition the app's machine has."""
+    """A command tied to a transition the app's machine has, and how it reaches its subject."""
 
     transition: Transition
-    subject: SubjectArg | NoSubjectArg
+    way: MovesBy | CreatesBy
 
 
 @dataclass(frozen=True)
@@ -79,12 +122,48 @@ class TiedToMissing:
 Role = Unmarked | Marked | TiedTo | TiedToMissing
 
 
-def _tie(tied: Tied, machine: Machine) -> TiedTo | TiedToMissing:
+def _creation(
+    name: str, subject: SubjectArg | NoSubjectArg, ids: Numbered | GivenIds
+) -> CreatesBy | CommandProblem:
+    """The one place that decides where a creating command's new id comes from.
+
+    It is decided from the command's form (has it an argument for the id) and
+    the machine's ``ids`` alone, not from any call, so a command that can never
+    get an id is a problem at discovery.
+    """
+    match subject, ids:
+        case SubjectArg(dest=dest), GivenIds():
+            return CreatesBy(FromArgument(dest))
+        case SubjectArg(dest=dest), Numbered() as numbered:
+            return CreatesBy(FromArgumentOrMachine(dest, numbered))
+        case NoSubjectArg(), Numbered() as numbered:
+            return CreatesBy(FromMachine(numbered))
+        case NoSubjectArg(), GivenIds():
+            return CommandProblem(
+                name,
+                f"command '{name}' creates a subject but nothing gives its id",
+                "the machine gives new subjects no ids (GivenIds), and the command takes no id argument",
+                "declare ids=Numbered(<prefix>) on the app's Machine, or give the command an "
+                "argument for the id and name it in for_ai(subject=...)",
+            )
+        case unknown:
+            assert_never(unknown)
+
+
+def _tie(name: str, tied: Tied, machine: Machine) -> TiedTo | TiedToMissing | CommandProblem:
     """The one place a tied command's transition is looked up by name."""
     transition = machine.find(tied.transition)
     if transition is None:
         return TiedToMissing(tied.transition, tied.subject)
-    return TiedTo(transition, tied.subject)
+    if not transition.creates:
+        return TiedTo(transition, MovesBy(tied.subject))
+    match _creation(name, tied.subject, machine.ids):
+        case CreatesBy() as creates:
+            return TiedTo(transition, creates)
+        case CommandProblem() as problem:
+            return problem
+        case unknown:
+            assert_never(unknown)
 
 
 @dataclass(frozen=True)
@@ -116,10 +195,17 @@ class CommandSpec:
 def subject_dest(spec: CommandSpec) -> str | None:
     """The dest of the argument holding the subject's id; ``None`` when there is none."""
     match spec.role:
-        case TiedTo(subject=SubjectArg(dest=dest)) | TiedToMissing(subject=SubjectArg(dest=dest)):
+        case (
+            TiedTo(way=MovesBy(subject=SubjectArg(dest=dest)))
+            | TiedTo(way=CreatesBy(new_id=FromArgument(dest=dest)))
+            | TiedTo(way=CreatesBy(new_id=FromArgumentOrMachine(dest=dest)))
+            | TiedToMissing(subject=SubjectArg(dest=dest))
+        ):
             return dest
         case (
-            TiedTo(subject=NoSubjectArg()) | TiedToMissing(subject=NoSubjectArg())
+            TiedTo(way=MovesBy(subject=NoSubjectArg()))
+            | TiedTo(way=CreatesBy(new_id=FromMachine()))
+            | TiedToMissing(subject=NoSubjectArg())
             | Marked() | Unmarked()
         ):
             return None
@@ -195,10 +281,13 @@ def load_command_class(app_package: str, name: str) -> type[BaseCommand]:
         raise MissingCommandClass(name) from None
 
 
-def spec_from_class(name: str, command: type[BaseCommand], machine: Machine) -> CommandSpec:
+def spec_from_class(
+    name: str, command: type[BaseCommand], machine: Machine
+) -> CommandSpec | CommandProblem:
     """Read a CommandSpec off a command class (its parser and its ``for_ai`` mark).
 
-    A tied command is resolved against ``machine`` here, once (``_tie``).
+    A tied command is resolved against ``machine`` here, once (``_tie``); a
+    command that can never be run against it is a ``CommandProblem`` instead.
     """
     parser = command().create_parser("manage", name)
     arguments = tuple(
@@ -214,7 +303,13 @@ def spec_from_class(name: str, command: type[BaseCommand], machine: Machine) -> 
     role: Role
     match marker_of(command):
         case Tied() as tied:
-            role = _tie(tied, machine)
+            match _tie(name, tied, machine):
+                case CommandProblem() as problem:
+                    return problem
+                case TiedTo() | TiedToMissing() as resolved:
+                    role = resolved
+                case unknown:
+                    assert_never(unknown)
         case Marked() | Unmarked() as marker:
             role = marker
         case unknown:
@@ -325,19 +420,26 @@ def _build(
         return None, problem
     try:
         with quiet():
-            spec = spec_from_class(name, command, machine)
+            built = spec_from_class(name, command, machine)
     except Exception as exc:  # noqa: BLE001 - nor a bad constructor or add_arguments
         return None, CommandProblem(
             name, f"command '{name}' could not build its arguments",
             f"{type(exc).__name__}: {exc}",
             f"fix __init__ or add_arguments in management/commands/{name}.py",
         )
+    match built:
+        case CommandProblem() as found:
+            return None, found
+        case CommandSpec() as spec:
+            pass
+        case unknown:
+            assert_never(unknown)
     match spec.role:
         case TiedTo() as tied_to:
-            problem = _subject_problem(spec, tied_to.subject) or _keeps_problem(spec, tied_to)
-        case TiedToMissing() as missing:
+            problem = _subject_problem(spec) or _keeps_problem(spec, tied_to)
+        case TiedToMissing():
             # No transition, so no keeps to hold the command to; the run reports it.
-            problem = _subject_problem(spec, missing.subject)
+            problem = _subject_problem(spec)
         case Marked() | Unmarked():
             problem = None
         case unknown:
@@ -347,17 +449,11 @@ def _build(
     return spec, None
 
 
-def _subject_problem(
-    spec: CommandSpec, subject_arg: SubjectArg | NoSubjectArg
-) -> CommandProblem | None:
+def _subject_problem(spec: CommandSpec) -> CommandProblem | None:
     """The subject argument ``for_ai`` names, when the command cannot use it."""
-    match subject_arg:
-        case NoSubjectArg():
-            return None
-        case SubjectArg(dest=dest):
-            pass
-        case unknown:
-            assert_never(unknown)
+    dest = subject_dest(spec)
+    if dest is None:
+        return None
     name = spec.name
     arg_dests = {a.dest for a in spec.arguments}
     if dest not in arg_dests:
@@ -406,7 +502,7 @@ def _keeps_problem(spec: CommandSpec, tied_to: TiedTo) -> CommandProblem | None:
                 f"but add_arguments defines {sorted(by_dest)}"
             )
             fix = "give the command an argument for every name the transition keeps"
-        elif tied_to.subject == SubjectArg(kept):
+        elif subject_dest(spec) == kept:
             why = f"'{kept}' is the subject, which the record already names"
             fix = "take the subject's dest out of the transition's keeps in the machine"
         elif not argument.takes_value:

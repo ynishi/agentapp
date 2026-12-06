@@ -39,7 +39,7 @@ from agentapp.management.emit import (
     render_skill,
 )
 from agentapp.management.envelope import envelope_fields
-from agentapp.management.registry import ArgumentSpec, CommandSpec, TiedTo
+from agentapp.management.registry import ArgumentSpec, CommandSpec, MovesBy, TiedTo
 from tests.management.viewpoint_app import (
     HUMAN_ONLY_TRANSITIONS,
     LAUNCH,
@@ -191,7 +191,7 @@ def small_app(*names: str, launch: Launched = Launch(Path("/work/app/run.py"), P
         ArgumentSpec("why", ("--why",), True, "why", True, None),
     )
     sign = Transition("sign", ("a",), "b", HUMAN)
-    specs = {n: CommandSpec(n, "", arguments, TiedTo(sign, SubjectArg("item"))) for n in names}
+    specs = {n: CommandSpec(n, "", arguments, TiedTo(sign, MovesBy(SubjectArg("item")))) for n in names}
     machine = Machine(("a", "b"), (Transition("make", (), "a", frozenset(ActorKind)), sign))
     return app_contract("small", "a small app", machine, specs, launch)
 

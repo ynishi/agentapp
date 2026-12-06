@@ -12,11 +12,20 @@ import argparse
 from dataclasses import dataclass
 from functools import cached_property
 from types import MappingProxyType
-from typing import Any, Callable, Mapping, NoReturn, Sequence, TextIO, TypeVar, overload
+from typing import (
+    Any,
+    Callable,
+    Mapping,
+    NoReturn,
+    Sequence,
+    TextIO,
+    TypeVar,
+    assert_never,
+    overload,
+)
 
-from agentapp.domain import subject_id
 from agentapp.domain.actor import Actor
-from agentapp.domain.machine import Subject, project
+from agentapp.domain.machine import AtSubject, NoSubject, Subject, project
 from agentapp.domain.record import Record
 
 # Options of the documented form that this framework does not define. The
@@ -147,28 +156,46 @@ class OutputWrapper:
 
 @dataclass(frozen=True)
 class AiContext:
-    """What a running command may read: who runs it, the state, the records.
+    """What a running command may read: who runs it, the subject, the state, the records.
 
-    ``state`` is the current state of the command's subject (``None`` when it
-    has none yet); ``records`` is the ledger so far; ``subjects`` is the same
-    ledger folded into the subjects that exist, by id, each with its state and
-    the steps that led to it (``Subject.last_kept`` is the latest value of every
-    field a step kept). A command that reports on subjects reads ``subjects``,
-    not ``records``. ``next_id`` is the id a new subject of a prefix gets. All
+    ``subject`` is the id of the subject the run acts on: the id the caller
+    gave, or the id the framework gave a new subject before the command ran
+    (reading it without a subject is an error). ``state`` is that subject's
+    state before the command ran (``None`` when it has none yet); ``records``
+    is the ledger so far; ``subjects`` is the same ledger folded into the
+    subjects that exist, by id, each with its state and the steps that led to it
+    (``Subject.last_kept`` is the latest value of every field a step kept). A
+    command that reports on subjects reads ``subjects``, not ``records``. All
     are read-only.
     """
 
     actor: Actor
-    state: str | None
+    at: AtSubject | NoSubject
     records: tuple[Record, ...]
+
+    @property
+    def state(self) -> str | None:
+        match self.at:
+            case AtSubject(state=state):
+                return state
+            case NoSubject():
+                return None
+            case unknown:
+                assert_never(unknown)
+
+    @property
+    def subject(self) -> str:
+        match self.at:
+            case AtSubject(subject=subject):
+                return subject
+            case NoSubject():
+                raise RuntimeError("self.ai.subject is available only to a command tied to a transition")
+            case unknown:
+                assert_never(unknown)
 
     @cached_property
     def subjects(self) -> Mapping[str, Subject]:
         return MappingProxyType({s.id: s for s in project(self.records)})
-
-    def next_id(self, prefix: str) -> str:
-        """The id the next subject of ``prefix`` gets (``V-3`` for prefix ``V``)."""
-        return subject_id.next_id(self.subjects.values(), prefix)
 
 
 @dataclass(frozen=True)
@@ -190,7 +217,7 @@ class SubjectArg:
 
 @dataclass(frozen=True)
 class NoSubjectArg:
-    """The command names no subject argument (it creates the subject and names it in its data)."""
+    """The command names no subject argument (a creating command's new id is given by the framework)."""
 
 
 @dataclass(frozen=True)
@@ -273,7 +300,7 @@ class BaseCommand:
 
     @property
     def ai(self) -> AiContext:
-        """Actor, state and records of the running command (read-only)."""
+        """Actor, subject, state and records of the running command (read-only)."""
         if self._ai is None:
             raise RuntimeError("self.ai is available only while a command runs")
         return self._ai

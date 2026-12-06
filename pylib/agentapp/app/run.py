@@ -35,7 +35,17 @@ from agentapp.app.ports import (
     SourceHasher,
 )
 from agentapp.domain.actor import Actor
-from agentapp.domain.machine import Machine, Transition, fold, judge, next_steps
+from agentapp.domain.machine import (
+    AtSubject,
+    Machine,
+    NoSubject,
+    Numbered,
+    Transition,
+    fold,
+    judge,
+    next_steps,
+    project,
+)
 from agentapp.domain.outcome import (
     AppliedRun,
     Done,
@@ -64,12 +74,15 @@ from agentapp.domain.record import (
     verify,
 )
 from agentapp.domain.refusal import Allowed, NeedsHuman, NotForActor, StateDiffers
+from agentapp.domain.subject_id import next_id
 
-# What the executor gets: the actor, the subject's state before the run, and the
-# ledger so far. It returns only what the command did: ``Done``, ``FailedRun`` or
-# ``UnusableRun``. A refusal and a state change are ``run``'s to make, and so are
-# the command, actor, next steps and record of the ``Outcome``.
-Executor = Callable[[Actor, str | None, tuple[Record, ...]], Done | FailedRun | UnusableRun]
+# What an executor gets: the actor and the ledger so far; one for a command tied
+# to a transition also gets the subject the run acts on (``AtSubject``). It
+# returns only what the command did: ``Done``, ``FailedRun`` or ``UnusableRun``.
+# A refusal and a state change are ``run``'s to make, and so are the command,
+# actor, next steps and record of the ``Outcome``.
+Executor = Callable[[Actor, tuple[Record, ...]], Done | FailedRun | UnusableRun]
+TiedExecutor = Callable[[Actor, AtSubject, tuple[Record, ...]], Done | FailedRun | UnusableRun]
 
 INVALID_ACTOR = "invalid"
 
@@ -126,9 +139,10 @@ class Plain:
 
 @dataclass(frozen=True)
 class Creates:
-    """A creating transition; the executor's data names the new subject under ``"subject"``."""
+    """A creating transition whose new subject's id ``run`` decides: the next id of ``ids``."""
 
     transition: Transition
+    ids: Numbered
     fields: Fields = Fields()
 
 
@@ -157,7 +171,7 @@ Change = Creates | CreatesNamed | Moves
 class Changing:
     """A command tied to a transition. It always runs on a sound ledger (``SOUND``)."""
 
-    execute: Executor
+    execute: TiedExecutor
     change: Change
 
 
@@ -174,24 +188,9 @@ class Call:
     body: Unresolved | Plain | Changing
 
 
-@dataclass(frozen=True)
-class AtSubject:
-    """The run named ``subject``; ``state`` is its state after the run (``None``
-    while it has none)."""
-
-    subject: str
-    state: str | None
-
-
-@dataclass(frozen=True)
-class NoSubject:
-    """The run named no subject: a command with no transition, a run that was not
-    resolved, or a creating run whose new subject was not named."""
-
-
 # What ``run`` decided about one call. A run that applied a transition holds the
 # one ``ref`` its result's state change, its record and its next steps are made
-# from; any other run holds the subject it named, if it named one.
+# from; any other run holds the subject it acted on, if it acted on one.
 
 @dataclass(frozen=True)
 class _Applied:
@@ -353,7 +352,7 @@ def _decide(call: Call, actor: Actor, records: tuple[Record, ...]) -> _Decision:
         case Unresolved(problem=problem):
             return _Stayed(UnusableRun(problem), NoSubject())
         case Plain(execute=execute):
-            executed = execute(actor, None, records)
+            executed = execute(actor, records)
             match executed:
                 case Done(text=text, data=data):
                     return _Stayed(OkRun(text, data), NoSubject())
@@ -367,44 +366,58 @@ def _decide(call: Call, actor: Actor, records: tuple[Record, ...]) -> _Decision:
             assert_never(unknown)
 
 
-def _named(change: Change, records: tuple[Record, ...]) -> AtSubject | NoSubject:
-    """The subject the call named before running, with its state; ``NoSubject``
-    when the command names it only after it ran (``Creates``)."""
+def _target(change: Change, records: tuple[Record, ...]) -> AtSubject:
+    """The subject the run acts on, with its state: the one place it is decided.
+
+    A creating run that was given no id gets the next id of its prefix here, in
+    the lock and before ``handle``, so the command reads it and never hands one
+    back. The state is read from the ledger either way, and judging it is
+    ``_change``'s.
+    """
+    match change:
+        case Creates(ids=Numbered(prefix=prefix)):
+            subject = next_id(project(records), prefix)
+        case CreatesNamed(subject=subject) | Moves(subject=subject):
+            pass
+        case unknown:
+            assert_never(unknown)
+    return AtSubject(subject, fold(records, subject))
+
+
+def _reported(change: Change, target: AtSubject) -> AtSubject | NoSubject:
+    """The subject a refused or failed run reports, and so offers next steps for.
+
+    A subject that ``run`` numbered for a creating run was not named by the
+    caller, and nothing was created, so no next steps are offered for it.
+    """
     match change:
         case Creates():
             return NoSubject()
-        case CreatesNamed(subject=subject) | Moves(subject=subject):
-            return AtSubject(subject, fold(records, subject))
+        case CreatesNamed() | Moves():
+            return target
         case unknown:
             assert_never(unknown)
 
 
 def _change(
-    command: str, execute: Executor, change: Change, actor: Actor, records: tuple[Record, ...]
+    command: str, execute: TiedExecutor, change: Change, actor: Actor, records: tuple[Record, ...]
 ) -> _Decision:
     """Step 6 before ``handle``, then the run: the one place the machine's verdict
     on a call is matched."""
-    at = _named(change, records)
-    match at:
-        case AtSubject(state=state):
-            before = state
-        case NoSubject():
-            before = None
-        case unknown:
-            assert_never(unknown)
-    match judge(before, change.transition, actor):
+    target = _target(change, records)
+    match judge(target.state, change.transition, actor):
         case Allowed():
             pass
         case StateDiffers() | NeedsHuman() | NotForActor() as refused:
-            return _Stayed(_refusal(command, refused), at)
+            return _Stayed(_refusal(command, refused), _reported(change, target))
         case unknown:
             assert_never(unknown)
-    executed = execute(actor, before, records)
+    executed = execute(actor, target, records)
     match executed:
         case Done():
-            return _apply(command, change, actor, records, executed, before, at)
+            return _apply(change, target, executed)
         case FailedRun() | UnusableRun():
-            return _Stayed(executed, at)
+            return _Stayed(executed, _reported(change, target))
         case unknown:
             assert_never(unknown)
 
@@ -427,45 +440,17 @@ def _refusal(name: str, verdict: StateDiffers | NeedsHuman | NotForActor) -> Ref
     return RefusedRun(ErrorInfo.refused(f"'{name}' is refused", message, fix))
 
 
-def _apply(
-    command: str, change: Change, actor: Actor, records: tuple[Record, ...],
-    done: Done, before: str | None, at: AtSubject | NoSubject,
-) -> _Decision:
-    """A successful run with a transition: find the subject, write the transition.
+def _apply(change: Change, target: AtSubject, done: Done) -> _Decision:
+    """A successful run with a transition: write the transition at the target.
 
-    ``before`` is the state of the subject the call named (``at``), if it named
-    one; ``_change`` has already judged that. A subject the command named only
-    after it ran (``Creates``) is judged then: creating a subject that already
-    exists would overwrite its state. This is the one place an ``AppliedRun``
-    is made, and its state change comes from the one ``ref`` it is recorded with.
+    ``_change`` has already judged it, and ``done.data`` is the command's own:
+    it is not read here. This is the one place an ``AppliedRun`` is made, and
+    its state change comes from the one ``ref`` it is recorded with.
     """
     transition = change.transition
-    match change:
-        case CreatesNamed(subject=subject) | Moves(subject=subject):
-            state = before
-        case Creates():
-            named = done.data.get("subject")
-            if not isinstance(named, str) or not named:
-                return _Stayed(UnusableRun(ErrorInfo(
-                    f"'{command}' ran but did not say which subject it created",
-                    "a command that creates a subject must name it in its data under 'subject'",
-                    "put the new subject's id under 'subject' in the data the command returns",
-                )), at)
-            subject, state = named, fold(records, named)
-            match judge(state, transition, actor):
-                case Allowed():
-                    pass
-                case StateDiffers(message) | NeedsHuman(message) | NotForActor(message):
-                    return _Stayed(UnusableRun(ErrorInfo(
-                        f"'{command}' named the subject '{subject}', which already exists",
-                        message,
-                        "give each new subject an id that no record names yet",
-                    )), at)
-                case unknown:
-                    assert_never(unknown)
-        case unknown:
-            assert_never(unknown)
-    ref = TransitionRef(subject, transition.name, state, transition.to_state, change.fields)
+    ref = TransitionRef(
+        target.subject, transition.name, target.state, transition.to_state, change.fields
+    )
     moved = StateChange(ref.subject, ref.from_state, ref.to_state)
     return _Applied(AppliedRun(done.text, done.data, moved), ref)
 
@@ -510,5 +495,5 @@ def _add(handle: LedgerHandle, chain: list[Record], record: Record) -> None:
 
 __all__ = [
     "Call", "Change", "Changing", "Creates", "CreatesNamed", "Executor", "LedgerUse",
-    "Moves", "Plain", "Ports", "Unresolved", "run", "unusable",
+    "Moves", "Plain", "Ports", "TiedExecutor", "Unresolved", "run", "unusable",
 ]

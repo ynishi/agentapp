@@ -38,7 +38,7 @@ class Command(BaseCommand):
     def plan(self, ctx: BuiltinContext, parsed: dict[str, Any]) -> Plan:
         target = parsed["target"]
 
-        def execute(actor: Actor, state: str | None, records: tuple[Record, ...]) -> Done:
+        def execute(actor: Actor, records: tuple[Record, ...]) -> Done:
             contract = app_contract(ctx.package, ctx.summary, ctx.machine, ctx.specs, ctx.launch)
             rendered = RENDERERS[target](contract)
             emitted = Emitted(target, rendered.filename, rendered.content, rendered.notes)

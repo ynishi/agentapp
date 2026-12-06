@@ -2,7 +2,9 @@ import unittest
 
 from agentapp.domain.actor import ActorKind
 from agentapp.domain.machine import (
+    GivenIds,
     Machine,
+    Numbered,
     Step,
     Transition,
     _verdict,
@@ -45,6 +47,21 @@ class JudgeTest(unittest.TestCase):
     def test_r1_refuses_ai_for_human_only_transition(self) -> None:
         verdict = judge("proposed", transition(PLAN, "approve"), AI)
         self.assertEqual(verdict, NeedsHuman("'approve' needs a human decision"))
+
+
+class MachineIdsTest(unittest.TestCase):
+    def test_a_machine_gives_new_subjects_no_ids_unless_it_declares_a_prefix(self) -> None:
+        self.assertEqual(Machine(("a",), ()).ids, GivenIds())
+        self.assertEqual(Machine(("a",), (), ids=Numbered("P")).ids, Numbered("P"))
+        self.assertEqual(Numbered("P").prefix, "P")
+
+    def test_an_empty_prefix_is_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            Numbered("")
+
+    def test_ids_that_are_neither_numbered_nor_given_are_refused(self) -> None:
+        with self.assertRaises(TypeError):
+            Machine(("a",), (), ids="P")  # type: ignore[arg-type]
 
 
 class TransitionKeepsTest(unittest.TestCase):

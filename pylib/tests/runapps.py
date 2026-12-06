@@ -21,7 +21,7 @@ AI = Actor(ActorKind.AI, "bot")
 
 MACHINE_PY = '''\
 from agentapp.domain.actor import ActorKind
-from agentapp.domain.machine import Machine, Transition
+from agentapp.domain.machine import Machine, Numbered, Transition
 
 BOTH = frozenset({ActorKind.AI, ActorKind.HUMAN})
 HUMAN_ONLY = frozenset({ActorKind.HUMAN})
@@ -33,6 +33,7 @@ MACHINE = Machine(
         Transition("propose", ("draft",), "proposed", BOTH),
         Transition("approve", ("proposed",), "approved", HUMAN_ONLY),
     ),
+    ids=Numbered("S"),
 )
 '''
 
@@ -62,7 +63,7 @@ COMMANDS: dict[str, str] = {
         "return {'plan': options['plan_id']}",
         "@for_ai(transition='new', subject='plan_id')", SUBJECT_ARG,
     ),
-    "spawn": command("return {'subject': 'S-1'}", "@for_ai(transition='new')"),
+    "spawn": command("return {'subject': self.ai.subject}", "@for_ai(transition='new')"),
     "propose": command(
         "return {'plan': options['plan_id']}",
         "@for_ai(transition='propose', subject='plan_id')", SUBJECT_ARG,

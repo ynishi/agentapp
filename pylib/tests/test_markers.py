@@ -3,7 +3,7 @@
 import unittest
 
 from agentapp.domain.actor import DEFAULT_ACTOR
-from agentapp.domain.machine import Machine
+from agentapp.domain.machine import AtSubject, Machine, NoSubject
 from agentapp.management.base import AiContext, Marked, Unmarked, marker_of
 from agentapp.management.registry import discover, return_acceptable, return_problem
 from tests.management.apps import AppTestCase
@@ -51,11 +51,22 @@ class MarkerTest(AppTestCase):
         from agentapp.management.registry import load_command_class
 
         command = load_command_class(self.package, "marked")()
-        command.attach_ai(AiContext(DEFAULT_ACTOR, "draft", ()))
+        command.attach_ai(AiContext(DEFAULT_ACTOR, AtSubject("P-1", "draft"), ()))
         self.assertEqual(
             (command.ai.actor, command.ai.state, command.ai.records),
             (DEFAULT_ACTOR, "draft", ()),
         )
+
+    def test_self_ai_subject_is_the_id_the_run_acts_on_and_an_error_without_one(self) -> None:
+        self.add_command("marked", MARKED)
+        from agentapp.management.registry import load_command_class
+
+        command = load_command_class(self.package, "marked")()
+        command.attach_ai(AiContext(DEFAULT_ACTOR, AtSubject("P-1", "draft"), ()))
+        self.assertEqual(command.ai.subject, "P-1")
+        command.attach_ai(AiContext(DEFAULT_ACTOR, NoSubject(), ()))
+        with self.assertRaises(RuntimeError):
+            command.ai.subject
 
 
 if __name__ == "__main__":
