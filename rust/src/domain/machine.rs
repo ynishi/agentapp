@@ -3,6 +3,7 @@
 use anyhow::{Result, bail};
 
 use crate::domain::actor::{Actor, ActorKind, human_only};
+use crate::domain::outcome::NextStep;
 use crate::domain::verdict::Verdict;
 
 /// One transition of a machine. Empty `from` means the transition creates a new subject.
@@ -202,6 +203,64 @@ pub fn allowed<'a>(
         result.push((rule, verdict));
     }
     result
+}
+
+/// The subject a run acts on, and its state.
+///
+/// `state` is the subject's state folded from the ledger before the command
+/// ran (`None` while it has none). A run that applies no transition leaves it
+/// as it was, so for such a run it is also the state after.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AtSubject {
+    subject: String,
+    state: Option<String>,
+}
+
+impl AtSubject {
+    pub fn new(subject: impl Into<String>, state: Option<&str>) -> AtSubject {
+        AtSubject {
+            subject: subject.into(),
+            state: state.map(str::to_string),
+        }
+    }
+
+    pub fn subject(&self) -> &str {
+        &self.subject
+    }
+
+    pub fn state(&self) -> Option<&str> {
+        self.state.as_deref()
+    }
+}
+
+/// R10: the next steps from `state`, derived by R3 and never written per command.
+///
+/// `subject` is the subject the steps are for (`None` when they create one);
+/// each step carries it and its verdict for `actor`. A rule the state does not
+/// fit is not a step. The verdicts are `judge`'s, through `allowed`.
+pub fn next_steps(
+    machine: &Machine,
+    state: Option<&str>,
+    actor: &Actor,
+    subject: Option<&str>,
+) -> Vec<NextStep> {
+    allowed(machine, state, actor, false)
+        .into_iter()
+        .filter_map(|(rule, verdict)| match verdict {
+            Verdict::StateDiffers(_) => None,
+            verdict => {
+                let mut actors = rule.actors().to_vec();
+                actors.sort();
+                Some(NextStep::new(
+                    rule.name(),
+                    subject,
+                    actors,
+                    format!("{} -> {}", state.unwrap_or("none"), rule.to_state()),
+                    verdict,
+                ))
+            }
+        })
+        .collect()
 }
 
 /// Declare an app's machine once: the names of its states and transitions are
@@ -420,6 +479,33 @@ mod tests {
         assert_eq!(names, ["approve", "reject"]);
         assert!(matches!(reachable[0].1, Verdict::NeedsHuman(_)));
         assert_eq!(allowed(machine, Some("proposed"), &ai(), true).len(), 6);
+    }
+
+    #[test]
+    fn next_steps_list_each_reachable_rule_with_its_verdict() {
+        let machine = plan::machine();
+        let steps = next_steps(machine, Some("proposed"), &ai(), Some("P-1"));
+        let names: Vec<&str> = steps.iter().map(NextStep::transition).collect();
+        assert_eq!(names, ["approve", "reject"]);
+        assert_eq!(steps[0].subject(), Some("P-1"));
+        assert_eq!(steps[0].actors(), [ActorKind::Human]);
+        assert_eq!(steps[0].effect(), "proposed -> approved");
+        assert_eq!(
+            steps[0].verdict(),
+            &Verdict::NeedsHuman("'approve' needs a human decision".to_string())
+        );
+        let for_human = next_steps(machine, Some("proposed"), &human(), Some("P-1"));
+        assert_eq!(for_human[0].verdict(), &Verdict::Allowed);
+    }
+
+    #[test]
+    fn next_steps_from_no_state_are_the_creating_rules() {
+        let steps = next_steps(plan::machine(), None, &ai(), None);
+        assert_eq!(steps.len(), 1);
+        assert_eq!(steps[0].transition(), "new");
+        assert_eq!(steps[0].subject(), None);
+        assert_eq!(steps[0].actors(), [ActorKind::Ai, ActorKind::Human]);
+        assert_eq!(steps[0].effect(), "none -> draft");
     }
 
     #[test]
