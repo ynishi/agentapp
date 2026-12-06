@@ -2,6 +2,8 @@
 
 A prototype of a command-line framework for AI agents: the AI uses the commands, and a human approves (signs off).
 
+Site and docs: <https://ynishi.github.io/agentapp/>
+
 Commands are written in the shape of Django's management commands (`management/commands/<name>.py`, `class Command(BaseCommand)`, `handle()`), so an agent can write them from what it already knows. What the framework adds is its own: one JSON envelope on stdout per run, a state machine per app with transitions some of which need a human, an append-only JSONL ledger with a hash chain and a file lock, and state that is derived from the ledger and never stored.
 
 ## Status
@@ -35,9 +37,31 @@ $plan audit verify                                       # the ledger's hash cha
 $plan --help
 ```
 
+`new` is given no id: the framework decides it (`P-1`, `P-2`, ...) before the command runs, and the command reads it as `self.ai.subject`.
+
 Every run prints one JSON object, the envelope; `schema` prints its JSON Schema, and the skill that `emit skill` writes names each field and says which to read first. `guide` describes the app.
 
-`pylib/plan/management/commands/hello.py` is written in Django's documented form only (no framework-specific names), to show that such a command runs unchanged; what it writes with `self.stdout` ends up in `text`.
+`pylib/plan/management/commands/hello.py` is written in Django's documented form only (no framework-specific names), to show that such a command runs unchanged; what it writes with `self.stdout` (or `print`) ends up in `text`, and a failed run keeps it.
+
+## Writing an app
+
+An app is a package with an entry script (`manage.py`), a machine in `machine.py` and its commands in `management/commands/`. The machine, as in `pylib/plan/machine.py`:
+
+```python
+MACHINE = Machine(
+    (DRAFT, PROPOSED, APPROVED, DOING, FINISHED),
+    (
+        Transition(NEW, (), DRAFT, BOTH, keeps=(TITLE,)),
+        Transition(APPROVE, (PROPOSED,), APPROVED, HUMAN_ONLY),
+        # ...
+    ),
+    ids=Numbered("P"),
+)
+```
+
+- `ids` says how a new subject gets its id: `Numbered("P")` gives `P-1`, `P-2`, ...; `GivenIds()` leaves it to the caller (the command then takes an argument for it and names it with `for_ai(subject=...)`).
+- `keeps` on a `Transition` names the values its ledger record keeps: the dests of required arguments of every command tied to it.
+- A command is marked with `@for_ai(transition=..., subject=...)`. While it runs, `self.ai` gives the actor, `subject` (the id of the subject it acts on), `state`, `records` and `subjects` (the ledger folded into the subjects that exist).
 
 ## Second sample: viewpoint
 
@@ -66,7 +90,7 @@ $vp status
 
 Two built-in commands describe an app from one source, its contract (the states, the transitions, the command that takes each one, who may take it, the commands that only read, and how to name the actor).
 
-`guide` prints it: the data is the whole contract, and the text is one line per transition, with the line to hand a person under each transition only a person may take.
+`guide` prints it: the data is the whole contract, and the text is one line per transition, with the line to hand a person under each transition only a person may take. In that line each placeholder is in double quotes, so a value with spaces stays one argument: `cd <project root> && AGENTAPP_ACTOR=human:"<name>" python3 -I <entry script> approve P-1 --reason "<reason>"`.
 
 `emit <skill|agents|hook>` writes it for an agent. It writes no file: the content is in the envelope's `data` (`filename`, `content`, `notes`), and `text` says where to put it.
 
@@ -86,6 +110,7 @@ pylib/plan/       the sample app
 pylib/viewpoint/  the second sample app
 pylib/tests/      tests, run with unittest
 scripts/test.py   the test runner
+site/             the project site (Hugo), published to GitHub Pages
 books/            requirements, decisions and verifications (whyshelf books)
 .whyshelf/        the declaration of the books
 ```
@@ -98,6 +123,8 @@ It needs Python 3.11 or newer and the standard library only. It is not a pip pac
 just test     # python3 -I scripts/test.py
 just check    # the tests, and the checks of the books (needs whyshelf)
 ```
+
+The site has its own gate, `just site-check` (needs Hugo, Go and Vale; see [site/README.md](site/README.md)). It is not part of `just check`.
 
 ## License
 

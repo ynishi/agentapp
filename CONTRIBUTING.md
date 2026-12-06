@@ -29,6 +29,10 @@ not run them.
   every approval in them still holds. Pending documents are not stale, but
   `stale --exit-code` fails while any approval has gone stale.
 
+A change to the site (`site/`) also owes `just site-check`: the site builds, and
+its words pass Vale. It is a separate gate and is not part of `just check`; the
+`site` job of the `check` workflow runs it.
+
 Report what was actually run. "I did not verify X" is a usable report; a green
 claim resting on a recipe nobody ran is not.
 

@@ -18,6 +18,10 @@
   ([CONTRIBUTING.md](CONTRIBUTING.md#verification) says what it covers). The
   whole test suite stays under 10 seconds; 5 minutes is the hard ceiling, and a
   slower run is a defect to fix, not to wait out.
+- The project site is in `site/` (Hugo); how to build it and the rules for its
+  text are in [site/README.md](site/README.md) and
+  [site/WRITING.md](site/WRITING.md). A change to the site is checked with
+  `just site-check`, which is not part of `just check`.
 - Layers, in `pylib/agentapp/`:
   - `domain`: pure. It imports no `os`, `sys`, `time`, `datetime` or `pathlib`
     and does no I/O; time, paths and environment arrive as values.

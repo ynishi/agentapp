@@ -1,0 +1,27 @@
+# The gate of the project site: it builds, and its words pass Vale. The gate is
+# the `site-check` recipe of the Justfile; this file only provides a machine to
+# run it on. There is no job for the code yet.
+
+name: check
+
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/site-tools
+      - run: just site-check
