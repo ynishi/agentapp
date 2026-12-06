@@ -14,7 +14,8 @@ use agentapp::adapter::ledger_file::FileLedger;
 use agentapp::adapter::ledger_line::{Sha256Codec, from_line};
 use agentapp::app::chain::{self, Verification};
 use agentapp::app::ports::{Clock, LedgerStore, Ports, VersionSource};
-use serde_json::Value;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 const GOLDEN_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../conformance/golden");
 const SESSIONS: &str = env!("CARGO_TARGET_TMPDIR");
@@ -52,6 +53,55 @@ pub fn golden(name: &str) -> Value {
     let path = Path::new(GOLDEN_DIR).join(name);
     let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path:?}: {error}"));
     serde_json::from_str(&text).unwrap_or_else(|error| panic!("{path:?}: {error}"))
+}
+
+fn sha256_hex(text: &str) -> String {
+    format!("{:x}", Sha256::digest(text.as_bytes()))
+}
+
+/// What is pinned of a long text: its size, its first lines and a hash of all
+/// of it. The same as the Python golden test's `describe`.
+pub fn describe(content: &str) -> Value {
+    let lines: Vec<&str> = content.split('\n').collect();
+    json!({
+        "head": &lines[..lines.len().min(6)],
+        "length": content.chars().count(),
+        "lines": lines.len(),
+        "sha256": sha256_hex(content),
+    })
+}
+
+/// The hook script: its header and its RULES line in full, the shared script
+/// by hash. The same as the Python golden test's `describe_hook`.
+pub fn describe_hook(content: &str) -> Value {
+    let lines: Vec<&str> = content.split('\n').collect();
+    let at = lines
+        .iter()
+        .position(|line| line.starts_with("RULES = "))
+        .expect("a hook script has a RULES line");
+    let rest = lines[at + 1..].join("\n");
+    json!({
+        "length": content.chars().count(),
+        "prefix": &lines[..=at],
+        "rest_lines": lines.len() - at - 1,
+        "rest_sha256": sha256_hex(&rest),
+    })
+}
+
+/// The envelope of an `emit` run with its `content` text described, not repeated.
+pub fn digested(envelope: &Value) -> Value {
+    let data = &envelope["data"];
+    let Some(content) = data["content"].as_str() else {
+        return envelope.clone();
+    };
+    let shown = if data["target"] == "hook" {
+        describe_hook(content)
+    } else {
+        describe(content)
+    };
+    let mut digested = envelope.clone();
+    digested["data"]["content"] = shown;
+    digested
 }
 
 /// A series of runs of one app against one ledger file, in a directory of its own.
@@ -107,6 +157,25 @@ impl Session {
         let actor = step["actor"].as_str().unwrap();
         let (envelope, code) = self.run(actor, &argv);
         assert_eq!(envelope, step["envelope"], "step {number}: {argv:?}");
+        assert_eq!(
+            i64::from(code),
+            step["exit_code"].as_i64().unwrap(),
+            "step {number}: {argv:?}"
+        );
+    }
+
+    /// Run a golden step of `emit`, whose golden holds the content described
+    /// (`digested`), and check that the envelope described the same way and the
+    /// exit code are the golden's.
+    pub fn replay_digested(&self, number: usize, step: &Value) {
+        let argv: Vec<String> = step["argv"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|word| word.as_str().unwrap().to_string())
+            .collect();
+        let (envelope, code) = self.run(step["actor"].as_str().unwrap(), &argv);
+        assert_eq!(digested(&envelope), step["envelope"], "step {number}: {argv:?}");
         assert_eq!(
             i64::from(code),
             step["exit_code"].as_i64().unwrap(),

@@ -7,6 +7,7 @@ pub mod builtin;
 pub mod cli;
 pub mod clock;
 pub mod contract;
+pub mod emit;
 pub mod envelope;
 pub mod ledger_file;
 pub mod ledger_line;

@@ -9,7 +9,7 @@
 use clap::ArgMatches;
 
 use crate::adapter::builtin::{Builtin, BuiltinContext, Plan};
-use crate::adapter::contract::{HandOff, Role, TransitionEntry, Who, app_contract};
+use crate::adapter::contract::{HandOff, Role, TransitionEntry, Who};
 use crate::adapter::envelope::contract_data;
 use crate::app::run::{Exec, executor};
 use crate::domain::outcome::{Done, ErrorInfo};
@@ -64,14 +64,7 @@ impl Builtin for Guide {
     fn plan(&self, context: &BuiltinContext, _matches: &ArgMatches) -> Result<Plan, ErrorInfo> {
         let context = context.clone();
         let execute = executor(move |_actor, _at, _records| {
-            let contract = app_contract(
-                &context.package,
-                &context.summary,
-                context.machine,
-                &context.specs,
-                &context.builtin_specs,
-                &context.launch,
-            );
+            let contract = context.contract();
             let mut lines = vec![format!("states: {}", contract.states.join(", "))];
             lines.extend(contract.transitions.iter().flat_map(text_lines));
             Exec::Done(Done::new(lines.join("\n"), contract_data(&contract)))
