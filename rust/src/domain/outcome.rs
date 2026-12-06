@@ -69,9 +69,11 @@ impl ErrorInfo {
     }
 }
 
-/// A value a command's data holds: a scalar, a list or a named group.
+/// A value a command's data holds: nothing (a key that is present with no
+/// value), a scalar, a list or a named group.
 #[derive(Clone, Debug, PartialEq)]
 pub enum DataValue {
+    Null,
     Scalar(Scalar),
     List(Vec<DataValue>),
     Map(Data),

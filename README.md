@@ -125,7 +125,7 @@ python/plan/         the sample app
 python/viewpoint/    the second sample app
 python/tests/        tests, run with unittest
 python/test.py       the test runner
-rust/                a Rust implementation, in progress: so far the domain and the ledger's stored form
+rust/                a Rust implementation, in progress: so far the domain, the run, the envelope, the built-in commands except emit, and the two sample apps
 conformance/golden/  the output the framework must give, byte for byte (read by the tests)
 site/                the project site (Hugo), published to GitHub Pages
 books/               requirements, decisions and verifications (whyshelf books)

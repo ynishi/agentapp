@@ -3,7 +3,8 @@
 
 use clap::{Arg, ArgMatches, Command as ClapCommand};
 
-use crate::adapter::cli::{Command, Role};
+use crate::adapter::cli::Command;
+use crate::adapter::contract::Role;
 use crate::app::run::Exec;
 use crate::apps::plan::machine::Transition;
 use crate::domain::actor::Actor;
@@ -39,6 +40,10 @@ impl Command for New {
         "new"
     }
 
+    fn help(&self) -> &'static str {
+        "Create a plan in draft."
+    }
+
     fn role(&self) -> Role {
         Role::Creates(Transition::New.rule())
     }
@@ -63,17 +68,26 @@ impl Command for New {
 pub struct Move {
     name: &'static str,
     transition: Transition,
+    help: &'static str,
 }
 
 impl Move {
-    pub fn new(name: &'static str, transition: Transition) -> Move {
-        Move { name, transition }
+    pub fn new(name: &'static str, transition: Transition, help: &'static str) -> Move {
+        Move {
+            name,
+            transition,
+            help,
+        }
     }
 }
 
 impl Command for Move {
     fn name(&self) -> &'static str {
         self.name
+    }
+
+    fn help(&self) -> &'static str {
+        self.help
     }
 
     fn role(&self) -> Role {
@@ -102,17 +116,26 @@ impl Command for Move {
 pub struct Decide {
     name: &'static str,
     transition: Transition,
+    help: &'static str,
 }
 
 impl Decide {
-    pub fn new(name: &'static str, transition: Transition) -> Decide {
-        Decide { name, transition }
+    pub fn new(name: &'static str, transition: Transition, help: &'static str) -> Decide {
+        Decide {
+            name,
+            transition,
+            help,
+        }
     }
 }
 
 impl Command for Decide {
     fn name(&self) -> &'static str {
         self.name
+    }
+
+    fn help(&self) -> &'static str {
+        self.help
     }
 
     fn role(&self) -> Role {
@@ -149,6 +172,10 @@ pub struct Hello;
 impl Command for Hello {
     fn name(&self) -> &'static str {
         "hello"
+    }
+
+    fn help(&self) -> &'static str {
+        "Say hello."
     }
 
     fn role(&self) -> Role {
