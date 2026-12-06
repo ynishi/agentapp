@@ -271,6 +271,9 @@ pub fn next_steps(
 /// the declaration through `Machine::new` the first time it is called and
 /// panics with the reason if the declaration is invalid.
 ///
+/// A name in `keeps` is a `&'static str` expression: a literal, or a constant
+/// the app declares beside the machine so that its readers use the same name.
+///
 /// ```ignore
 /// agentapp::machine! {
 ///     states { Draft = "draft", Proposed = "proposed" }
@@ -290,7 +293,7 @@ macro_rules! machine {
             $(
                 $tr:ident = $tname:literal : [ $( $from:ident ),* ] -> $to:ident ,
                 by [ $( $actor:ident ),* ]
-                $( , keeps [ $( $keep:literal ),* ] )?
+                $( , keeps [ $( $keep:expr ),* ] )?
                 ;
             )+
         }
