@@ -20,7 +20,7 @@ not run them.
 
 `just check` is the definition of green:
 
-- `just test` runs the whole suite with `python3 -I scripts/test.py`. The suite
+- `just test` runs the whole suite with `python3 -I python/test.py`. The suite
   must finish in under 10 seconds; 5 minutes is a hard ceiling. A slower run is
   a defect: measure per-test time and fix the slow ones (shared fixtures,
   in-memory ledgers, no subprocess-heavy setup) instead of raising a timeout.

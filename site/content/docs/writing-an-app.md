@@ -3,7 +3,7 @@ title: Writing an app
 weight: 4
 ---
 
-This page shows how to lay out an app and what a command can use. The sample app `pylib/plan/` is the model; read it next to this page.
+This page shows how to lay out an app and what a command can use. The sample app `python/plan/` is the model; read it next to this page.
 
 An *app* is a Python package with one entry script. It has a *machine*, which declares the states and the transitions between them, and *commands*, each a file that can take a transition.
 

@@ -13,7 +13,7 @@
   documented beside the code, in module docstrings.
 - Language: Python 3.11 or newer, standard library only, no install step. Run
   with `python3 -I`; `-I` leaves the current directory off `sys.path`, so entry
-  scripts put `pylib/` there themselves. Tests are `unittest`.
+  scripts put `python/` there themselves. Tests are `unittest`.
 - `just check` is green before a change is handed over
   ([CONTRIBUTING.md](CONTRIBUTING.md#verification) says what it covers). The
   whole test suite stays under 10 seconds; 5 minutes is the hard ceiling, and a
@@ -22,7 +22,7 @@
   text are in [site/README.md](site/README.md) and
   [site/WRITING.md](site/WRITING.md). A change to the site is checked with
   `just site-check`, which is not part of `just check`.
-- Layers, in `pylib/agentapp/`:
+- Layers, in `python/agentapp/`:
   - `domain`: pure. It imports no `os`, `sys`, `time`, `datetime` or `pathlib`
     and does no I/O; time, paths and environment arrive as values.
   - `app`: use cases and the ports they need. Depends on `domain` only.

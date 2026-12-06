@@ -12,7 +12,7 @@ Prototype. The framework and a sample app run end to end, but nothing here is st
 
 ## The sample app
 
-`pylib/plan/` is a small app: a plan goes through `draft`, `proposed`, `approved`, `doing` and `done`, and only a human may approve or reject a proposal.
+`python/plan/` is a small app: a plan goes through `draft`, `proposed`, `approved`, `doing` and `done`, and only a human may approve or reject a proposal.
 
 ```text
 (none) -new-> draft -propose-> proposed -approve (human)-> approved -start-> doing -done-> done
@@ -22,7 +22,7 @@ Prototype. The framework and a sample app run end to end, but nothing here is st
 Run it from the project root (`init` creates the state directory there). The actor is set with `AGENTAPP_ACTOR` (`ai:<name>` or `human:<name>`; the default is an AI).
 
 ```sh
-plan="python3 -I pylib/plan/manage.py"
+plan="python3 -I python/plan/manage.py"
 
 $plan init
 $plan new "first plan"                                   # P-1, draft
@@ -41,11 +41,11 @@ $plan --help
 
 Every run prints one JSON object, the envelope; `schema` prints its JSON Schema, and the skill that `emit skill` writes names each field and says which to read first. `guide` describes the app.
 
-`pylib/plan/management/commands/hello.py` is written in Django's documented form only (no framework-specific names), to show that such a command runs unchanged; what it writes with `self.stdout` (or `print`) ends up in `text`, and a failed run keeps it.
+`python/plan/management/commands/hello.py` is written in Django's documented form only (no framework-specific names), to show that such a command runs unchanged; what it writes with `self.stdout` (or `print`) ends up in `text`, and a failed run keeps it.
 
 ## Writing an app
 
-An app is a package with an entry script (`manage.py`), a machine in `machine.py` and its commands in `management/commands/`. The machine, as in `pylib/plan/machine.py`:
+An app is a package with an entry script (`manage.py`), a machine in `machine.py` and its commands in `management/commands/`. The machine, as in `python/plan/machine.py`:
 
 ```python
 MACHINE = Machine(
@@ -65,7 +65,7 @@ MACHINE = Machine(
 
 ## Second sample: viewpoint
 
-`pylib/viewpoint/` keeps review viewpoints, the things a review should check. An AI may propose and revise them; only a human decides which are in force. The title and check text live only in the ledger. While a revision waits for a human, the previous check stays in force.
+`python/viewpoint/` keeps review viewpoints, the things a review should check. An AI may propose and revise them; only a human decides which are in force. The title and check text live only in the ledger. While a revision waits for a human, the previous check stays in force.
 
 ```text
 (none) -propose-> proposed -adopt (human)-> active -retire (human)-> retired
@@ -78,7 +78,7 @@ active -revise-> revising -adopt (human)-> active (the revised check in force)
 `list`, `show`, `search`, `stats` and `checklist` read the viewpoints; `checklist` prints the checks in force as Markdown.
 
 ```sh
-vp="python3 -I pylib/viewpoint/manage.py"
+vp="python3 -I python/viewpoint/manage.py"
 
 $vp init
 $vp propose "Errors documented" --check "every public function documents its errors"
@@ -120,22 +120,23 @@ A run of the hook is a run of a command like any other: it leaves one line in th
 ## Layout
 
 ```text
-pylib/agentapp/   the framework
-pylib/plan/       the sample app
-pylib/viewpoint/  the second sample app
-pylib/tests/      tests, run with unittest
-scripts/test.py   the test runner
-site/             the project site (Hugo), published to GitHub Pages
-books/            requirements, decisions and verifications (whyshelf books)
-.whyshelf/        the declaration of the books
+python/agentapp/     the framework
+python/plan/         the sample app
+python/viewpoint/    the second sample app
+python/tests/        tests, run with unittest
+python/test.py       the test runner
+conformance/golden/  the output the framework must give, byte for byte (read by the tests)
+site/                the project site (Hugo), published to GitHub Pages
+books/               requirements, decisions and verifications (whyshelf books)
+.whyshelf/           the declaration of the books
 ```
 
-It needs Python 3.11 or newer and the standard library only. It is not a pip package and has no install step: an entry script puts `pylib/` on `sys.path` itself, and everything runs with `python3 -I`.
+It needs Python 3.11 or newer and the standard library only. It is not a pip package and has no install step: an entry script puts `python/` on `sys.path` itself, and everything runs with `python3 -I`.
 
 ## Running the tests
 
 ```sh
-just test     # python3 -I scripts/test.py
+just test     # python3 -I python/test.py
 just check    # the tests, and the checks of the books (needs whyshelf)
 ```
 

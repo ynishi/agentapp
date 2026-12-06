@@ -11,7 +11,7 @@ A record is stored, and hashed, in its stored form: a storage DTO made by the
 one mapper ``stored_body`` (and ``stored``, which adds the hash), turned into a
 dict by ``plain``. ``from_dict`` reads that form back, and refuses with
 ``ValueError`` a line whose values no record has. The form is hashed, so the
-bytes of an existing ledger must not change; ``tests/golden/ledger.jsonl``
+bytes of an existing ledger must not change; ``conformance/golden/ledger.jsonl``
 pins them.
 
 The stored form lives here, in the domain, because it is not an outside format:
