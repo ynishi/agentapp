@@ -1,0 +1,23 @@
+//! The {{app}} machine: the one place the names of the states, the transitions
+//! and the fields a transition keeps are written. No IO belongs here.
+//!
+//! (none) -new-> draft -finish-> done
+//!
+//! `new` is open to an AI and a human; `finish` needs a human. A command takes
+//! a transition by its variant name (`Transition::Finish`); `keeps` names the
+//! arguments of the command whose values the record of the transition keeps.
+
+// The declaration defines more than a small app uses.
+#![allow(dead_code)]
+
+agentapp::machine! {
+    states {
+        Draft = "draft",
+        Done = "done",
+    }
+    ids: Numbered("N");
+    transitions {
+        New = "new": [] -> Draft, by [Ai, Human], keeps ["title"];
+        Finish = "finish": [Draft] -> Done, by [Human];
+    }
+}

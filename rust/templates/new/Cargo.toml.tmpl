@@ -1,0 +1,13 @@
+# The manifest of the {{app}} app: a standalone binary crate that uses the agentapp
+# framework by path. Dependencies go under [dependencies]; no rule belongs here.
+
+[package]
+name = "{{app}}"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# An empty workspace table, so this crate is never absorbed into a workspace
+# that happens to be above it.
+[workspace]
+

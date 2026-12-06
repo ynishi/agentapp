@@ -11,4 +11,5 @@ pub mod emit;
 pub mod envelope;
 pub mod ledger_file;
 pub mod ledger_line;
+pub mod scaffold_fs;
 pub mod version;

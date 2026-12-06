@@ -1,0 +1,27 @@
+//! The usecases of the {{app}} app: its commands, one per file. To add one, run
+//! `agentapp add <command> (--creates T | --moves T | --reads)`, or write the
+//! file yourself, add its `mod` line below and its entry in `app()` above the
+//! marker. A command asks `port` for what it needs from outside; no file, no
+//! environment and no clock is touched here.
+
+mod new;
+
+use agentapp::adapter::cli::AppSpec;
+use anyhow::Result;
+
+/// What the {{app}} app is, in one line.
+const SUMMARY: &str = "The {{App}} app: replace this with one line saying what it is.";
+
+/// The {{app}} app: its machine and its commands. An error if the declaration
+/// does not hold together.
+pub fn app() -> Result<AppSpec> {
+    AppSpec::new(
+        "{{app}}",
+        SUMMARY,
+        crate::models::machine::machine(),
+        vec![
+            Box::new(new::New),
+            // agentapp:commands (add a command above this line)
+        ],
+    )
+}

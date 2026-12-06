@@ -1,0 +1,45 @@
+//! `{{command}}`: a command that creates a subject, by the transition `{{transition}}`.
+//! One command per file; its `mod` line and its entry are in `application/mod.rs`.
+//! What it does is `execute`. The values its transition keeps are read from the
+//! arguments named in the transition's `keeps`: add one argument for each. No IO
+//! belongs here: ask `port` for what is needed.
+
+use agentapp::adapter::{cli, contract};
+use agentapp::app::run;
+use agentapp::domain::{actor, machine, outcome, record};
+use agentapp::kit;
+
+/// TODO: say what {{command}} creates.
+pub struct {{Command}};
+
+impl cli::Command for {{Command}} {
+    fn name(&self) -> &'static str {
+        "{{command}}"
+    }
+
+    fn help(&self) -> &'static str {
+        "TODO: say in one sentence what {{command}} does."
+    }
+
+    fn role(&self) -> contract::Role {
+        contract::Role::Creates(crate::models::machine::Transition::{{transition}}.rule())
+    }
+
+    fn args(&self, command: clap::Command) -> clap::Command {
+        command.arg(clap::Arg::new("title").required(true))
+    }
+
+    fn execute(
+        &self,
+        matches: &clap::ArgMatches,
+        _actor: &actor::Actor,
+        at: Option<&machine::AtSubject>,
+        _records: &[record::Record],
+    ) -> run::Exec {
+        let data = kit::text_data([
+            ("subject", kit::subject_of(at)),
+            ("title", kit::arg(matches, "title")),
+        ]);
+        run::Exec::Done(outcome::Done::new("", data))
+    }
+}

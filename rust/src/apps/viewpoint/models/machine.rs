@@ -16,8 +16,8 @@
 //! no longer take a viewpoint out of force on its own.
 //!
 //! This declaration is the one place the names of the states, the transitions
-//! and the fields a transition keeps are written. `views` and `commands` read
-//! the fields back through the constants below.
+//! and the fields a transition keeps are written. `views` and the commands in
+//! `application` read the fields back through the constants below.
 
 /// The name of the title that `propose` keeps.
 pub const TITLE: &str = "title";
