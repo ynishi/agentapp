@@ -117,6 +117,37 @@ When Claude Code runs the script, it runs the command from the project root as `
 
 A run of the hook is a run of a command like any other: it leaves one line in the ledger (as `ai:hook`) and takes the ledger's lock. A `UserPromptSubmit` hook leaves a line for every prompt, and if the lock is not free before the hook's timeout, the text is not added and the reason is on stderr. Two apps in one project emit files of the same name: save each under a name of its own and change the file name in its `settings` command to match.
 
+## The Rust implementation
+
+`rust/` is a second implementation of the same framework: a prototype crate (`publish = false`) that you vendor by path. It prints the same envelopes and writes the same ledger lines, and its tests read the same goldens. It needs a Rust toolchain that supports edition 2024.
+
+```sh
+cargo build --release --manifest-path rust/Cargo.toml     # plan, viewpoint and agentapp, in rust/target/release/
+
+plan=rust/target/release/plan                             # run from the project root, like the Python apps
+$plan init
+$plan new "first plan"
+$plan propose P-1
+AGENTAPP_ACTOR=human:alice $plan approve P-1 --reason "fine"
+$plan status
+```
+
+The Python and Rust sample apps keep their state in the same place, the directory `plan` under `.agentapp`: use one of them in a project root.
+
+An app in Rust has the layout `models`, `application`, `port`, `adapter`, `config` and a `main`. A command is a type that implements the `Command` trait (`name`, `help`, `role`, `args`, `execute`). The scaffold writes them:
+
+```sh
+rust/target/release/agentapp new todo --dir apps                          # a standalone crate in apps/todo
+rust/target/release/agentapp add finish --moves Finish --dir apps/todo    # --creates T, --moves T or --reads
+cargo build --manifest-path apps/todo/Cargo.toml
+```
+
+The steps, the layout and how a Rust command differs from a Python one are on the site: <https://ynishi.github.io/agentapp/docs/rust/>.
+
+## Roadmap
+
+Planned: a daemon for the Rust implementation that owns the ledger, so hooks and several agents reach one running process instead of each run starting a process and reading the ledger again. It would be opt-in. See [issue 11](https://github.com/ynishi/agentapp/issues/11) and the [roadmap](https://ynishi.github.io/agentapp/docs/roadmap/). Whether the Rust prototype is promoted is undecided.
+
 ## Layout
 
 ```text
@@ -125,7 +156,7 @@ python/plan/         the sample app
 python/viewpoint/    the second sample app
 python/tests/        tests, run with unittest
 python/test.py       the test runner
-rust/                a Rust implementation, in progress: so far the domain, the run, the envelope, the built-in commands, and the two sample apps. An app has the layout `models`, `application`, `port`, `adapter`, `config`; `agentapp new <app>` writes a new one as a standalone crate and `agentapp add <command>` adds a command to it
+rust/                a Rust prototype of the same framework (vendored by path, not published): the domain, the run, the envelope, the built-in commands, the two sample apps and the scaffold. An app has the layout `models`, `application`, `port`, `adapter`, `config`; `agentapp new <app>` writes a new one as a standalone crate and `agentapp add <command>` adds a command to it
 conformance/golden/  the output the framework must give, byte for byte (read by the tests)
 site/                the project site (Hugo), published to GitHub Pages
 books/               requirements, decisions and verifications (whyshelf books)

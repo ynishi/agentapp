@@ -1,6 +1,6 @@
 ---
 title: Known limitations
-weight: 6
+weight: 7
 ---
 
 This page lists what the prototype does not guarantee. Read it before you rely on agentapp. The full text, with the exact cases, is in [CONTRIBUTING.md](https://github.com/ynishi/agentapp/blob/main/CONTRIBUTING.md#known-limitations-of-the-prototype).
@@ -15,7 +15,7 @@ The hook that `emit hook` writes works only inside Claude Code. It reads the tex
 
 ## A context hook trusts the word of its command
 
-A hook written with `--event SessionStart` or `--event UserPromptSubmit` runs one command of the app. The command says it only reads, with `@for_ai(reads=True)`. That is a promise by its author. The framework does not check that the command writes nothing but the ledger line every run leaves. The text goes to the agent's context as it is.
+A hook written with `--event SessionStart` or `--event UserPromptSubmit` runs one command of the app. The command says it only reads, with `@for_ai(reads=True)`. That is a promise by its author. The framework does not check that the command writes nothing but the ledger line every run leaves. The text goes to the agent's context unchanged.
 
 ## The app hashes its own version
 
