@@ -1,0 +1,85 @@
+{
+  "actor": "Yutaka Nishimura",
+  "artifacts": [
+    {
+      "hash": "sha256:648a89cac155abb578b7b3e090e8c6a3997ae55f8812ee63c99bb5c26665ecb4",
+      "link": "cases",
+      "name": "python/tests/test_markers.py::MarkerTest::test_marked_command_may_return_a_dict",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:a965df9180e65cd17bd7bedbb604381d9ca3002c55deea6be9cffcd519e2e3e6",
+      "link": "cases",
+      "name": "python/tests/test_markers.py::MarkerTest::test_only_for_ai_marks_a_command",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:54d27dbc67b77b98af21d45f5f917880326f4f7911d06528ecee028d5aab7a09",
+      "link": "cases",
+      "name": "python/tests/test_markers.py::MarkerTest::test_self_ai_exposes_actor_state_and_records",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:04d76bac9f45176b4c8a38717fd13a9a93bfe48e094435fd53846c64880ff31b",
+      "link": "cases",
+      "name": "python/tests/test_markers.py::MarkerTest::test_self_ai_subject_is_the_id_the_run_acts_on_and_an_error_without_one",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:c6e02921797c7e8d2f87f5f9d3f1b1b1079b01297d8ce2f6ce577cce253a0323",
+      "link": "cases",
+      "name": "python/tests/test_markers.py::MarkerTest::test_unmarked_command_returning_a_dict_is_rejected_with_a_fix_naming_for_ai",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "hash": "sha256:f3816796c7e7b208200cfcb6d8f7eea9440491bdfa47cfbc53feec70654ee282",
+      "link": "cases",
+      "name": "python/tests/test_transitions.py::CallBodyTest::test_self_ai_subject_is_the_given_id_of_a_move_and_an_error_for_a_plain_command",
+      "space": "py-test",
+      "state": "present"
+    },
+    {
+      "address": "925d157c362c16765cfbb8d754cf7a2df9fbdb4b",
+      "hash": "sha256:83b924d413bc8e9412884c8d7f623710e701aafdfbbfa88d3be458d74c7224fb",
+      "link": "tests",
+      "name": "python/tests/plan/test_end_to_end.py",
+      "space": "file",
+      "state": "present"
+    }
+  ],
+  "at": 1796559511344,
+  "expires": null,
+  "frame": [
+    {
+      "address": "3a5e4237044895ebf7f56e7a89622e2767f88c6c",
+      "hash": "sha256:80e41cd2887d6bd7956e65750830c13aba52cf76ad08cc9ce991ad4e414601c5",
+      "key": {
+        "book": "decision",
+        "form": {
+          "kind": "prefixed",
+          "prefix": "DEC",
+          "tail": {
+            "kind": "number",
+            "value": "8"
+          }
+        }
+      },
+      "link": "checks",
+      "target": "01a23e9e-6d98-71b1-941e-4bbc6273ca2b"
+    }
+  ],
+  "id": "01a24b4a-a082-77ff-9c1d-664f83aacc5b",
+  "kind": "decision",
+  "reason": "read V-1 to V-12 after the Python code moved from pylib/ to python/; only the path prefix of their cases and text changed, the tests and claims are the same, and they hold",
+  "revision": "cf4006e12e1cbf2c60cfcaf140f8d779052f9881",
+  "seen": "sha256:b9c376c5870a316c51dbe245a184773d4350b9d04ccdb217234006751c65c8f7",
+  "seen_address": "cd16cc8337576d9748eb8f679ab687f0ddb5c83d",
+  "subject": "01a23e9e-6d98-71b1-941e-4bc3a47249b6",
+  "v": 1,
+  "verb": "approve"
+}
