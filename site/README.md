@@ -26,12 +26,12 @@ Run these from the root of the repository.
 
 ## Publishing
 
-Publishing is a person's decision. The workflow `pages.yml` runs only when someone starts it by hand, and only on `main`.
+A merge to `main` that changes `site/` publishes the site. The workflow `pages.yml` runs on each push to `main` that touches `site/`, and only on `main`. The repository is public, so what the site shows is public once it is pushed. The checks before the merge (the `site` job, and the scans on each commit) are the gate.
 
 The repository owner sets this up once:
 
 1. In the repository settings, turn on GitHub Pages and choose GitHub Actions as the source.
-2. In the `github-pages` environment, add required reviewers, and limit deployment branches to `main`.
+2. In the `github-pages` environment, limit deployment branches to `main`. Add no required reviewers, or each merge waits for an approval.
 3. To make the `site` job a required check, add it to the ruleset of `main`.
 
-To publish, run the `pages` workflow from the Actions tab.
+To publish without a change to `site/`, run the `pages` workflow from the Actions tab.
