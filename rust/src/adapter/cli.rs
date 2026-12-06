@@ -24,6 +24,9 @@ use crate::domain::record::{Fields, Record, Scalar};
 pub enum Role {
     /// It takes no transition.
     Plain,
+    /// It takes no transition and says it only reads. It runs as `Plain` does;
+    /// the declaration is for the emitted hooks.
+    Reads,
     /// It takes a creating transition; the run decides the new subject's id.
     Creates(&'static Rule),
     /// It takes a transition of the subject the argument `subject_arg` names.
@@ -37,7 +40,7 @@ impl Role {
     /// The transition the command takes, if it takes one.
     pub fn rule(self) -> Option<&'static Rule> {
         match self {
-            Role::Plain => None,
+            Role::Plain | Role::Reads => None,
             Role::Creates(rule) | Role::Moves { rule, .. } => Some(rule),
         }
     }
@@ -45,7 +48,7 @@ impl Role {
     /// The id of the argument that names the subject the command moves, if any.
     pub fn subject_arg(self) -> Option<&'static str> {
         match self {
-            Role::Plain | Role::Creates(_) => None,
+            Role::Plain | Role::Reads | Role::Creates(_) => None,
             Role::Moves { subject_arg, .. } => Some(subject_arg),
         }
     }
@@ -364,7 +367,7 @@ fn change_of(
     matches: &ArgMatches,
 ) -> Result<Option<Change>, ErrorInfo> {
     match command.role() {
-        Role::Plain => Ok(None),
+        Role::Plain | Role::Reads => Ok(None),
         Role::Creates(rule) => {
             let fields = kept_fields(command.name(), rule, matches)?;
             match app.machine.ids() {
