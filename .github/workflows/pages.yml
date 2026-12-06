@@ -1,13 +1,21 @@
-# Publishes the site to GitHub Pages. It runs only when a person starts it, and
-# only from `main`: publishing is a person's decision, so a merge does not
-# publish. The `github-pages` environment holds the required reviewers and the
-# deployment branches (set in the repository's settings). The build is the
-# `site-build` recipe of the Justfile, the same one the `site` job of the
-# workflow `check` runs.
+# Publishes the site to GitHub Pages. It runs on each push to `main` that
+# changes the site (a merged PR), and when a person starts it, and only from
+# `main`. The repository is public, so the content is public once it is pushed;
+# the checks before the merge are the gate. The `github-pages` environment
+# holds the deployment branches (set in the repository's settings). The build
+# is the `site-build` recipe of the Justfile, the same one the `site` job of
+# the workflow `check` runs.
 
 name: pages
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/pages.yml"
+      - ".github/actions/site-tools/**"
+      - "Justfile"
   workflow_dispatch:
 
 permissions:
