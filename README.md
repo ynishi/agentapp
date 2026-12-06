@@ -125,7 +125,7 @@ python/plan/         the sample app
 python/viewpoint/    the second sample app
 python/tests/        tests, run with unittest
 python/test.py       the test runner
-rust/                a Rust implementation, in progress: so far the domain, the run, the envelope, the built-in commands, and the two sample apps
+rust/                a Rust implementation, in progress: so far the domain, the run, the envelope, the built-in commands, and the two sample apps. An app has the layout `models`, `application`, `port`, `adapter`, `config`; `agentapp new <app>` writes a new one as a standalone crate and `agentapp add <command>` adds a command to it
 conformance/golden/  the output the framework must give, byte for byte (read by the tests)
 site/                the project site (Hugo), published to GitHub Pages
 books/               requirements, decisions and verifications (whyshelf books)

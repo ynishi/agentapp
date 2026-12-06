@@ -1,0 +1,24 @@
+//! The program of the {{app}} app: `{{app}} <command>`, run from the project root.
+//!
+//! The composition root: it loads the config (the only place that reads the
+//! environment) and hands the app and the settings to the framework's entry. No
+//! rule, no command and no IO belong here.
+
+mod adapter;
+mod application;
+mod config;
+mod models;
+mod port;
+
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let config = match config::Config::load() {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("{error:#}");
+            return ExitCode::from(2);
+        }
+    };
+    agentapp::entry::run(application::app(), config.settings())
+}

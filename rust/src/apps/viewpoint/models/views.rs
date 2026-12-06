@@ -1,12 +1,12 @@
 //! What a viewpoint is, read from the steps its subject went through.
 //!
 //! The ledger keeps what each transition decided, not the viewpoint. This
-//! module is the one place that turns a `Subject` into a viewpoint (`view_of`)
-//! and says which viewpoints are in force (`in_force`). Which fields a step is
-//! read for comes from the `keeps` of the machine's `propose` and `revise`.
-//! Pure: it reads only the machine's names and `domain` types.
+//! module is the one place that turns a `Subject` into a viewpoint (`view_of`,
+//! `views_of`) and says which viewpoints are in force (`in_force`). Which fields
+//! a step is read for comes from the `keeps` of the machine's `propose` and
+//! `revise`. Pure: it reads only the machine's names and `domain` types.
 
-use crate::apps::viewpoint::machine::{CHECK, State, TITLE, Transition};
+use crate::apps::viewpoint::models::machine::{CHECK, State, TITLE, Transition};
 use crate::domain::fold::{Step, Subject};
 use crate::domain::record::Scalar;
 
@@ -227,6 +227,11 @@ pub fn view_of(subject: &Subject) -> Viewpoint {
     match read(subject) {
         Ok(viewpoint) | Err(viewpoint) => viewpoint,
     }
+}
+
+/// Every subject as a viewpoint, in the order given.
+pub fn views_of(subjects: &[Subject]) -> Vec<Viewpoint> {
+    subjects.iter().map(view_of).collect()
 }
 
 fn read(subject: &Subject) -> Result<Viewpoint, Viewpoint> {
