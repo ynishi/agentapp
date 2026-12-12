@@ -1,6 +1,6 @@
 ---
 title: Known limitations
-weight: 7
+weight: 8
 ---
 
 This page lists what the prototype does not guarantee. Read it before you rely on agentapp. The full text, with the exact cases, is in [CONTRIBUTING.md](https://github.com/ynishi/agentapp/blob/main/CONTRIBUTING.md#known-limitations-of-the-prototype).

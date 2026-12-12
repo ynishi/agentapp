@@ -12,6 +12,7 @@ The repository has two implementations of the same framework. The Python one is 
 - Both print the same [envelope](../envelope) and write the same [ledger](../ledger) lines. Both read the same golden files in `conformance/golden/`, and their tests check the output byte for byte.
 - The Rust implementation is a prototype. Its crate has `publish = false` and is absent from crates.io. You vendor it: you copy it into your project, or you depend on it by path.
 - It has the built-in commands, the two sample apps `plan` and `viewpoint`, and a scaffold that writes a new app.
+- It has `flow`, which runs the scripts a project already has behind a state machine. See [run your scripts with flow](../flow).
 
 Read the [known limitations](../limitations) first. They apply to both implementations.
 
@@ -30,13 +31,14 @@ Run this from the root of the checkout:
 cargo build --release --manifest-path rust/Cargo.toml
 ```
 
-It builds three programs into `rust/target/release/`:
+It builds four programs into `rust/target/release/`:
 
 | Program | Its job |
 |---|---|
 | `plan` | The sample app `plan`. |
 | `viewpoint` | The sample app `viewpoint`. |
 | `agentapp` | The scaffold, which writes a new app or adds a command to one. |
+| `flow` | Runs the scripts a project already has behind a state machine. See [run your scripts with flow](../flow). |
 
 A Rust app is a program, so there is no entry script. Like the Python apps, you run it from the project root. It keeps its state in the state directory `.agentapp` of the current directory.
 
