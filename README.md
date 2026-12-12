@@ -185,6 +185,8 @@ A step that is not allowed in the subject's state, or not for this actor, is ref
 
 `flow` moves nothing on its own: a person or an agent takes each step. It does not stop anyone from running a script directly; it runs a script while the ledger is locked, so other runs of the same flow wait for a long step; a script that calls `flow` itself is refused; and it has no timeout and no retry. A step with no `to` is open to every actor. To pass `--help` or `-h` to a script as its first word, put `--` before it (`flow build R-1 -- --help`).
 
+A second sample, `rust/examples/flow-post`, has scripts that do real work, in Python. A post is a file: a script checks it and fails until it is ready, an actor other than its author reviews it, a person approves it, and the publishing script refuses a file that changed after its check. Its scripts keep what they need per subject in files of their own (the hash of the checked text), because a script has no way to put a value in the ledger.
+
 ## Roadmap
 
 Planned: a daemon for the Rust implementation that owns the ledger, so hooks and several agents reach one running process instead of each run starting a process and reading the ledger again. It would be opt-in. See [issue 11](https://github.com/ynishi/agentapp/issues/11) and the [roadmap](https://ynishi.github.io/agentapp/docs/roadmap/). Whether the Rust prototype is promoted is undecided.

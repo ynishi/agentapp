@@ -1,0 +1,71 @@
+# A sample flow with scripts that do real work: a post is drafted as a file,
+# checked by a script, reviewed by someone other than its author, approved by
+# a person, and published as a copy. The scripts are plain Python (standard
+# library only) and keep their files in posts/ and public/.
+#
+# Run from this directory:
+#   flow init
+#   flow draft Hello flow        -> P-1, and the file posts/P-1.md to write in
+#   flow check P-1               -> fails until the post is written
+#   flow status
+#
+# What the sample shows beyond flow-release:
+# - a script that fails is the guard: `check` refuses a post that is not ready;
+# - `review` is for any actor other than the one who took `draft`;
+# - `revise` leads back, so a post that was edited is checked again;
+# - `publish` refuses a post whose file changed after it was checked.
+
+name = "post"
+summary = "A post goes from a draft to a published copy: a script checks it, another actor reviews it, and a person approves it."
+ids = "P"
+states = ["drafted", "checked", "reviewed", "approved", "published"]
+
+[[step]]
+name = "draft"
+help = "Start a post: the words after it are its title. Writes posts/<id>.md."
+to = "drafted"
+by = ["ai", "human"]
+run = ["python3", "-I", "scripts/draft.py"]
+
+[[step]]
+name = "check"
+help = "Check a drafted post (a title, no TODO, enough words) and note its hash."
+from = ["drafted"]
+to = "checked"
+by = ["ai", "human"]
+run = ["python3", "-I", "scripts/check.py"]
+
+[[step]]
+name = "review"
+help = "Say the checked post reads well (anyone but its author)."
+from = ["checked"]
+to = "reviewed"
+by = ["ai", "human"]
+approver = { other_than = "draft" }
+
+[[step]]
+name = "approve"
+help = "Approve a reviewed post for publishing (a human decides)."
+from = ["reviewed"]
+to = "approved"
+by = ["human"]
+
+[[step]]
+name = "revise"
+help = "Take a post back to its draft, to edit it and check it again."
+from = ["checked", "reviewed", "approved"]
+to = "drafted"
+by = ["ai", "human"]
+
+[[step]]
+name = "publish"
+help = "Copy an approved post to public/, if it is the text that was checked."
+from = ["approved"]
+to = "published"
+by = ["ai", "human"]
+run = ["python3", "-I", "scripts/publish.py"]
+
+[[step]]
+name = "posts"
+help = "List the post files with their titles and word counts; changes no state."
+run = ["python3", "-I", "scripts/posts.py"]
