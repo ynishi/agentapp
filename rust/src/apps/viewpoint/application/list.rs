@@ -56,7 +56,12 @@ impl Command for List {
                 continue;
             }
             let row = match viewpoint.readable() {
-                Err(Broken { id, state, why, fix }) => {
+                Err(Broken {
+                    id,
+                    state,
+                    why,
+                    fix,
+                }) => {
                     lines.push_str(&format!("{id}\t(unreadable)\t{state}\n"));
                     Data::of([
                         ("id", text(id)),

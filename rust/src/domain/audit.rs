@@ -31,7 +31,10 @@ pub struct WhyEntry {
 pub enum VerifyResult {
     /// The chain holds over `records` records. `head` is the hash of the last
     /// one, and `None` only for an empty ledger.
-    Verified { records: usize, head: Option<String> },
+    Verified {
+        records: usize,
+        head: Option<String>,
+    },
     /// The chain does not hold over `records` records; `broken_seq` is the
     /// first record that does not hold.
     Broken { records: usize, broken_seq: u64 },
@@ -106,7 +109,13 @@ mod tests {
     }
 
     fn applied_to(subject: &str, transition: &str, from: Option<&str>, to: &str) -> Effect {
-        Effect::Applied(TransitionRef::new(subject, transition, from, to, Fields::default()))
+        Effect::Applied(TransitionRef::new(
+            subject,
+            transition,
+            from,
+            to,
+            Fields::default(),
+        ))
     }
 
     fn sample() -> Vec<Record> {
@@ -114,7 +123,12 @@ mod tests {
             call(1, "new", "v1", applied_to("P-1", "new", None, "draft")),
             call(2, "new", "v1", applied_to("P-2", "new", None, "draft")),
             call(3, "approve", "v1", Effect::Unapplied(Status::Refused)),
-            call(4, "propose", "v2", applied_to("P-1", "propose", Some("draft"), "proposed")),
+            call(
+                4,
+                "propose",
+                "v2",
+                applied_to("P-1", "propose", Some("draft"), "proposed"),
+            ),
             call(5, "hello", "v2", Effect::Unapplied(Status::Ok)),
         ]
     }

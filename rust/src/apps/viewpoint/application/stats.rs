@@ -51,7 +51,10 @@ impl Command for Stats {
         let mut unreadable = 0;
         for viewpoint in views_of(&kit::subjects(records)) {
             // An unreadable one may be in a state the machine does not have.
-            match counts.iter_mut().find(|(state, _)| state == viewpoint.state()) {
+            match counts
+                .iter_mut()
+                .find(|(state, _)| state == viewpoint.state())
+            {
                 Some((_, count)) => *count += 1,
                 None => counts.push((viewpoint.state().to_string(), 1)),
             }

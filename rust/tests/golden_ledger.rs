@@ -6,7 +6,10 @@ use agentapp::domain::record::{
     Effect, Entry, Fields, Invocation, Record, Scalar, Status, TransitionRef,
 };
 
-const GOLDEN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../conformance/golden/ledger.jsonl");
+const GOLDEN: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../conformance/golden/ledger.jsonl"
+);
 
 const AI: &str = "ai:bot";
 const HUMAN: &str = "human:alice";
@@ -37,7 +40,13 @@ fn steps() -> Vec<Entry> {
     vec![
         Entry::Call {
             invocation: call(AI, "new", &["P-1"], "2026-01-01T00:00:00Z", "v1"),
-            effect: Effect::Applied(TransitionRef::new("P-1", "new", None, "draft", Fields::default())),
+            effect: Effect::Applied(TransitionRef::new(
+                "P-1",
+                "new",
+                None,
+                "draft",
+                Fields::default(),
+            )),
         },
         Entry::Call {
             invocation: call(

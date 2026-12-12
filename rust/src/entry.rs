@@ -40,7 +40,11 @@ impl Settings {
     /// with `actor` the value of the actor setting and `program` the path of
     /// the program, if it is known. The app was launched by that program from
     /// that root; when the program is not known, no line is handed over.
-    pub fn from_surroundings(root: PathBuf, actor: Option<String>, program: Option<PathBuf>) -> Settings {
+    pub fn from_surroundings(
+        root: PathBuf,
+        actor: Option<String>,
+        program: Option<PathBuf>,
+    ) -> Settings {
         let launch = match program {
             Some(program) => Launch::Launched {
                 program: vec![program.display().to_string()],
@@ -48,7 +52,11 @@ impl Settings {
             },
             None => Launch::NoLaunch,
         };
-        Settings { root, actor, launch }
+        Settings {
+            root,
+            actor,
+            launch,
+        }
     }
 }
 

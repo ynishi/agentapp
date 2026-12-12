@@ -62,7 +62,10 @@ impl Command for Checklist {
         }
         let data = Data::of([
             ("checks", DataValue::List(checks)),
-            ("unreadable", DataValue::List(skipped.into_iter().map(text).collect())),
+            (
+                "unreadable",
+                DataValue::List(skipped.into_iter().map(text).collect()),
+            ),
         ]);
         Exec::Done(Done::new(lines, data))
     }

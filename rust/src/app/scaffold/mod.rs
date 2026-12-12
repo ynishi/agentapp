@@ -132,7 +132,9 @@ pub fn add_command(fs: &dyn ScaffoldFs, request: &AddCommand) -> Result<Written>
 fn insert_command(source: &str, command: &str, entry: &str) -> Result<String> {
     let lines: Vec<&str> = source.lines().collect();
     let Some(marker) = lines.iter().position(|line| line.trim() == MARKER) else {
-        bail!("the marker line is missing from application/mod.rs; add `{MARKER}` after the last command of app()");
+        bail!(
+            "the marker line is missing from application/mod.rs; add `{MARKER}` after the last command of app()"
+        );
     };
     let declaration = format!("mod {command};");
     if lines.iter().any(|line| line.trim() == declaration) {
@@ -258,7 +260,10 @@ mod tests {
         assert_eq!(written.files.len(), 9);
         assert_eq!(fs.names().len(), 9);
         assert!(fs.get("/work/demo/Cargo.toml").contains("name = \"demo\""));
-        assert!(fs.get("/work/demo/src/application/mod.rs").contains("\"demo\","));
+        assert!(
+            fs.get("/work/demo/src/application/mod.rs")
+                .contains("\"demo\",")
+        );
         let new = fs.get("/work/demo/src/application/new.rs");
         assert!(new.contains("pub struct New;"));
         assert!(new.contains("Transition::New.rule()"));
@@ -271,7 +276,8 @@ mod tests {
     #[test]
     fn a_new_app_over_an_existing_file_writes_nothing() {
         let fs = MemFs::default();
-        fs.write_new(Path::new("/work/demo/src/port.rs"), "mine").unwrap();
+        fs.write_new(Path::new("/work/demo/src/port.rs"), "mine")
+            .unwrap();
         let error = new_app(&fs, &new_request("demo")).unwrap_err();
         assert!(error.to_string().contains("port.rs"));
         assert_eq!(fs.names(), ["/work/demo/src/port.rs"]);
@@ -281,14 +287,21 @@ mod tests {
     #[test]
     fn a_command_is_added_above_the_marker_and_after_the_last_mod_line() {
         let fs = fs_with_app();
-        let written = add_command(&fs, &add_request("finish", Takes::Moves(transition("Finish")))).unwrap();
+        let written = add_command(
+            &fs,
+            &add_request("finish", Takes::Moves(transition("Finish"))),
+        )
+        .unwrap();
         assert_eq!(written.files.len(), 2);
         let module = fs.get("/work/demo/src/application/mod.rs");
         let lines: Vec<&str> = module.lines().collect();
         let at = |text: &str| lines.iter().position(|line| line.trim() == text).unwrap();
         assert_eq!(at("mod finish;"), at("mod new;") + 1);
         assert_eq!(at("Box::new(finish::Finish),") + 1, at(MARKER));
-        assert_eq!(at("Box::new(new::New),") + 1, at("Box::new(finish::Finish),"));
+        assert_eq!(
+            at("Box::new(new::New),") + 1,
+            at("Box::new(finish::Finish),")
+        );
         assert!(lines[at(MARKER)].starts_with("            //"));
         assert!(lines[at("Box::new(finish::Finish),")].starts_with("            Box"));
         assert!(module.ends_with("}\n"));
@@ -302,9 +315,18 @@ mod tests {
         let fs = fs_with_app();
         add_command(&fs, &add_request("open", Takes::Creates(transition("New")))).unwrap();
         add_command(&fs, &add_request("look", Takes::Reads)).unwrap();
-        assert!(fs.get("/work/demo/src/application/open.rs").contains("Role::Creates"));
-        assert!(fs.get("/work/demo/src/application/look.rs").contains("Role::Reads"));
-        assert!(fs.get("/work/demo/src/application/look.rs").contains("kit::subjects"));
+        assert!(
+            fs.get("/work/demo/src/application/open.rs")
+                .contains("Role::Creates")
+        );
+        assert!(
+            fs.get("/work/demo/src/application/look.rs")
+                .contains("Role::Reads")
+        );
+        assert!(
+            fs.get("/work/demo/src/application/look.rs")
+                .contains("kit::subjects")
+        );
     }
 
     #[test]
@@ -320,7 +342,9 @@ mod tests {
     fn a_module_without_the_marker_is_refused_and_nothing_is_written() {
         let fs = fs_with_app();
         let module = Path::new("/work/demo/src/application/mod.rs");
-        let without = fs.get("/work/demo/src/application/mod.rs").replace(MARKER, "");
+        let without = fs
+            .get("/work/demo/src/application/mod.rs")
+            .replace(MARKER, "");
         fs.replace(module, &without).unwrap();
         let count = fs.names().len();
         let error = add_command(&fs, &add_request("finish", Takes::Reads)).unwrap_err();
@@ -339,7 +363,9 @@ mod tests {
     fn a_command_declared_already_is_refused() {
         let fs = fs_with_app();
         let module = Path::new("/work/demo/src/application/mod.rs");
-        let declared = fs.get("/work/demo/src/application/mod.rs").replace("mod new;", "mod new;\nmod look;");
+        let declared = fs
+            .get("/work/demo/src/application/mod.rs")
+            .replace("mod new;", "mod new;\nmod look;");
         fs.replace(module, &declared).unwrap();
         let error = add_command(&fs, &add_request("look", Takes::Reads)).unwrap_err();
         assert!(error.to_string().contains("declares"));

@@ -189,7 +189,8 @@ mod tests {
         fields: Fields,
     ) -> Record {
         let reference = TransitionRef::new(subject, transition, from, to, fields);
-        let invocation = Invocation::new("ai:bot", transition, vec![subject.to_string()], "t", "v1");
+        let invocation =
+            Invocation::new("ai:bot", transition, vec![subject.to_string()], "t", "v1");
         Record::seal(
             seq,
             "p".to_string(),
@@ -219,8 +220,22 @@ mod tests {
             applied_record(1, "P-1", "new", None, "draft", title("first")),
             applied_record(2, "V-1", "new", None, "draft", Fields::default()),
             refused,
-            applied_record(4, "P-1", "propose", Some("draft"), "proposed", Fields::default()),
-            applied_record(5, "P-1", "revise", Some("proposed"), "proposed", title("second")),
+            applied_record(
+                4,
+                "P-1",
+                "propose",
+                Some("draft"),
+                "proposed",
+                Fields::default(),
+            ),
+            applied_record(
+                5,
+                "P-1",
+                "revise",
+                Some("proposed"),
+                "proposed",
+                title("second"),
+            ),
         ]
     }
 
@@ -270,9 +285,30 @@ mod tests {
     #[test]
     fn next_id_is_one_past_the_highest_number_of_the_prefix() {
         let mut records = sample();
-        records.push(applied_record(6, "P-7", "new", None, "draft", Fields::default()));
-        records.push(applied_record(7, "P-01", "new", None, "draft", Fields::default()));
-        records.push(applied_record(8, "P-9x", "new", None, "draft", Fields::default()));
+        records.push(applied_record(
+            6,
+            "P-7",
+            "new",
+            None,
+            "draft",
+            Fields::default(),
+        ));
+        records.push(applied_record(
+            7,
+            "P-01",
+            "new",
+            None,
+            "draft",
+            Fields::default(),
+        ));
+        records.push(applied_record(
+            8,
+            "P-9x",
+            "new",
+            None,
+            "draft",
+            Fields::default(),
+        ));
         let subjects = project(&records);
         assert_eq!(next_id(&subjects, "P"), "P-8");
         assert_eq!(next_id(&subjects, "V"), "V-2");

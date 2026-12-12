@@ -56,6 +56,9 @@ impl Command for Move {
         at: Option<&AtSubject>,
         _records: &[Record],
     ) -> Exec {
-        Exec::Done(Done::new("", kit::text_data([("plan", kit::subject_of(at))])))
+        Exec::Done(Done::new(
+            "",
+            kit::text_data([("plan", kit::subject_of(at))]),
+        ))
     }
 }

@@ -87,7 +87,17 @@ impl Viewpoint {
                 title,
                 state: self.state(),
             }),
-            Viewpoint::Unreadable { id, state, why, fix } => Err(Broken { id, state, why, fix }),
+            Viewpoint::Unreadable {
+                id,
+                state,
+                why,
+                fix,
+            } => Err(Broken {
+                id,
+                state,
+                why,
+                fix,
+            }),
         }
     }
 
@@ -95,7 +105,9 @@ impl Viewpoint {
     /// each check it has. An unreadable subject says nothing.
     pub fn says(&self) -> Vec<&str> {
         match self {
-            Viewpoint::Proposed { title, proposed, .. } => vec![title, proposed],
+            Viewpoint::Proposed {
+                title, proposed, ..
+            } => vec![title, proposed],
             Viewpoint::Active { title, check, .. } => vec![title, check],
             Viewpoint::Revising {
                 title,
@@ -114,8 +126,17 @@ impl Viewpoint {
     pub fn named_values(&self) -> Vec<(&'static str, &str)> {
         let state = self.state();
         match self {
-            Viewpoint::Proposed { id, title, proposed } => {
-                vec![("id", id), (TITLE, title), ("proposed", proposed), ("state", state)]
+            Viewpoint::Proposed {
+                id,
+                title,
+                proposed,
+            } => {
+                vec![
+                    ("id", id),
+                    (TITLE, title),
+                    ("proposed", proposed),
+                    ("state", state),
+                ]
             }
             Viewpoint::Active { id, title, check } => {
                 vec![("id", id), (TITLE, title), (CHECK, check), ("state", state)]
@@ -289,9 +310,10 @@ pub fn in_force(viewpoints: &[Viewpoint]) -> Vec<InForce<'_>> {
     viewpoints
         .iter()
         .filter_map(|viewpoint| match viewpoint {
-            Viewpoint::Active { id, title, check } | Viewpoint::Revising { id, title, check, .. } => {
-                Some(InForce { id, title, check })
-            }
+            Viewpoint::Active { id, title, check }
+            | Viewpoint::Revising {
+                id, title, check, ..
+            } => Some(InForce { id, title, check }),
             _ => None,
         })
         .collect()
@@ -443,8 +465,15 @@ mod tests {
 
     #[test]
     fn a_step_that_kept_no_fields_is_unreadable_and_says_to_propose_again() {
-        let view = view_of(&subject_of(vec![("propose", "proposed", Fields::default())]));
-        let Viewpoint::Unreadable { why, fix, state, .. } = view else {
+        let view = view_of(&subject_of(vec![(
+            "propose",
+            "proposed",
+            Fields::default(),
+        )]));
+        let Viewpoint::Unreadable {
+            why, fix, state, ..
+        } = view
+        else {
             panic!("expected unreadable");
         };
         assert_eq!(state, "proposed");
@@ -471,9 +500,11 @@ mod tests {
 
     #[test]
     fn an_unknown_state_is_unreadable_even_with_a_title() {
-        let view = view_of(&subject_of(vec![
-            ("propose", "mystery", text(&[("title", "Names"), ("check", "c")])),
-        ]));
+        let view = view_of(&subject_of(vec![(
+            "propose",
+            "mystery",
+            text(&[("title", "Names"), ("check", "c")]),
+        )]));
         assert!(is_unreadable(&view));
         assert_eq!(view.state(), "mystery");
         assert_eq!(view.readable().unwrap_err().state, "mystery");

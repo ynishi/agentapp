@@ -25,7 +25,9 @@ fn check_name(kind: &str, text: &str, builtins: &[&str]) -> Result<()> {
     let starts_well = chars.next().is_some_and(|c| c.is_ascii_lowercase());
     let rest_well = chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
     if !starts_well || !rest_well {
-        bail!("the {kind} {text:?} is not a lowercase identifier (a-z, 0-9 and _, starting with a letter)");
+        bail!(
+            "the {kind} {text:?} is not a lowercase identifier (a-z, 0-9 and _, starting with a letter)"
+        );
     }
     if text.ends_with('_') || text.contains("__") {
         bail!("the {kind} {text:?} has an empty part between underscores");
@@ -98,7 +100,9 @@ impl TransitionName {
         let mut chars = name.chars();
         let starts_well = chars.next().is_some_and(|c| c.is_ascii_uppercase());
         if !starts_well || !chars.all(|c| c.is_ascii_alphanumeric()) {
-            bail!("the transition {name:?} is not a variant name (upper camel case, such as Finish)");
+            bail!(
+                "the transition {name:?} is not a variant name (upper camel case, such as Finish)"
+            );
         }
         Ok(TransitionName(name.to_string()))
     }
@@ -135,13 +139,21 @@ mod tests {
 
     #[test]
     fn a_lowercase_identifier_is_a_name() {
-        assert_eq!(AppName::parse("my_app2", BUILTINS).unwrap().as_str(), "my_app2");
-        assert_eq!(CommandName::parse("finish", BUILTINS).unwrap().as_str(), "finish");
+        assert_eq!(
+            AppName::parse("my_app2", BUILTINS).unwrap().as_str(),
+            "my_app2"
+        );
+        assert_eq!(
+            CommandName::parse("finish", BUILTINS).unwrap().as_str(),
+            "finish"
+        );
     }
 
     #[test]
     fn a_name_that_is_not_a_lowercase_identifier_is_refused() {
-        for bad in ["", "Plan", "2plan", "my-app", "a b", "a_", "a__b", "_a", "plän"] {
+        for bad in [
+            "", "Plan", "2plan", "my-app", "a b", "a_", "a__b", "_a", "plän",
+        ] {
             assert!(AppName::parse(bad, BUILTINS).is_err(), "{bad:?}");
             assert!(CommandName::parse(bad, BUILTINS).is_err(), "{bad:?}");
         }
@@ -149,7 +161,9 @@ mod tests {
 
     #[test]
     fn a_builtin_a_keyword_and_a_crate_are_not_names() {
-        for bad in ["audit", "status", "move", "mod", "agentapp", "anyhow", "clap", "std"] {
+        for bad in [
+            "audit", "status", "move", "mod", "agentapp", "anyhow", "clap", "std",
+        ] {
             assert!(AppName::parse(bad, BUILTINS).is_err(), "{bad:?}");
             assert!(CommandName::parse(bad, BUILTINS).is_err(), "{bad:?}");
         }

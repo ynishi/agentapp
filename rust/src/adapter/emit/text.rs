@@ -8,9 +8,7 @@ use crate::adapter::contract::{
 };
 
 use super::python::json_dumps;
-use super::{
-    Rendered, SKILL_DESCRIPTION_MAX, SKILL_NAME_MAX, Settings, TAKE_CONTENT,
-};
+use super::{Rendered, SKILL_DESCRIPTION_MAX, SKILL_NAME_MAX, Settings, TAKE_CONTENT};
 
 /// What a run prints, named field by field. The envelope has no notes of its
 /// own to build this from, so the sentence is held here, and the goldens pin it.
@@ -119,8 +117,14 @@ fn body(contract: &AppContract) -> String {
         Launch::NoLaunch => {}
     }
     lines.extend(
-        ["", "### Transitions", "", "| transition | from | to | who | command |", "|---|---|---|---|---|"]
-            .map(str::to_string),
+        [
+            "",
+            "### Transitions",
+            "",
+            "| transition | from | to | who | command |",
+            "|---|---|---|---|---|",
+        ]
+        .map(str::to_string),
     );
     for transition in &contract.transitions {
         let source = if transition.from_states.is_empty() {
@@ -200,7 +204,13 @@ fn skill_name(package: &str) -> String {
     package
         .to_lowercase()
         .chars()
-        .map(|c| if matches!(c, 'a'..='z' | '0'..='9' | '-') { c } else { '-' })
+        .map(|c| {
+            if matches!(c, 'a'..='z' | '0'..='9' | '-') {
+                c
+            } else {
+                '-'
+            }
+        })
         .take(SKILL_NAME_MAX)
         .collect()
 }
