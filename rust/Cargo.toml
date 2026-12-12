@@ -21,3 +21,4 @@ serde = { version = "1.0.229", features = ["derive"] }
 # digits and its record's hash no longer holds.
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 sha2 = "0.10.9"
+toml = { version = "1.2.3", default-features = false, features = ["std", "serde", "parse"] }
