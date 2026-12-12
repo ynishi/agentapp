@@ -122,7 +122,7 @@ A run of the hook is a run of a command like any other: it leaves one line in th
 `rust/` is a second implementation of the same framework: a prototype crate (`publish = false`) that you vendor by path. It prints the same envelopes and writes the same ledger lines, and its tests read the same goldens. It needs a Rust toolchain that supports edition 2024.
 
 ```sh
-cargo build --release --manifest-path rust/Cargo.toml     # plan, viewpoint and agentapp, in rust/target/release/
+cargo build --release --manifest-path rust/Cargo.toml     # plan, viewpoint, flow and agentapp, in rust/target/release/
 
 plan=rust/target/release/plan                             # run from the project root, like the Python apps
 $plan init
@@ -145,6 +145,45 @@ cargo build --manifest-path apps/todo/Cargo.toml
 A transition of a Rust app can also name its approver, after `by [...]`: `approver Named("ai:reviewer")` lets only that actor take it, and `approver OtherThan(Propose)` lets anyone allowed take it except the actor who last took `Propose` on the subject. A refused step's next step says who to hand it to (`needs: "named actor"` or `needs: "another actor"`). The Python implementation does not have it yet.
 
 The steps, the layout and how a Rust command differs from a Python one are on the site: <https://ynishi.github.io/agentapp/docs/rust/>.
+
+### flow: the scripts you already have
+
+`flow` is for a project that already has scripts and runs them by hand. Nothing is written in Rust: one file, `flow.toml` in the project root, names the steps, and each step starts a script as it is.
+
+```toml
+name = "release"
+ids = "R"                                   # subjects are R-1, R-2, ...
+states = ["drafted", "built", "approved", "published"]
+
+[[step]]
+name = "draft"                              # 'to' and no 'from': makes a subject
+to = "drafted"
+by = ["ai", "human"]
+run = ["sh", "scripts/draft.sh"]
+
+[[step]]
+name = "approve"                            # no 'run': the step is only recorded
+from = ["built"]
+to = "approved"
+by = ["human"]
+```
+
+```sh
+cd rust/examples/flow-release
+flow=../../target/release/flow
+
+$flow init
+$flow draft 1.2.0                           # R-1, drafted; "1.2.0" is passed to the script
+$flow publish R-1                           # refused (exit 1): the script is not started, and next lists build
+$flow build R-1
+AGENTAPP_ACTOR=human:alice $flow approve R-1
+$flow publish R-1
+$flow status
+```
+
+A step that is not allowed in the subject's state, or not for this actor, is refused before its script starts. A script that ends with 0 is recorded as the transition; any other exit code is recorded as a failed run and the state stays. What the script writes to stdout is the envelope's `text`; its stderr is passed through. The script runs in the project root and reads `AGENTAPP_ACTOR`, `AGENTAPP_FLOW_STEP`, `AGENTAPP_FLOW_SUBJECT` and `AGENTAPP_FLOW_STATE`. A step with no `to` changes no state and only runs its script. `approver = { named = "human:alice" }` and `approver = { other_than = "draft" }` are the approvers above. A changed `flow.toml` leaves a record in the ledger, because its hash is part of the version a run is recorded under.
+
+`flow` moves nothing on its own: a person or an agent takes each step. It does not stop anyone from running a script directly; it runs a script while the ledger is locked, so other runs of the same flow wait for a long step; a script that calls `flow` itself is refused; and it has no timeout and no retry. A step with no `to` is open to every actor. To pass `--help` or `-h` to a script as its first word, put `--` before it (`flow build R-1 -- --help`).
 
 ## Roadmap
 

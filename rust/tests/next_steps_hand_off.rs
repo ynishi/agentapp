@@ -45,24 +45,53 @@ fn the_steps_are_written_as_the_golden_writes_them() {
         .cloned()
         .collect();
     let viewpoint_specs = viewpoint::app().unwrap().specs();
-    let (plan_machine, viewpoint_machine) = (plan::machine::machine(), viewpoint::machine::machine());
+    let (plan_machine, viewpoint_machine) =
+        (plan::machine::machine(), viewpoint::machine::machine());
     let launch = sample_launch();
     let cases = [
         (
             "a human step, handed over as a line",
-            steps_of(plan_machine, &plan_specs, &launch, Some("proposed"), "ai:bot", Some("P-1")),
+            steps_of(
+                plan_machine,
+                &plan_specs,
+                &launch,
+                Some("proposed"),
+                "ai:bot",
+                Some("P-1"),
+            ),
         ),
         (
             "a human step, no launch",
-            steps_of(plan_machine, &plan_specs, &Launch::NoLaunch, Some("proposed"), "ai:bot", Some("P-1")),
+            steps_of(
+                plan_machine,
+                &plan_specs,
+                &Launch::NoLaunch,
+                Some("proposed"),
+                "ai:bot",
+                Some("P-1"),
+            ),
         ),
         (
             "a human step, no command takes it",
-            steps_of(plan_machine, &without_commands, &launch, Some("proposed"), "ai:bot", Some("P-1")),
+            steps_of(
+                plan_machine,
+                &without_commands,
+                &launch,
+                Some("proposed"),
+                "ai:bot",
+                Some("P-1"),
+            ),
         ),
         (
             "a step the actor may take",
-            steps_of(plan_machine, &plan_specs, &launch, Some("draft"), "human:alice", Some("P-2")),
+            steps_of(
+                plan_machine,
+                &plan_specs,
+                &launch,
+                Some("draft"),
+                "human:alice",
+                Some("P-2"),
+            ),
         ),
         (
             "a step that creates a subject",
@@ -70,11 +99,25 @@ fn the_steps_are_written_as_the_golden_writes_them() {
         ),
         (
             "human steps of the viewpoint machine",
-            steps_of(viewpoint_machine, &viewpoint_specs, &launch, Some("revising"), "ai:bot", Some("V-1")),
+            steps_of(
+                viewpoint_machine,
+                &viewpoint_specs,
+                &launch,
+                Some("revising"),
+                "ai:bot",
+                Some("V-1"),
+            ),
         ),
         (
             "a step for another kind of actor",
-            steps_of(&ai_only, &plan_specs, &launch, Some("a"), "human:alice", Some("S-1")),
+            steps_of(
+                &ai_only,
+                &plan_specs,
+                &launch,
+                Some("a"),
+                "human:alice",
+                Some("S-1"),
+            ),
         ),
     ];
     let got: Vec<Value> = cases

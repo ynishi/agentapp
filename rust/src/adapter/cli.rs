@@ -11,7 +11,9 @@ use anyhow::{Result, bail};
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{ArgMatches, Command as ClapCommand};
 
-use crate::adapter::builtin::{Builtin, BuiltinContext, Plan, builtin_names, builtin_specs, builtins};
+use crate::adapter::builtin::{
+    Builtin, BuiltinContext, Plan, builtin_names, builtin_specs, builtins,
+};
 use crate::adapter::contract::{CommandSpec, Launch, Role, argument_problem, declare};
 use crate::adapter::envelope::{dumps, to_wire};
 use crate::app::ports::Ports;
@@ -89,34 +91,54 @@ impl AppSpec {
                 .find(rule.name())
                 .is_some_and(|found| std::ptr::eq(found, rule));
             if !of_machine {
-                bail!("the command {name:?} takes {:?}, which is not a transition of this machine", rule.name());
+                bail!(
+                    "the command {name:?} takes {:?}, which is not a transition of this machine",
+                    rule.name()
+                );
             }
             match role {
                 Role::Creates(_) if !rule.creates() => {
-                    bail!("the command {name:?} creates, but {:?} moves a subject", rule.name());
+                    bail!(
+                        "the command {name:?} creates, but {:?} moves a subject",
+                        rule.name()
+                    );
                 }
                 Role::Moves { .. } if rule.creates() => {
-                    bail!("the command {name:?} moves a subject, but {:?} creates one", rule.name());
+                    bail!(
+                        "the command {name:?} moves a subject, but {:?} creates one",
+                        rule.name()
+                    );
                 }
                 _ => {}
             }
-            if commands[..index]
-                .iter()
-                .any(|other| other.role().rule().is_some_and(|taken| taken.name() == rule.name()))
-            {
+            if commands[..index].iter().any(|other| {
+                other
+                    .role()
+                    .rule()
+                    .is_some_and(|taken| taken.name() == rule.name())
+            }) {
                 bail!("a transition has one command; {:?} has two", rule.name());
             }
             let built = declared(command.as_ref());
-            let argument = |id: &str| built.get_arguments().find(|arg| arg.get_id().as_str() == id);
+            let argument = |id: &str| {
+                built
+                    .get_arguments()
+                    .find(|arg| arg.get_id().as_str() == id)
+            };
             if let Some(subject_arg) = role.subject_arg() {
                 match argument(subject_arg) {
                     Some(arg) if arg.get_action().takes_values() => {}
-                    _ => bail!("the command {name:?} names {subject_arg:?} as its subject argument, which is not an argument that takes a value"),
+                    _ => bail!(
+                        "the command {name:?} names {subject_arg:?} as its subject argument, which is not an argument that takes a value"
+                    ),
                 }
             }
             for kept in rule.keeps() {
                 if argument(*kept).is_none() {
-                    bail!("the transition {:?} keeps {kept:?}, but the command {name:?} has no such argument", rule.name());
+                    bail!(
+                        "the transition {:?} keeps {kept:?}, but the command {name:?} has no such argument",
+                        rule.name()
+                    );
                 }
             }
         }
@@ -205,17 +227,32 @@ fn help_text(app: &AppSpec) -> String {
             .position(|other| rule.is_some_and(|rule| rule.name() == other.name()))
             .unwrap_or(app.machine.rules().len())
     };
-    let mut commands: Vec<&dyn Command> = app.commands.iter().map(|command| command.as_ref()).collect();
+    let mut commands: Vec<&dyn Command> = app
+        .commands
+        .iter()
+        .map(|command| command.as_ref())
+        .collect();
     commands.sort_by_key(|command| (order(*command), command.name()));
-    let mut lines = vec![format!("usage: {} <command> [options]", app.package), String::new()];
+    let mut lines = vec![
+        format!("usage: {} <command> [options]", app.package),
+        String::new(),
+    ];
     lines.extend(HELP_SENTENCES.iter().map(|line| line.to_string()));
     lines.push(String::new());
     lines.push("Commands:".to_string());
     for command in commands {
-        lines.push(format!("  {:<12} {}", command.name(), command.help()).trim_end().to_string());
+        lines.push(
+            format!("  {:<12} {}", command.name(), command.help())
+                .trim_end()
+                .to_string(),
+        );
     }
     for builtin in builtins() {
-        lines.push(format!("  {:<12} {} (built-in)", builtin.name(), builtin.help()));
+        lines.push(format!(
+            "  {:<12} {} (built-in)",
+            builtin.name(),
+            builtin.help()
+        ));
     }
     lines.join("\n")
 }
@@ -250,7 +287,9 @@ fn argument_name(item: &str) -> String {
 
 fn argument_names(error: &clap::Error) -> Vec<String> {
     match error.get(ContextKind::InvalidArg) {
-        Some(ContextValue::Strings(items)) => items.iter().map(|item| argument_name(item)).collect(),
+        Some(ContextValue::Strings(items)) => {
+            items.iter().map(|item| argument_name(item)).collect()
+        }
         Some(ContextValue::String(item)) => vec![argument_name(item)],
         _ => Vec::new(),
     }
@@ -272,7 +311,10 @@ fn argument_message(error: &clap::Error) -> String {
             format!("the following arguments are required: {named}")
         }
         ErrorKind::UnknownArgument => {
-            format!("unrecognized arguments: {}", argument_names(error).join(" "))
+            format!(
+                "unrecognized arguments: {}",
+                argument_names(error).join(" ")
+            )
         }
         ErrorKind::InvalidValue => {
             let choices = match error.get(ContextKind::ValidValue) {
@@ -290,7 +332,10 @@ fn argument_message(error: &clap::Error) -> String {
         }
         // The only typed value an argument takes is an integer.
         ErrorKind::ValueValidation => {
-            format!("argument {named}: invalid int value: '{}'", invalid_value(error))
+            format!(
+                "argument {named}: invalid int value: '{}'",
+                invalid_value(error)
+            )
         }
         _ => {
             let text = error.to_string();
@@ -537,7 +582,11 @@ mod tests {
                     .long("state")
                     .value_parser(PossibleValuesParser::new(["a", "b"])),
             )
-            .arg(clap::Arg::new("tail").long("tail").value_parser(clap::value_parser!(i64)))
+            .arg(
+                clap::Arg::new("tail")
+                    .long("tail")
+                    .value_parser(clap::value_parser!(i64)),
+            )
     }
 
     #[test]
@@ -581,7 +630,10 @@ mod tests {
     #[test]
     fn a_value_that_is_no_integer_is_an_invalid_int_as_argparse_says() {
         let error = matches_of(&["log", "--tail", "x"], with_choices);
-        assert_eq!(argument_message(&error), "argument --tail: invalid int value: 'x'");
+        assert_eq!(
+            argument_message(&error),
+            "argument --tail: invalid int value: 'x'"
+        );
     }
 
     #[test]
@@ -600,8 +652,23 @@ mod tests {
         assert_eq!(
             listed,
             [
-                "propose", "adopt", "reject", "revise", "decline", "retire", "checklist", "list",
-                "search", "show", "stats", "audit", "emit", "guide", "init", "schema", "status"
+                "propose",
+                "adopt",
+                "reject",
+                "revise",
+                "decline",
+                "retire",
+                "checklist",
+                "list",
+                "search",
+                "show",
+                "stats",
+                "audit",
+                "emit",
+                "guide",
+                "init",
+                "schema",
+                "status"
             ]
         );
         assert!(help.contains("  init         Create the state directory of this app in the project root (safe to repeat). (built-in)"));

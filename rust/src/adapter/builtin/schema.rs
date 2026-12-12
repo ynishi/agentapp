@@ -35,7 +35,12 @@ pub struct Schema;
 
 const JSON_SCHEMA: &str = "https://json-schema.org/draft/2020-12/schema";
 
-const STATUSES: [Status; 4] = [Status::Ok, Status::Refused, Status::Failed, Status::Unusable];
+const STATUSES: [Status; 4] = [
+    Status::Ok,
+    Status::Refused,
+    Status::Failed,
+    Status::Unusable,
+];
 
 fn sample_data() -> Data {
     Data::of([("k", DataValue::Scalar(Scalar::Int(1)))])
@@ -49,7 +54,13 @@ fn sample_data() -> Data {
 /// with `dont` entries, a failed run with its own returncode, data and text,
 /// and an unusable run.
 fn schema_samples() -> Vec<Outcome> {
-    let open_step = NextStep::new("t", Some("s"), vec![ActorKind::Ai], "a -> b", Verdict::Allowed);
+    let open_step = NextStep::new(
+        "t",
+        Some("s"),
+        vec![ActorKind::Ai],
+        "a -> b",
+        Verdict::Allowed,
+    );
     let gated = NextStep::new(
         "t",
         None,
@@ -63,7 +74,11 @@ fn schema_samples() -> Vec<Outcome> {
     };
     vec![
         outcome(RunResult::Ok(Done::default()), Vec::new(), None),
-        outcome(RunResult::Ok(Done::new("text", sample_data())), Vec::new(), None),
+        outcome(
+            RunResult::Ok(Done::new("text", sample_data())),
+            Vec::new(),
+            None,
+        ),
         outcome(
             RunResult::Applied(AppliedRun::new(
                 Done::default(),
@@ -164,7 +179,10 @@ fn infer(values: &[&Value]) -> Value {
         json!(types)
     };
     schema.insert("type".to_string(), type_value);
-    let objects: Vec<&Map<String, Value>> = values.iter().filter_map(|value| value.as_object()).collect();
+    let objects: Vec<&Map<String, Value>> = values
+        .iter()
+        .filter_map(|value| value.as_object())
+        .collect();
     if !objects.is_empty() {
         let mut keys: Vec<&String> = objects.iter().flat_map(|object| object.keys()).collect();
         keys.sort();
@@ -172,7 +190,10 @@ fn infer(values: &[&Value]) -> Value {
         let mut properties = Map::new();
         let mut required: Vec<&String> = Vec::new();
         for key in keys {
-            let found: Vec<&Value> = objects.iter().filter_map(|object| object.get(key)).collect();
+            let found: Vec<&Value> = objects
+                .iter()
+                .filter_map(|object| object.get(key))
+                .collect();
             if found.len() == objects.len() {
                 required.push(key);
             }

@@ -100,10 +100,11 @@ impl Builtin for Status {
             }
             let mut entries: Vec<(String, Option<String>, Vec<StepView>)> = Vec::new();
             let mut lines: Vec<String> = Vec::new();
-            for subject in subjects
-                .iter()
-                .filter(|subject| wanted.as_deref().is_none_or(|wanted| subject.id() == wanted))
-            {
+            for subject in subjects.iter().filter(|subject| {
+                wanted
+                    .as_deref()
+                    .is_none_or(|wanted| subject.id() == wanted)
+            }) {
                 let history = taken(records, subject.id());
                 let steps = views(
                     &context,

@@ -134,7 +134,10 @@ impl Machine {
         for (index, rule) in rules.iter().enumerate() {
             // `find` returns the first of a name, so a second one would be read by nothing.
             if rules[..index].iter().any(|other| other.name == rule.name) {
-                bail!("a machine names each transition once; named twice: {:?}", rule.name);
+                bail!(
+                    "a machine names each transition once; named twice: {:?}",
+                    rule.name
+                );
             }
             for (at, kept) in rule.keeps.iter().enumerate() {
                 if rule.keeps[..at].contains(kept) {
@@ -143,14 +146,20 @@ impl Machine {
             }
             for state in rule.from.iter().chain(std::iter::once(&rule.to)) {
                 if !states.contains(state) {
-                    bail!("transition {:?} names the state {state:?}, which is not declared", rule.name);
+                    bail!(
+                        "transition {:?} names the state {state:?}, which is not declared",
+                        rule.name
+                    );
                 }
             }
             match rule.approver {
                 Approver::Kind => {}
                 Approver::Named(text) => {
                     let Ok(named) = Actor::parse(text) else {
-                        bail!("approver of {:?} must look like 'ai:<name>' or 'human:<name>', got {text:?}", rule.name);
+                        bail!(
+                            "approver of {:?} must look like 'ai:<name>' or 'human:<name>', got {text:?}",
+                            rule.name
+                        );
                     };
                     if !rule.actors.contains(&named.kind()) {
                         bail!(
@@ -339,7 +348,8 @@ pub fn allowed<'a>(
 /// the declaration.
 pub fn work_order(machine: &Machine) -> (Vec<&'static str>, Vec<&'static Rule>) {
     let mut states: Vec<&'static str> = Vec::new();
-    let mut ordered: Vec<&'static Rule> = machine.rules.iter().filter(|rule| rule.creates()).collect();
+    let mut ordered: Vec<&'static Rule> =
+        machine.rules.iter().filter(|rule| rule.creates()).collect();
     let mut queue: std::collections::VecDeque<&'static str> =
         ordered.iter().map(|rule| rule.to).collect();
     while let Some(state) = queue.pop_front() {
@@ -635,9 +645,15 @@ mod tests {
         assert_eq!(new.keeps(), &["title"]);
         assert_eq!(plan::Transition::Approve.rule().name(), "approve");
         assert!(plan::Transition::Approve.rule().human_only());
-        assert_eq!(plan::Transition::parse("reject"), Some(plan::Transition::Reject));
+        assert_eq!(
+            plan::Transition::parse("reject"),
+            Some(plan::Transition::Reject)
+        );
         assert_eq!(plan::State::parse("nope"), None);
-        assert_eq!(plan::Transition::Reject.rule().to_state(), plan::State::Draft.as_str());
+        assert_eq!(
+            plan::Transition::Reject.rule().to_state(),
+            plan::State::Draft.as_str()
+        );
         for transition in plan::Transition::ALL {
             assert_eq!(machine.find(transition.as_str()), Some(transition.rule()));
         }
@@ -673,7 +689,10 @@ mod tests {
             judge(approve, Some("proposed"), &ai(), &[]),
             Verdict::NeedsHuman("'approve' needs a human decision".to_string())
         );
-        assert_eq!(judge(approve, Some("proposed"), &human(), &[]), Verdict::Allowed);
+        assert_eq!(
+            judge(approve, Some("proposed"), &human(), &[]),
+            Verdict::Allowed
+        );
     }
 
     #[test]
@@ -703,10 +722,19 @@ mod tests {
             Verdict::Allowed
         );
         // Never taken: nobody is excluded.
-        assert_eq!(judge(approve, Some("proposed"), &ai(), &[]), Verdict::Allowed);
+        assert_eq!(
+            judge(approve, Some("proposed"), &ai(), &[]),
+            Verdict::Allowed
+        );
         // The last one to take it counts.
-        let retaken = [Taken::new("propose", ai()), Taken::new("propose", other_ai.clone())];
-        assert_eq!(judge(approve, Some("proposed"), &ai(), &retaken), Verdict::Allowed);
+        let retaken = [
+            Taken::new("propose", ai()),
+            Taken::new("propose", other_ai.clone()),
+        ];
+        assert_eq!(
+            judge(approve, Some("proposed"), &ai(), &retaken),
+            Verdict::Allowed
+        );
         // Who took it cannot be read: refused for everyone, never let through.
         let unknown = [Taken::unreadable("propose")];
         assert!(matches!(
@@ -726,22 +754,34 @@ mod tests {
                 who: Handover::Named(reviewer.clone()),
             }
         );
-        assert_eq!(judge(approve, Some("proposed"), &reviewer, &[]), Verdict::Allowed);
+        assert_eq!(
+            judge(approve, Some("proposed"), &reviewer, &[]),
+            Verdict::Allowed
+        );
     }
 
     #[test]
     fn machine_new_checks_the_approver() {
         const STATES: &[&str] = &["draft", "proposed"];
-        const BOGUS: &[Rule] = &[Rule::new("go", &["draft"], "proposed", &[ActorKind::Ai], &[])
-            .approved_by(Approver::Named("bogus"))];
-        const WRONG_KIND: &[Rule] = &[Rule::new("go", &["draft"], "proposed", &[ActorKind::Ai], &[])
-            .approved_by(Approver::Named("human:x"))];
-        const NO_SUCH: &[Rule] = &[Rule::new("go", &["draft"], "proposed", &[ActorKind::Ai], &[])
-            .approved_by(Approver::OtherThan("nope"))];
+        const BOGUS: &[Rule] = &[
+            Rule::new("go", &["draft"], "proposed", &[ActorKind::Ai], &[])
+                .approved_by(Approver::Named("bogus")),
+        ];
+        const WRONG_KIND: &[Rule] =
+            &[
+                Rule::new("go", &["draft"], "proposed", &[ActorKind::Ai], &[])
+                    .approved_by(Approver::Named("human:x")),
+            ];
+        const NO_SUCH: &[Rule] = &[
+            Rule::new("go", &["draft"], "proposed", &[ActorKind::Ai], &[])
+                .approved_by(Approver::OtherThan("nope")),
+        ];
         for rules in [BOGUS, WRONG_KIND, NO_SUCH] {
             assert!(Machine::new(STATES, rules, Ids::GivenIds).is_err());
         }
-        let message = Machine::new(STATES, NO_SUCH, Ids::GivenIds).unwrap_err().to_string();
+        let message = Machine::new(STATES, NO_SUCH, Ids::GivenIds)
+            .unwrap_err()
+            .to_string();
         assert!(message.contains("\"nope\""));
     }
 
@@ -752,7 +792,10 @@ mod tests {
         let names: Vec<&str> = reachable.iter().map(|(rule, _)| rule.name()).collect();
         assert_eq!(names, ["approve", "reject"]);
         assert!(matches!(reachable[0].1, Verdict::NeedsHuman(_)));
-        assert_eq!(allowed(machine, Some("proposed"), &ai(), &[], true).len(), 6);
+        assert_eq!(
+            allowed(machine, Some("proposed"), &ai(), &[], true).len(),
+            6
+        );
     }
 
     #[test]
@@ -787,7 +830,10 @@ mod tests {
         let (states, rules) = work_order(plan::machine());
         assert_eq!(states, ["draft", "proposed", "approved", "doing", "done"]);
         let names: Vec<&str> = rules.iter().map(|rule| rule.name()).collect();
-        assert_eq!(names, ["new", "propose", "approve", "reject", "start", "done"]);
+        assert_eq!(
+            names,
+            ["new", "propose", "approve", "reject", "start", "done"]
+        );
 
         const STATES: &[&str] = &["a", "b", "c", "orphan"];
         const RULES: &[Rule] = &[

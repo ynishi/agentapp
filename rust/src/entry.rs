@@ -19,7 +19,7 @@ use crate::adapter::contract::Launch;
 use crate::adapter::ledger_file::FileLedger;
 use crate::adapter::ledger_line::Sha256Codec;
 use crate::adapter::version::CrateVersion;
-use crate::app::ports::Ports;
+use crate::app::ports::{Ports, VersionSource};
 
 /// What an app's `config` tells `run`.
 ///
@@ -40,7 +40,11 @@ impl Settings {
     /// with `actor` the value of the actor setting and `program` the path of
     /// the program, if it is known. The app was launched by that program from
     /// that root; when the program is not known, no line is handed over.
-    pub fn from_surroundings(root: PathBuf, actor: Option<String>, program: Option<PathBuf>) -> Settings {
+    pub fn from_surroundings(
+        root: PathBuf,
+        actor: Option<String>,
+        program: Option<PathBuf>,
+    ) -> Settings {
         let launch = match program {
             Some(program) => Launch::Launched {
                 program: vec![program.display().to_string()],
@@ -48,13 +52,23 @@ impl Settings {
             },
             None => Launch::NoLaunch,
         };
-        Settings { root, actor, launch }
+        Settings {
+            root,
+            actor,
+            launch,
+        }
     }
 }
 
 /// Run one command of `app` from the command line, print its envelope, and give
 /// its exit code. An app that is declared wrongly prints why and gives 2.
 pub fn run(app: Result<AppSpec>, settings: Settings) -> ExitCode {
+    run_with(app, settings, &CrateVersion)
+}
+
+/// `run`, with the version the runs are recorded under given by the caller: an
+/// app whose declaration is read at run time counts it into its version.
+pub fn run_with(app: Result<AppSpec>, settings: Settings, version: &dyn VersionSource) -> ExitCode {
     let app = match app {
         Ok(app) => app,
         Err(error) => {
@@ -68,7 +82,7 @@ pub fn run(app: Result<AppSpec>, settings: Settings) -> ExitCode {
     let ports = Ports {
         ledger: &ledger,
         clock: &SystemClock,
-        version: &CrateVersion,
+        version,
         actors: &actors,
         codec: &Sha256Codec,
     };

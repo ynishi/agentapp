@@ -479,7 +479,11 @@ fn apply(change: &Change, target: &AtSubject, done: Done) -> Decision {
         rule.to_state(),
         change.fields().clone(),
     );
-    let moved = StateChange::new(reference.subject(), reference.from_state(), reference.to_state());
+    let moved = StateChange::new(
+        reference.subject(),
+        reference.from_state(),
+        reference.to_state(),
+    );
     Decision::Applied {
         result: RunResult::Applied(AppliedRun::new(done, moved)),
         reference,
@@ -694,7 +698,12 @@ mod tests {
     /// Two records of which the second carries a hash that is not its own.
     fn broken_chain() -> Vec<Record> {
         let first = chain::append(&[], call_entry(), &Fixed);
-        let second = Record::seal(2, first.hash().to_string(), call_entry(), "forged".to_string());
+        let second = Record::seal(
+            2,
+            first.hash().to_string(),
+            call_entry(),
+            "forged".to_string(),
+        );
         vec![first, second]
     }
 
@@ -715,10 +724,7 @@ mod tests {
 
     /// A command that reads the ledger raw, and notes how many records it saw
     /// and what it was told of the chain.
-    fn reading_raw<'a>(
-        seen: &'a Cell<usize>,
-        told: &'a Cell<Option<Verification>>,
-    ) -> Call<'a> {
+    fn reading_raw<'a>(seen: &'a Cell<usize>, told: &'a Cell<Option<Verification>>) -> Call<'a> {
         Call {
             command: "read".to_string(),
             args: Vec::new(),
@@ -786,7 +792,10 @@ mod tests {
         let outcome = run(&reading_raw(&seen, &told), machine(), &ports_of(&ledger));
         match outcome.result() {
             RunResult::Failed(failed) => {
-                assert_eq!(failed.error().what(), "the ledger cannot be read: line 3 is not a record");
+                assert_eq!(
+                    failed.error().what(),
+                    "the ledger cannot be read: line 3 is not a record"
+                );
                 assert_eq!(failed.returncode(), 1);
                 assert_eq!(
                     failed.data().pairs().get("broken_line"),

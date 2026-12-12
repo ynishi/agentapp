@@ -86,7 +86,10 @@ fn run_new(matches: &ArgMatches) -> Result<Written> {
         None => PathBuf::from(FRAMEWORK),
     };
     let request = NewApp {
-        name: AppName::parse(matches.get_one::<String>("app").map_or("", String::as_str), &builtin_names())?,
+        name: AppName::parse(
+            matches.get_one::<String>("app").map_or("", String::as_str),
+            &builtin_names(),
+        )?,
         dir: dir_of(matches),
         framework,
     };
@@ -103,7 +106,9 @@ fn run_add(matches: &ArgMatches) -> Result<Written> {
     };
     let request = AddCommand {
         name: CommandName::parse(
-            matches.get_one::<String>("command").map_or("", String::as_str),
+            matches
+                .get_one::<String>("command")
+                .map_or("", String::as_str),
             &builtin_names(),
         )?,
         takes,

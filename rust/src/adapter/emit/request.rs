@@ -11,9 +11,7 @@ use crate::adapter::contract::{AppContract, Launch};
 use crate::domain::outcome::ErrorInfo;
 
 use super::python::repr;
-use super::{
-    DEFAULT_MAX_CHARS, GUARD_MATCHER, MIN_MAX_CHARS, TRUNCATED,
-};
+use super::{DEFAULT_MAX_CHARS, GUARD_MATCHER, MIN_MAX_CHARS, TRUNCATED};
 
 /// The command line's choices for `target`.
 pub const TARGETS: [&str; 3] = ["skill", "agents", "hook"];
@@ -104,7 +102,9 @@ impl SessionSource {
     }
 
     fn parse(text: &str) -> Option<SessionSource> {
-        SESSION_SOURCES.into_iter().find(|source| source.as_str() == text)
+        SESSION_SOURCES
+            .into_iter()
+            .find(|source| source.as_str() == text)
     }
 }
 
@@ -234,14 +234,25 @@ pub enum EmitProblem {
         value: String,
         choices: &'static [&'static str],
     },
-    HookOptionWithoutHook { target: Target, options: Vec<&'static str> },
-    GuardTakesNoOptions { options: Vec<&'static str> },
-    ContextNeedsRun { event: &'static str },
+    HookOptionWithoutHook {
+        target: Target,
+        options: Vec<&'static str>,
+    },
+    GuardTakesNoOptions {
+        options: Vec<&'static str>,
+    },
+    ContextNeedsRun {
+        event: &'static str,
+    },
     CannotRun(NotReadable),
     NoLaunchForContext,
     PromptTakesNoMatcher,
-    BadSessionMatcher { matcher: String },
-    MaxCharsTooSmall { max_chars: i64 },
+    BadSessionMatcher {
+        matcher: String,
+    },
+    MaxCharsTooSmall {
+        max_chars: i64,
+    },
 }
 
 /// The command of `name` that a hook may run: one that says it only reads and
@@ -423,7 +434,12 @@ pub fn listed(items: &[String]) -> String {
 }
 
 fn listed_strs(items: &[&str]) -> String {
-    listed(&items.iter().map(|item| item.to_string()).collect::<Vec<_>>())
+    listed(
+        &items
+            .iter()
+            .map(|item| item.to_string())
+            .collect::<Vec<_>>(),
+    )
 }
 
 /// The words for a problem: what it is, why, and how to fix it. The one place they are written.
@@ -443,7 +459,9 @@ pub fn problem_info(problem: &EmitProblem) -> ErrorInfo {
         EmitProblem::HookOptionWithoutHook { target, options } => ErrorInfo::new(
             format!("emit {} takes no {}", target.as_str(), listed_strs(options)),
             "those options are for a hook",
-            format!("leave them out, or emit a hook: emit hook --event {session_start} --run <command>"),
+            format!(
+                "leave them out, or emit a hook: emit hook --event {session_start} --run <command>"
+            ),
         ),
         EmitProblem::GuardTakesNoOptions { options } => ErrorInfo::new(
             format!(
@@ -499,7 +517,10 @@ pub fn problem_info(problem: &EmitProblem) -> ErrorInfo {
             );
             let sources: Vec<&str> = SESSION_SOURCES.iter().map(|s| s.as_str()).collect();
             ErrorInfo::new(
-                format!("--matcher {} is not a list of session sources", repr(matcher)),
+                format!(
+                    "--matcher {} is not a list of session sources",
+                    repr(matcher)
+                ),
                 format!(
                     "for {session_start} it is some of {}, joined by |",
                     listed_strs(&sources)
@@ -560,7 +581,14 @@ mod tests {
         let contract = contract(&launch());
         let guard = emit_request(&contract, "hook", None, None, None, None);
         assert_eq!(guard, Ok(EmitRequest::Hook(HookTarget::Guard)));
-        let read = emit_request(&contract, "hook", Some("UserPromptSubmit"), Some("guide"), None, None);
+        let read = emit_request(
+            &contract,
+            "hook",
+            Some("UserPromptSubmit"),
+            Some("guide"),
+            None,
+            None,
+        );
         assert_eq!(
             read,
             Ok(EmitRequest::Hook(HookTarget::Context(Context {
@@ -575,13 +603,27 @@ mod tests {
         );
         // Every source is the same as none, and the sources are in name order.
         let all = "startup|resume|clear|compact|fork";
-        let any = emit_request(&contract, "hook", Some("SessionStart"), Some("status"), Some(all), None);
+        let any = emit_request(
+            &contract,
+            "hook",
+            Some("SessionStart"),
+            Some("status"),
+            Some(all),
+            None,
+        );
         let Ok(EmitRequest::Hook(HookTarget::Context(any))) = any else {
             panic!("expected a context hook");
         };
         assert_eq!(any.on, ContextEvent::SessionStart(SessionSources::Any));
         assert_eq!(any.on.matcher(), None);
-        let some = emit_request(&contract, "hook", Some("SessionStart"), Some("status"), Some("resume|clear"), None);
+        let some = emit_request(
+            &contract,
+            "hook",
+            Some("SessionStart"),
+            Some("status"),
+            Some("resume|clear"),
+            None,
+        );
         let Ok(EmitRequest::Hook(HookTarget::Context(some))) = some else {
             panic!("expected a context hook");
         };
@@ -605,13 +647,27 @@ mod tests {
             }
         );
         assert_eq!(
-            problem_of(&known, "hook", Some("SessionStart"), None, Some("nope"), None),
+            problem_of(
+                &known,
+                "hook",
+                Some("SessionStart"),
+                None,
+                Some("nope"),
+                None
+            ),
             EmitProblem::BadSessionMatcher {
                 matcher: "nope".to_string()
             }
         );
         assert_eq!(
-            problem_of(&known, "hook", Some("UserPromptSubmit"), Some("status"), Some("resume"), None),
+            problem_of(
+                &known,
+                "hook",
+                Some("UserPromptSubmit"),
+                Some("status"),
+                Some("resume"),
+                None
+            ),
             EmitProblem::PromptTakesNoMatcher
         );
         assert_eq!(
@@ -621,30 +677,75 @@ mod tests {
             }
         );
         assert_eq!(
-            problem_of(&known, "hook", Some("SessionStart"), Some("nosuch"), None, None),
+            problem_of(
+                &known,
+                "hook",
+                Some("SessionStart"),
+                Some("nosuch"),
+                None,
+                None
+            ),
             EmitProblem::CannotRun(NotReadable::NoSuchCommand("nosuch".to_string()))
         );
         // `hello` does not say it only reads; `audit` reads but needs an argument.
         assert_eq!(
-            problem_of(&known, "hook", Some("SessionStart"), Some("hello"), None, None),
+            problem_of(
+                &known,
+                "hook",
+                Some("SessionStart"),
+                Some("hello"),
+                None,
+                None
+            ),
             EmitProblem::CannotRun(NotReadable::NotDeclaredReads("hello".to_string()))
         );
         assert_eq!(
-            problem_of(&known, "hook", Some("SessionStart"), Some("audit"), None, None),
+            problem_of(
+                &known,
+                "hook",
+                Some("SessionStart"),
+                Some("audit"),
+                None,
+                None
+            ),
             EmitProblem::CannotRun(NotReadable::NeedsArguments {
                 name: "audit".to_string(),
                 params: vec!["action".to_string()]
             })
         );
         assert_eq!(
-            problem_of(&Launch::NoLaunch, "hook", Some("SessionStart"), Some("status"), None, None),
+            problem_of(
+                &Launch::NoLaunch,
+                "hook",
+                Some("SessionStart"),
+                Some("status"),
+                None,
+                None
+            ),
             EmitProblem::NoLaunchForContext
         );
         assert_eq!(
-            problem_of(&known, "hook", Some("SessionStart"), Some("status"), None, Some(12)),
+            problem_of(
+                &known,
+                "hook",
+                Some("SessionStart"),
+                Some("status"),
+                None,
+                Some(12)
+            ),
             EmitProblem::MaxCharsTooSmall { max_chars: 12 }
         );
-        assert!(emit_request(&contract(&known), "hook", Some("SessionStart"), Some("status"), None, Some(13)).is_ok());
+        assert!(
+            emit_request(
+                &contract(&known),
+                "hook",
+                Some("SessionStart"),
+                Some("status"),
+                None,
+                Some(13)
+            )
+            .is_ok()
+        );
     }
 
     #[test]
@@ -652,7 +753,10 @@ mod tests {
         let info = problem_info(&EmitProblem::BadSessionMatcher {
             matcher: "it's".to_string(),
         });
-        assert_eq!(info.what(), "--matcher \"it's\" is not a list of session sources");
+        assert_eq!(
+            info.what(),
+            "--matcher \"it's\" is not a list of session sources"
+        );
         assert_eq!(
             info.why(),
             "for SessionStart it is some of startup, resume, clear, compact and fork, joined by |"

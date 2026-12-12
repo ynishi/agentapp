@@ -181,8 +181,8 @@ fn stored_scalar(value: &Scalar) -> StoredScalar {
 /// transition than `stored_body` writes for one, or one without a previous
 /// version, is not a record.
 fn entry_from(raw: &StoredRecord) -> Result<Entry> {
-    let status = Status::parse(&raw.status)
-        .with_context(|| format!("{:?} is not a status", raw.status))?;
+    let status =
+        Status::parse(&raw.status).with_context(|| format!("{:?} is not a status", raw.status))?;
     let stored = &raw.invocation;
     match raw.kind.as_str() {
         KIND_CALL => {
@@ -203,7 +203,10 @@ fn entry_from(raw: &StoredRecord) -> Result<Entry> {
                 });
             };
             if status != Status::Ok {
-                bail!("a call record that is {} names a transition", status.as_str());
+                bail!(
+                    "a call record that is {} names a transition",
+                    status.as_str()
+                );
             }
             Ok(Entry::Call {
                 invocation,
@@ -364,7 +367,9 @@ fn float_repr(number: f64) -> String {
     let (mantissa, exponent) = shortest
         .split_once('e')
         .expect("`{:e}` of a float has an exponent");
-    let exponent: i32 = exponent.parse().expect("the exponent of `{:e}` is a number");
+    let exponent: i32 = exponent
+        .parse()
+        .expect("the exponent of `{:e}` is a number");
     let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
     if (-4..16).contains(&exponent) {
         if exponent >= 0 {
@@ -532,7 +537,11 @@ mod tests {
 
     #[test]
     fn a_float_with_long_digits_reads_back_to_the_same_bytes() {
-        for value in ["0.30000000000000004", "1.2345678901234568e+17", "2.2250738585072014e-308"] {
+        for value in [
+            "0.30000000000000004",
+            "1.2345678901234568e+17",
+            "2.2250738585072014e-308",
+        ] {
             let line = line_with_field(value);
             let record = from_line(&line).unwrap();
             assert_eq!(encode_line(&record), line, "{value}");

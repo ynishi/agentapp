@@ -63,11 +63,17 @@ impl Command for Search {
             }
         }
         if !skipped.is_empty() {
-            lines.push_str(&format!("unreadable, not searched: {}\n", skipped.join(", ")));
+            lines.push_str(&format!(
+                "unreadable, not searched: {}\n",
+                skipped.join(", ")
+            ));
         }
         let data = Data::of([
             ("viewpoints", DataValue::List(found)),
-            ("unreadable", DataValue::List(skipped.into_iter().map(text).collect())),
+            (
+                "unreadable",
+                DataValue::List(skipped.into_iter().map(text).collect()),
+            ),
         ]);
         Exec::Done(Done::new(lines, data))
     }

@@ -54,7 +54,11 @@ impl Command for Show {
             .iter()
             .map(|(name, value)| format!("{name}: {value}\n"))
             .collect();
-        let data = Data::of(values.into_iter().map(|(name, value)| (name, kit::text(value))));
+        let data = Data::of(
+            values
+                .into_iter()
+                .map(|(name, value)| (name, kit::text(value))),
+        );
         Exec::Done(Done::new(lines, data))
     }
 }

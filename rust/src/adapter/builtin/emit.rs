@@ -20,8 +20,8 @@ use serde::Serialize;
 
 use crate::adapter::builtin::{Builtin, BuiltinContext, Plan};
 use crate::adapter::emit::{
-    EVENTS, EmitRequest, Rendered, Settings, SettingsFragment, TARGETS, emit_request,
-    problem_info, render_agents, render_hook, render_skill,
+    EVENTS, EmitRequest, Rendered, Settings, SettingsFragment, TARGETS, emit_request, problem_info,
+    render_agents, render_hook, render_skill,
 };
 use crate::adapter::envelope::data_of;
 use crate::app::run::{Exec, executor};
@@ -157,7 +157,10 @@ impl Builtin for Emit {
     }
 
     fn plan(&self, context: &BuiltinContext, matches: &ArgMatches) -> Result<Plan, ErrorInfo> {
-        let target = matches.get_one::<String>("target").cloned().unwrap_or_default();
+        let target = matches
+            .get_one::<String>("target")
+            .cloned()
+            .unwrap_or_default();
         let event = matches.get_one::<String>("event").cloned();
         let run = matches.get_one::<String>("run").cloned();
         let matcher = matches.get_one::<String>("matcher").cloned();

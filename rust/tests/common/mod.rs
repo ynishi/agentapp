@@ -142,7 +142,10 @@ impl Session {
             codec: &Sha256Codec,
         };
         let got = execute(&self.app, &ports, &Launch::NoLaunch, argv);
-        assert!(!got.stdout.contains('\n'), "{argv:?}: the envelope is one line");
+        assert!(
+            !got.stdout.contains('\n'),
+            "{argv:?}: the envelope is one line"
+        );
         (serde_json::from_str(&got.stdout).unwrap(), got.code)
     }
 
@@ -175,7 +178,11 @@ impl Session {
             .map(|word| word.as_str().unwrap().to_string())
             .collect();
         let (envelope, code) = self.run(step["actor"].as_str().unwrap(), &argv);
-        assert_eq!(digested(&envelope), step["envelope"], "step {number}: {argv:?}");
+        assert_eq!(
+            digested(&envelope),
+            step["envelope"],
+            "step {number}: {argv:?}"
+        );
         assert_eq!(
             i64::from(code),
             step["exit_code"].as_i64().unwrap(),

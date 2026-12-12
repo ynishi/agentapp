@@ -43,6 +43,10 @@ mod tests {
             .actor()
             .unwrap();
         assert_eq!(actor.to_string(), "human:alice");
-        assert!(SettingActor::new(Some("alice".to_string())).actor().is_err());
+        assert!(
+            SettingActor::new(Some("alice".to_string()))
+                .actor()
+                .is_err()
+        );
     }
 }

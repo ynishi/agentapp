@@ -18,7 +18,8 @@ use moves::Move;
 use new::New;
 
 /// What the plan app is: the first line of the documentation of the app.
-const SUMMARY: &str = "The sample app: plans that are proposed, approved by a human, started and finished.";
+const SUMMARY: &str =
+    "The sample app: plans that are proposed, approved by a human, started and finished.";
 
 /// The argument of the commands that move a plan: the plan's id.
 const PLAN_ID: &str = "plan_id";

@@ -17,16 +17,34 @@ const CARGO_TOML: &str = include_str!("../../../templates/new/Cargo.toml.tmpl");
 /// The files of a new app under `src`, with their templates. The creating
 /// command `application/new.rs` is made from the `creates` template.
 pub const NEW_FILES: [(&str, &str); 7] = [
-    ("src/main.rs", include_str!("../../../templates/new/main.rs.tmpl")),
-    ("src/config.rs", include_str!("../../../templates/new/config.rs.tmpl")),
-    ("src/models/mod.rs", include_str!("../../../templates/new/models_mod.rs.tmpl")),
-    ("src/models/machine.rs", include_str!("../../../templates/new/machine.rs.tmpl")),
+    (
+        "src/main.rs",
+        include_str!("../../../templates/new/main.rs.tmpl"),
+    ),
+    (
+        "src/config.rs",
+        include_str!("../../../templates/new/config.rs.tmpl"),
+    ),
+    (
+        "src/models/mod.rs",
+        include_str!("../../../templates/new/models_mod.rs.tmpl"),
+    ),
+    (
+        "src/models/machine.rs",
+        include_str!("../../../templates/new/machine.rs.tmpl"),
+    ),
     (
         "src/application/mod.rs",
         include_str!("../../../templates/new/application_mod.rs.tmpl"),
     ),
-    ("src/port.rs", include_str!("../../../templates/new/port.rs.tmpl")),
-    ("src/adapter/mod.rs", include_str!("../../../templates/new/adapter_mod.rs.tmpl")),
+    (
+        "src/port.rs",
+        include_str!("../../../templates/new/port.rs.tmpl"),
+    ),
+    (
+        "src/adapter/mod.rs",
+        include_str!("../../../templates/new/adapter_mod.rs.tmpl"),
+    ),
 ];
 
 pub const CREATES: &str = include_str!("../../../templates/add/creates.rs.tmpl");
@@ -61,7 +79,11 @@ pub(super) fn cargo_toml(app: &str, framework: &Path) -> String {
         command: "",
         transition: "",
     };
-    let path = framework.display().to_string().replace('\\', "\\\\").replace('"', "\\\"");
+    let path = framework
+        .display()
+        .to_string()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"");
     format!(
         "{}[dependencies]\n\
          agentapp = {{ path = \"{path}\" }}\n\
@@ -85,7 +107,10 @@ mod tests {
 
     #[test]
     fn the_five_placeholders_are_replaced() {
-        let text = fill("{{app}} {{App}} {{command}} {{Command}} {{transition}}", &values());
+        let text = fill(
+            "{{app}} {{App}} {{command}} {{Command}} {{transition}}",
+            &values(),
+        );
         assert_eq!(text, "my_app MyApp finish Finish Finish");
     }
 

@@ -122,7 +122,10 @@ fn why(records: &[Record], subject: &str, current_version: &str) -> Exec {
             ]))
         })
         .collect();
-    let data = Data::of([("subject", text(subject)), ("history", DataValue::List(history))]);
+    let data = Data::of([
+        ("subject", text(subject)),
+        ("history", DataValue::List(history)),
+    ]);
     Exec::Done(Done::new(lines.join("\n"), data))
 }
 
@@ -201,8 +204,14 @@ impl Builtin for Audit {
     }
 
     fn plan(&self, context: &BuiltinContext, matches: &ArgMatches) -> Result<Plan, ErrorInfo> {
-        let action = matches.get_one::<String>("action").cloned().unwrap_or_default();
-        let target = matches.get_one::<String>("target").cloned().unwrap_or_default();
+        let action = matches
+            .get_one::<String>("action")
+            .cloned()
+            .unwrap_or_default();
+        let target = matches
+            .get_one::<String>("target")
+            .cloned()
+            .unwrap_or_default();
         let subject = matches.get_one::<String>("subject").cloned();
         let tail = matches.get_one::<i64>("tail").copied();
         if action == "why" && target.is_empty() {
@@ -215,7 +224,9 @@ impl Builtin for Audit {
         let app_version = context.app_version.clone();
         Ok(match action.as_str() {
             "verify" => Plan::Raw {
-                execute: raw_executor(|_actor, records, verification| verify(records, verification)),
+                execute: raw_executor(|_actor, records, verification| {
+                    verify(records, verification)
+                }),
             },
             "why" => Plan::sound(executor(move |_actor, _at, records| {
                 why(records, &target, &app_version)

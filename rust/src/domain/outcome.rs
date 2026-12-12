@@ -217,7 +217,12 @@ pub struct FailedRun {
 }
 
 impl FailedRun {
-    pub fn new(error: ErrorInfo, returncode: i32, data: Data, text: impl Into<String>) -> FailedRun {
+    pub fn new(
+        error: ErrorInfo,
+        returncode: i32,
+        data: Data,
+        text: impl Into<String>,
+    ) -> FailedRun {
         FailedRun {
             error,
             returncode,

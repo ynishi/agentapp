@@ -100,7 +100,10 @@ pub fn argument_problem(name: &str, why: impl Into<String>) -> ErrorInfo {
 /// from there reaches the same ledger.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Launch {
-    Launched { program: Vec<String>, root: PathBuf },
+    Launched {
+        program: Vec<String>,
+        root: PathBuf,
+    },
     /// Not known: where to run a line would be a guess, so none is given.
     NoLaunch,
 }
@@ -160,9 +163,16 @@ impl CommandSpec {
                     dest: arg.get_id().as_str().to_string(),
                     flag: arg.get_long().map(|long| format!("--{long}")),
                     required: arg.is_required_set(),
-                    help: arg.get_help().map(|help| help.to_string()).unwrap_or_default(),
+                    help: arg
+                        .get_help()
+                        .map(|help| help.to_string())
+                        .unwrap_or_default(),
                     takes_value: arg.get_action().takes_values(),
-                    choices: if choices.is_empty() { None } else { Some(choices) },
+                    choices: if choices.is_empty() {
+                        None
+                    } else {
+                        Some(choices)
+                    },
                 }
             })
             .collect();
@@ -404,7 +414,10 @@ fn hand_off(line: &CommandLine, program: &[String], root: &Path) -> String {
 /// `cd <root> && <actor> <program> <words>`: `actor` is the already typed
 /// `AGENTAPP_ACTOR=...` part.
 fn launch_line(line: &CommandLine, program: &[String], root: &Path, actor: &str) -> String {
-    let mut run: Vec<Word> = program.iter().map(|word| Word::Literal(word.clone())).collect();
+    let mut run: Vec<Word> = program
+        .iter()
+        .map(|word| Word::Literal(word.clone()))
+        .collect();
     run.extend(line.argv());
     let run: Vec<String> = run.iter().map(word_text).collect();
     format!(
@@ -570,7 +583,11 @@ pub fn app_contract(
             let route = command_line(rule.name(), None, specs);
             TransitionEntry {
                 name: rule.name().to_string(),
-                from_states: rule.from_states().iter().map(|state| state.to_string()).collect(),
+                from_states: rule
+                    .from_states()
+                    .iter()
+                    .map(|state| state.to_string())
+                    .collect(),
                 to_state: rule.to_state().to_string(),
                 taken_by: commands_for(rule.name(), specs)
                     .iter()
@@ -651,7 +668,10 @@ mod tests {
     fn a_line_with_no_subject_leaves_the_subject_a_slot() {
         let line = command_line("approve", None, &plan_specs()).into_line();
         assert_eq!(line.command(), "approve");
-        assert_eq!(line.words, [slot("plan_id"), literal("--reason"), slot("reason")]);
+        assert_eq!(
+            line.words,
+            [slot("plan_id"), literal("--reason"), slot("reason")]
+        );
         let new = command_line("new", None, &plan_specs()).into_line();
         assert_eq!(new.words, [slot("title")]);
         // A creating command has no subject argument, so a subject given is not used.
@@ -753,9 +773,19 @@ mod tests {
             &[],
             &Launch::NoLaunch,
         );
-        let names: Vec<&str> = contract.transitions.iter().map(|t| t.name.as_str()).collect();
-        assert_eq!(names, ["propose", "adopt", "reject", "revise", "retire", "decline"]);
-        assert_eq!(contract.states, ["proposed", "active", "rejected", "revising", "retired"]);
+        let names: Vec<&str> = contract
+            .transitions
+            .iter()
+            .map(|t| t.name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            ["propose", "adopt", "reject", "revise", "retire", "decline"]
+        );
+        assert_eq!(
+            contract.states,
+            ["proposed", "active", "rejected", "revising", "retired"]
+        );
         assert!(matches!(contract.transitions[0].who, Who::Open { .. }));
         assert_eq!(
             contract.transitions[1].who,

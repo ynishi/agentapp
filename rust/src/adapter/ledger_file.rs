@@ -97,7 +97,11 @@ impl LedgerHandle for FileHandle<'_> {
             let mut last = [0u8; 1];
             file.read_exact(&mut last).map_err(io_error)?;
             if last[0] != b'\n' {
-                let lines = self.read_all()?.iter().filter(|byte| **byte == b'\n').count();
+                let lines = self
+                    .read_all()?
+                    .iter()
+                    .filter(|byte| **byte == b'\n')
+                    .count();
                 return Err(LedgerError::Broken {
                     line: lines + 1,
                     reason: "last line is not terminated".to_string(),

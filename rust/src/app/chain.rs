@@ -22,7 +22,10 @@ pub enum Verification {
 
 /// The record of `entry` that follows `records`, linked to the last one.
 pub fn append(records: &[Record], entry: Entry, codec: &dyn RecordCodec) -> Record {
-    let prev = records.last().map_or(GENESIS_PREV, Record::hash).to_string();
+    let prev = records
+        .last()
+        .map_or(GENESIS_PREV, Record::hash)
+        .to_string();
     let seq = records.len() as u64 + 1;
     let hash = codec.hash(seq, &prev, &entry);
     Record::seal(seq, prev, entry, hash)

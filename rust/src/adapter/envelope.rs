@@ -111,7 +111,9 @@ pub enum WordWire {
 fn word_wire(word: &Word) -> WordWire {
     match word {
         Word::Literal(text) | Word::SubjectWord(text) => WordWire::Text(text.clone()),
-        Word::Slot(param) => WordWire::Slot { slot: param.clone() },
+        Word::Slot(param) => WordWire::Slot {
+            slot: param.clone(),
+        },
     }
 }
 
@@ -227,8 +229,12 @@ pub fn step_wire(view: &StepView) -> StepWire {
         params,
         access,
     } = view;
-    let (command, transition, actor, effect) =
-        (command.clone(), transition.clone(), actor.clone(), effect.clone());
+    let (command, transition, actor, effect) = (
+        command.clone(),
+        transition.clone(),
+        actor.clone(),
+        effect.clone(),
+    );
     let (argv, params) = (argv_wire(argv), params_wire(params));
     match access {
         StepAccess::MayTake => StepWire::Plain {
@@ -378,7 +384,10 @@ enum WhoWire {
 fn who_wire(who: &Who) -> WhoWire {
     match who {
         Who::Open { actors } => WhoWire::Open {
-            actors: actors.iter().map(|kind| kind.as_str().to_string()).collect(),
+            actors: actors
+                .iter()
+                .map(|kind| kind.as_str().to_string())
+                .collect(),
         },
         Who::HumanOnly { hand_off } => WhoWire::HumanOnly {
             hand_off: hand_off_wire(hand_off),
@@ -714,7 +723,10 @@ mod tests {
             );
             step_json(&step_view(&step, &app.specs(), launch))
         };
-        let named = step_of(Handover::Named(Actor::parse("ai:reviewer").unwrap()), &launch);
+        let named = step_of(
+            Handover::Named(Actor::parse("ai:reviewer").unwrap()),
+            &launch,
+        );
         assert_eq!(named["needs"], "named actor");
         assert_eq!(named["allowed"], false);
         assert_eq!(

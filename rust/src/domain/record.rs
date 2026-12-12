@@ -304,7 +304,11 @@ mod tests {
     #[test]
     fn fields_are_ordered_by_name() {
         let fields = Fields::of([("b", Scalar::Int(2)), ("a", Scalar::Bool(true))]).unwrap();
-        let names: Vec<&str> = fields.pairs().iter().map(|(name, _)| name.as_str()).collect();
+        let names: Vec<&str> = fields
+            .pairs()
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect();
         assert_eq!(names, ["a", "b"]);
         assert_eq!(fields.get("b"), Some(&Scalar::Int(2)));
     }
