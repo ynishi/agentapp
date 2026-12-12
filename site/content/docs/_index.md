@@ -12,6 +12,7 @@ Start here to run the sample app and learn how to build an app, in Python or in 
   {{< card link="writing-an-app" title="Writing an app" subtitle="Commands, the machine, transitions and `self.ai`." >}}
   {{< card link="ledger" title="The ledger" subtitle="The append-only record of every run, and how to verify it." >}}
   {{< card link="rust" title="The Rust implementation" subtitle="Build the Rust programs, write an app with the scaffold, and see how a Rust command differs." >}}
+  {{< card link="flow" title="Run your scripts with flow" subtitle="Put the scripts a project already has behind a state machine, with one file and no code." >}}
   {{< card link="limitations" title="Known limitations" subtitle="What the prototype does not guarantee." >}}
   {{< card link="roadmap" title="Roadmap" subtitle="What exists now and what is planned, with no dates." >}}
 {{< /cards >}}
